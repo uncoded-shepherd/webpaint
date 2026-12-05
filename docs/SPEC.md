@@ -1,0 +1,287 @@
+# Product spec
+
+What to build, tool by tool. Behaviour comes from the reference app
+(`reference/itspaint/docs/FEATURES.md` and its engine source). This document
+restates it for the web and marks every **deliberate web change** with
+**[WEB]**. Where this file is silent, match the reference.
+
+`Mod` means ⌘ on macOS and Ctrl on Windows/Linux.
+
+---
+
+## 1. Product principles (from the reference, unchanged)
+
+1. **Nothing that matters is hidden.** All 13 tools, both loaded colours and the
+   palette are on screen at all times.
+2. **The rail lists jobs, and a tool's options list its variations.** 15 shapes
+   sit behind one Shape button and 4 selection modes behind one Select button.
+   Enforce this with a test: the rail never has more than 14 buttons, and no
+   group has more than 5.
+3. **Raw pixel control is a promise.** Integer coordinates, nearest-neighbour
+   display above 100%, a live footprint ring, and Bresenham for the pencil.
+4. **The app never lies about what it did.** For example, Pixelate is described
+   as a visual mosaic, not as secure redaction.
+5. **Escape gets you out, and nothing traps you.**
+
+Not in scope, ever: layers, vector editing, non-destructive filters, blend
+modes, brush engines, accounts, cloud storage, telemetry.
+
+---
+
+## 2. Window layout
+
+- A full-window editor: the canvas area, a **tool rail** (left or bottom,
+  toggled with `Mod+Alt+T` and remembered in localStorage), the active tool's
+  options panel expanding from its rail button, and a status line showing size,
+  zoom and pointer position.
+- **[WEB]** A compact **menu bar** across the top (File, Edit, View, Image, Tools,
+  Text, Help) replaces the macOS menu bar. Every command is reachable from it.
+  A command is enabled only when it can actually run.
+- Right-click on the canvas opens the context menu (cut, copy, paste, delete,
+  select all, deselect, crop, trim, copy whole image, export, swap colours, image
+  size). A right-button **drag** paints with Colour 2 instead. `Ctrl`-click always
+  opens the menu.
+- Transparency shows over a checkerboard.
+- Light and dark themes follow `prefers-color-scheme`. Respect
+  `prefers-reduced-motion`.
+
+## 3. Tools (13 rail buttons, 3 groups)
+
+| Key | Tool | Behaviour |
+|---|---|---|
+| **Draw** | | |
+| `P` | Pencil | Always a hard 1px nib, drawn with Bresenham. Ignores brush size and the Edges setting. |
+| `B` | Brush | Sizes 1–96 with quick stops 2/6/14/28. Tips: round, square (both hard), soft (antialiased outer ring), **spray** (an airbrush that scatters coverage weighted to the centre and **keeps spraying while the pointer holds still**). Flow 0.02–1 appears only for spray. Seeded randomness, so tests are reproducible. |
+| `H` | Highlighter | 4px chisel floor. Arming it raises a smaller size to 4 and restores the old size on leaving. It uses a coverage buffer so overlapping passes within one stroke **never darken**. Opacity 0.05–1. Preset inks from `ToolSettings.highlighterInks`. |
+| `C` | Clone | Click to set the source, then drag to paint. The offset is **aligned** and persists across strokes until a new source is set. Reads the canvas as it was before the stroke. Out-of-canvas sources are skipped, not wrapped. Honours the selection. Opacity 0.1–1. |
+| `F` | Soften | The second mode of the Clone cell. Blurs towards the pre-stroke neighbourhood, so holding still changes nothing after the first event. Strength 0.15–0.85. |
+| `E` | Eraser | Paints the **background colour** (Colour 2). Right-drag inverts that. |
+| **Insert** | | |
+| `U` | Shape | The 15 shapes in §4. `A` arms Shape with Arrow. `Alt+1`…`Alt+9` pick the first nine. |
+| `T` | Text | See §6. |
+| `N` | Step badge | Click to drop 1, 2, 3… in Colour 1 with an auto-contrasted numeral. Size follows brush size. The options set the next number and offer "Restart at 1". |
+| `K` | Fill | Iterative scanline flood fill. The UI tolerance runs 0–32 per channel; the engine accepts 0–255. Filling with the colour already there is a no-op. |
+| `I` | Eyedropper | Samples into Colour 1, or Colour 2 with the right button. **Hold `Alt` with any tool** to sample without switching. Never enters undo. |
+| **Select & effects** | | |
+| `M` | Select | Modes: rectangle, ellipse, lasso, **Instant Alpha** (select a connected colour with a tolerance; `Shift`-click adds, `Alt`-click subtracts; **Make transparent** applies it). Marching ants follow the actual pixel mask. |
+| `R` | Pixelate | Mosaic with block size 4–48. Label it as obscuring, not redaction. |
+| `S` | Spotlight | Drag a box and the outside dims by 10–90% (default 45%). Corner radius 10px. It **scales colour channels instead of compositing black**, so alpha survives. Drags under 8px in either dimension do nothing. |
+
+Selections and floating content:
+
+- **Dragging inside an existing marquee lifts it** and moves it. Lifted content
+  backfills with Colour 2.
+- While content floats: drag to move, arrow keys nudge 1px, corner and edge
+  handles resize (`Shift` keeps proportions), `Enter` lands it, `Escape` discards
+  it. Floating content keeps its original pixels and re-renders on resize, so
+  scaling down and back up loses nothing.
+- Snap to grid (`Mod+Shift+'`) with spacings 8/16/32/64. Off by default.
+
+## 4. Shapes (15)
+
+Line · Curve · Arrow · Rectangle · Rounded rectangle · Ellipse · Triangle · Right
+triangle · Diamond · Pentagon · Hexagon · Five-point star · Six-point star ·
+Speech bubble · Polygon.
+
+- **Curve** has two steps: drag the chord, release, then drag the bend. The bend
+  point lies **on** the curve.
+- **Polygon** takes one corner per click and closes when the first corner is
+  clicked again, or on `Enter`. Fewer than 3 corners leaves nothing behind.
+- Curves and polygons are **pending** until finished: a live preview with no undo
+  step. `Escape` leaves no trace, finishing records exactly one undo step, and any
+  other action commits them.
+- The **speech bubble** leaves a gap in its outline where the tail joins.
+- Regular shapes (triangle through six-point star) come from one parametric
+  generator on the ellipse inscribed in the drag rect, so they stretch with it.
+- Options: stroke weight, solid/dashed/dotted, outline/fill/both, corner radius,
+  and **Edges** (antialiased by default, using coverage-based rendering; "hard"
+  gives full coverage only).
+- Colours: Outline uses Colour 1. Outline-and-fill uses Colour 1 for the edge and
+  Colour 2 for the inside. Fill alone uses Colour 1. Right-drag swaps the pair.
+- `Shift` constrains: lines to 45° steps, boxes to squares, ellipses to circles.
+
+## 5. Colour
+
+- Colour 1 and Colour 2 shown overlapped in the rail. `X` swaps them.
+- The 28-swatch palette, always visible (copy the exact hex values from
+  `reference/.../Colour/Palette.swift`). The bottom bar shows all 28 and the side
+  rail the first 14. Click sets Colour 1; right-click sets Colour 2.
+- Picked colours that are not in the palette go into a **recent** row in the
+  colour popover (`Mod+Shift+C`), which also has hex read-outs.
+- **[WEB]** Use a custom HSB + hex picker instead of the system colour panel
+  (`<input type=color>` has no alpha and looks different in every browser).
+  Where the `EyeDropper` API exists (Chromium), offer "Pick from screen".
+
+## 6. Text (the hardest feature: see ARCHITECTURE §7)
+
+- Drag a box and type in place, at the size and font it will land at. A click
+  instead of a drag makes a one-line box pulled back inside the canvas.
+- Text stays **editable** as a retained object. Reopen it by clicking the box with
+  the Text tool, or double-clicking it with Select. Mixed runs: font, size,
+  colour, bold, italic and underline per range.
+- Handles resize and rewrap the box. `Mod`-drag or dragging the outer edge moves it.
+  `Mod+Enter` finishes. `Escape` reverts the changes since the box was opened or
+  last saved.
+- Raster edits that touch a box bake it into pixels, and undo restores the
+  editable original. Image exports flatten all text.
+- **[WEB]** Fonts: a bundled set of open-licensed fonts (self-hosted woff2), plus
+  system font stacks, plus installed fonts via the Local Font Access API where
+  the browser supports it and the user grants it. The `Mod+T` Fonts panel becomes
+  a font control in the text options (the browser reserves `Mod+T`).
+- IME composition (CJK input), dead keys and emoji must work.
+
+## 7. Canvas and view
+
+- Zoom ramp from 25% to 1600%. `Mod+=` and `Mod+-` step through it. Pinch and
+  `Mod`-scroll zoom continuously, anchored at the pointer. `Mod+0` shows actual
+  size and `Mod+9` fits. These must `preventDefault` the browser's page zoom.
+- Pan by holding `Space` and dragging with any tool. Scrolling and two-finger
+  trackpad scrolling also pan.
+- Nearest-neighbour rendering above 100%.
+- Pixel grid (`Mod+'`) appears at 4× and above.
+- The footprint ring shows exactly which pixels the next stroke covers. Above 4×,
+  the pixel under the pointer is outlined.
+- **Escape** abandons the stroke, pending shape, text box, floating paste,
+  selection or open panel, whichever is in flight.
+
+## 8. Image commands
+
+Flip horizontal/vertical, rotate 90° either way or 180°, invert colours
+(honours the selection), clear image, remove background, image size, crop to
+selection (`Mod+K`; a lasso crops to its shape and clears the outside to
+transparent), trim borders (`Mod+Shift+T`, tolerance 6/255 by default).
+
+- **Remove Background**: flood selection seeded from all four corners (tolerance
+  24), made transparent. It **declines with an explanation** when the edges are
+  one region with the middle, and points the user to Instant Alpha. Port it exactly
+  from the reference and read `reference/.../docs/BACKGROUND_REMOVAL.md`.
+- A size change **clears undo history**.
+- Maximum canvas: **33,554,432 pixels** (the reference's `Bitmap.maximumPixelCount`).
+  Refuse larger images with a clear message.
+
+## 9. Clipboard, drag and drop
+
+- `Mod+V` pastes as floating content, centred (or at the selection's origin).
+  `Mod+Shift+V` **pastes and fits**, growing the canvas instead of cropping.
+  **[WEB]** The `paste` event does not report Shift, so track modifier state from
+  `keydown`.
+- Read pasted images from `ClipboardEvent.clipboardData` (works in every
+  browser). Prefer `image/png` and files over HTML.
+- Dropping an image file lands it at the pointer, growing the canvas if needed
+  and never landing entirely off-canvas.
+- Copy and Cut write `image/png` with `navigator.clipboard.write`. `Mod+Alt+C`
+  copies the whole image.
+- **[WEB]** Share uses the Web Share API with files where available, and is
+  hidden where it isn't.
+
+## 10. Signature
+
+- Opened from a header button, from `Tools ▸ Signature…`, or with
+  `Ctrl+Mod+S` (verify that each browser lets the app intercept it).
+- Sign in a pad (pointer events, pressure ignored) or **Import Image…** a photo
+  or scan.
+- Ink is keyed to transparent using the reference's `InkExtractor` (per-tile
+  paper level, interpolated, soft edges). Port it exactly, along with its tests.
+- The signature arrives **floating**, at most 40% of the canvas, inset from the
+  lower right. It never grows the canvas.
+- The ink takes Colour 1. A light Colour 1 falls back to black.
+- Nearly blank or nearly all-dark images are reported ("no signature found"),
+  not keyed.
+- **[WEB]** Saved signatures are stored in **IndexedDB in the user's browser**,
+  one PNG each, shared across documents. Delete them from the chip's context
+  menu. They never leave the browser.
+
+## 11. Files: open, save, export
+
+**Opening** happens only from the user's machine: the file picker
+(`<input type=file>`), drag and drop, or paste. Decoding happens in the browser.
+
+Formats that can be opened: PNG, JPEG, GIF (first frame), WebP, AVIF, BMP, TIFF,
+ICO, PDF, `.webpaint`, and HEIC where the browser can decode it (Safari).
+
+**Saving always downloads [WEB, hard rule].** No save-in-place, no File System
+Access writes, and nothing ever goes to the server.
+
+- **Save** (`Mod+S`) downloads the document as `<name>.webpaint`.
+- **Export** (`Mod+Shift+E`) opens an in-app dialog (format, scale, quality
+  where it applies), then downloads the file.
+
+| Format | Encoder | Notes |
+|---|---|---|
+| PNG | `canvas.toBlob` | lossless, keeps alpha |
+| JPEG | `canvas.toBlob` | no alpha: flatten onto Colour 2 first |
+| WebP **[WEB, new]** | `canvas.toBlob` | lossy with quality. Offer it only if the browser actually returns `image/webp` (Safari may return PNG instead) |
+| AVIF | jSquash (WASM) | quality slider |
+| GIF | gifenc | 256-colour quantise, 1-bit alpha |
+| TIFF | hand-written or UTIF | lossless, alpha |
+| BMP | hand-written | no alpha: flatten onto Colour 2 |
+| ICO | hand-written (PNG-in-ICO) | fitted and centred into the nearest legal square, 16–256 |
+| PDF | pdf-lib | see below |
+
+- Show only formats this browser can **actually encode** right now (probe once at
+  startup). This is the reference's rule.
+- HEIC export is dropped **[WEB]**, since no browser encodes it.
+
+**`.webpaint` documents** are a zip archive (via fflate) with the same layout as the
+reference's `.itspaint` package: `canvas.png` (fully rendered), `base.png` (paint
+without retained text, present only when text exists) and `document.json`
+`{ formatVersion, width, height, foreground, background, palette, textObjects }`.
+Keep the field meanings identical to the reference so the format stays recoverable
+with any unzip tool.
+
+**PDF:** opening rasterises a page at 144 dpi with pdf.js (`isEvalSupported:
+false`, worker self-hosted) and keeps the original bytes in memory. Saving writes
+the edited page back at its original size in points, and copies untouched pages
+through unchanged with pdf-lib. Multi-page documents get a page control.
+Changing pages folds the current page back in and clears undo. A canvas that
+didn't come from a PDF exports as one page at one point per pixel.
+
+**[WEB] Crash recovery:** the current document autosaves to IndexedDB in the
+user's own browser every few seconds while it has unsaved changes, and is
+offered for restore on the next visit. This is recovery, not saving. It stays in
+the browser and is cleared when the user saves or discards.
+
+**Unsaved-changes guard:** `beforeunload` prompts if there are changes since the
+last download.
+
+## 12. Keyboard
+
+Use the reference's shortcuts (`reference/itspaint/App/MainMenuBuilder.swift`)
+with `Mod` in place of ⌘, **except** where the browser reserves the key:
+
+| Reference | Problem in a browser | Web binding |
+|---|---|---|
+| ⌘N New | reserved (new window) | menu and button only. `Alt+N` if every browser allows it |
+| ⌘W Close | reserved | not applicable (there is one document per tab) |
+| ⌘T Fonts | reserved (new tab) | font control in the text options |
+| ⌘R Image Size | reload | `Mod+Alt+R`; keep `Mod+R` only if `preventDefault` works in all three browsers |
+| ⌘Q, ⌘H, ⌘M | OS-level | not applicable |
+| ⌃⌥⌘V / ⌃⌥⌘4 (global hotkeys) | impossible on the web | dropped |
+
+Write a Playwright test that fires every shortcut in all three browsers and
+asserts that its command ran. Any shortcut that fails anywhere gets remapped and
+listed in `docs/PARITY.md`.
+
+Single-letter tool keys fire only when focus is not in a text input.
+
+## 13. Features dropped or changed for the web [WEB]
+
+| Reference feature | Web |
+|---|---|
+| Global hotkeys, screenshot-folder watcher, macOS Services, Shortcuts intents | dropped |
+| `New from Screenshot` via `screencapture` | **Capture Screen…** using `getDisplayMedia` to grab a single frame. The user picks a screen, window or tab. Late milestone, optional. |
+| Save in place, autosave to file | download-only (hard rule), plus browser-local crash recovery |
+| System colour panel / Fonts panel | in-app picker and font control |
+| HEIC export | dropped |
+| Print | `Mod+P` prints just the canvas image through a print stylesheet |
+| Multiple windows | one document per browser tab |
+
+## 14. Platforms
+
+- Desktop Chrome/Edge, Safari and Firefox: the current and previous major
+  versions. All three must pass the E2E suite.
+- Installable as a PWA and fully usable offline after the first load.
+- Touch and pen should work through pointer events (an iPad with a pencil is a
+  bonus), but touch-first UI is out of scope for v1.
+- Accessibility: every control keyboard-reachable with a visible focus ring,
+  labelled for screen readers, with contrast at WCAG AA.

@@ -1,0 +1,210 @@
+# Architecture
+
+## 1. The one structural rule
+
+```
+apps/web  ──▶  packages/codecs  ──▶  packages/engine
+   └──────────────────────────────▶  packages/engine
+```
+
+`packages/engine` is pure TypeScript: no DOM, no `window`, no `document`, no
+canvas, no UI framework and no dependencies. It runs in Node and in a Web Worker.
+Arrows never point the other way. A lint rule (`no-restricted-globals` plus an
+import boundary check) enforces this in CI.
+
+This is the reference app's rule (PaintKit vs App), and it is what lets the
+agent and CI run thousands of pixel-exact tests in seconds without a browser.
+
+## 2. Repository layout
+
+```
+packages/engine/src/
+  pixels/     rgba.ts (premultiplied RGBA8 ops), geometry.ts (PixelPoint/Rect),
+              bitmap.ts, brush.ts, raster.ts (lines, curves, ellipses, polygons,
+              spray, scanline flood fill)
+  colour/     paintColour.ts (sRGB double, hex, HSB), palette.ts (28 swatches)
+  tools/      toolKind.ts, toolSettings.ts (all clamps), paintEngine.ts (the
+              gesture state machine), selection.ts, selectionMask.ts,
+              floatingSelection.ts
+  text/       textModel.ts (retained objects, style runs, stable ids), layout.ts
+              (line breaking via an injected measurer), see §7
+  undo/       rectPatch.ts, undoStack.ts (bounded by bytes)
+  image/      transform.ts (flip, rotate, scale, resize, trim), inkExtractor.ts,
+              backgroundRemoval.ts, pixelate.ts, spotlight.ts
+  index.ts
+packages/engine/test/          ported reference tests + new ones (Vitest, Node)
+
+packages/codecs/src/
+  raster.ts      decode any image to an engine Bitmap; encode PNG/JPEG/WebP
+  avif.ts gif.ts tiff.ts bmp.ts ico.ts
+  pdf.ts         pdf.js import (rasterise), pdf-lib export (write page back)
+  document.ts    .webpaint zip read/write (fflate)
+  capabilities.ts  probe which formats this browser can actually encode
+
+apps/web/src/
+  main.tsx, App.tsx
+  canvas/     CanvasView (viewport canvas + overlay canvas), input.ts (pointer,
+              keyboard, wheel, pinch → engine calls), render.ts (blit the dirty rect,
+              nearest-neighbour above 100%), overlays.ts (marching ants,
+              footprint ring, handles, grid)
+  chrome/     MenuBar, ToolRail, ToolOptions, ColourPicker, Palette, StatusBar,
+              dialogs (ImageSize, Export, Signature, Rotate)
+  text/       TextEditor (hidden textarea + caret/selection painter), see §7
+  state/      store.ts (tiny observable over the engine; useSyncExternalStore)
+  commands/   commands.ts: every command (id, label, shortcut, isEnabled, run).
+              The menu bar, context menu and keyboard all read this one table
+  io/         download.ts (the ONLY save path), open.ts, clipboard.ts,
+              recovery.ts (IndexedDB), signatures.ts (IndexedDB)
+  workers/    heavy.worker.ts (fill, background removal, big transforms,
+              encode), engineProxy.ts
+  pwa/        service worker (precache only, no runtime fetching), manifest
+apps/web/e2e/  Playwright tests
+
+server/        Go static server (see SERVER_AND_DEPLOY.md)
+deploy/        headers.json (single source of truth), generators for
+               Cloudflare _headers and the CloudFront policy
+```
+
+## 3. Pixel format
+
+- The engine stores **premultiplied sRGB RGBA8** in a `Uint8ClampedArray`, with
+  row stride `width * 4`, exactly like the reference's `RGBA8`. Keeping the
+  reference's format means ported tests compare the same byte values. Port its
+  rounding (`+127` style) exactly. That rounding is what stops long blend chains
+  drifting darker.
+- The browser's `ImageData` is **straight (unpremultiplied)** alpha. Convert
+  only at the display and codec boundary (`toImageData(bitmap, rect)` and
+  `fromImageData`), and only for the dirty rect. Write tests for the round trip,
+  including alpha 0 and alpha 1.
+- Read and write whole pixels through a `Uint32Array` view where it helps hot
+  loops. Watch endianness (in practice everything is little-endian, but assert it
+  at startup).
+
+## 4. Data flow
+
+One direction, one currency: **every mutating engine call returns the dirty
+rect it touched** (or `null` for no change).
+
+```
+PointerEvent ─▶ input.ts (map client → canvas integer coords at current zoom)
+                 └─▶ engine.beginStroke / continueStroke / endStroke ─▶ dirty rect
+                       ├─▶ store.noteChange(dirty): revision++, mark unsaved
+                       ├─▶ undo capture scoped to dirty
+                       └─▶ render.invalidate(dirty): requestAnimationFrame-batched
+                                                    blit of only that rect
+```
+
+- Pointer events use `setPointerCapture`. Coalesced events
+  (`getCoalescedEvents`) give smooth strokes at high input rates.
+- Rendering: an **image canvas** the size of the document holds the converted
+  pixels, and only dirty rects are updated with `putImageData`. A **viewport
+  canvas** the size of the window draws the visible part of the image canvas
+  with `imageSmoothingEnabled = false` above 100%, plus the checkerboard.
+  A separate **overlay canvas** draws the ants, ring, handles and grid in screen
+  space, so overlays never touch document pixels. Size the viewport canvas by
+  `devicePixelRatio`.
+- The React chrome subscribes to the store and **never** re-renders on pointer
+  moves. Keep pointer state outside React.
+
+## 5. The gesture state machine
+
+Port `PaintEngine` from the reference as a discriminated union:
+
+| Gesture | Tools | Commits |
+|---|---|---|
+| `freehand` | pencil, brush (including spray), eraser, clone, soften | continuously; one undo step per stroke |
+| `highlight` | highlighter | recomposites from the pre-stroke snapshot through a coverage buffer |
+| `shape` | shape tool, pixelate, spotlight | preview rolled back and redrawn each move |
+| `bend` | curve, second step | preview from the chord's snapshot |
+| `region` | select rect/ellipse | marquee only |
+| `lasso` | select lasso | points → mask |
+| `moveFloating` / `resizeFloating` | any tool over floating content | |
+
+Text, the step badge and multi-step shapes (polygon, curve) are driven as in the
+reference (`pendingCurve`, `pendingPolygon`, `commitPendingShape()`).
+
+**Spray while holding still** needs a timer. Run it from `requestAnimationFrame`
+in the UI layer, calling `engine.continueStroke` with the same point. The engine
+stays timer-free and deterministic.
+
+## 6. Undo
+
+- `UndoStack` holds `{ name, before: RectPatch, after: RectPatch, textBefore?,
+  textAfter? }`, scoped to the dirty rect.
+- **Bounded by bytes**: 64 MB by default (the reference's `defaultByteBudget`),
+  with a running byte total. Never recompute it per record.
+- A canvas size change clears history.
+- Undo and redo are `Mod+Z` / `Mod+Shift+Z` (also `Ctrl+Y` on Windows).
+  The eyedropper and selection changes never enter undo.
+
+## 7. Text (highest-risk area: spike it first, see PLAN M5)
+
+Do **not** edit text in a `contenteditable` and then try to reproduce its layout
+on the canvas. The two layouts drift apart, and the committed text then wraps
+differently from what the user typed.
+
+Use one layout engine for everything:
+
+- `engine/text/layout.ts` breaks style runs into lines using an **injected
+  measurer** `(text, font) => advanceWidth`. In tests, a deterministic fake
+  measurer. In the browser, `OffscreenCanvasRenderingContext2D.measureText`
+  with a cache.
+- The **same layout output** drives the live preview while editing, caret and
+  selection geometry, hit-testing, and the final raster (`fillText` per
+  positioned run, then composited into the bitmap at the box origin).
+- Input goes through a **hidden, focused `<textarea>`** positioned at the caret,
+  so the OS IME, dead keys, emoji picker, spellcheck-off and accessibility all
+  work. Handle `compositionstart/update/end` and show the composition underline.
+- Editing operations: insert, delete, selection by mouse and keyboard (word and
+  line motions), cut/copy/paste of plain text, per-range style changes, and
+  undo of character edits inside the session. The session then lands as one
+  document undo step.
+- Retained text objects live in `textModel.ts` with stable ids, as in the
+  reference's `document.json` version 2.
+- Fonts must be **loaded** before measuring (`document.fonts.load`). Measure only
+  after `document.fonts.ready`, or wrapping will change after load.
+
+## 8. Workers
+
+Heavy operations (flood fill and Instant Alpha on large canvases, remove
+background, rotate/scale, encoding) run in `heavy.worker.ts` when the canvas is
+over about 4 MP, and inline otherwise. Transfer `ArrayBuffer`s; don't copy them.
+The engine is the same module in both places. Show a progress state for
+anything over 150 ms.
+
+## 9. Commands
+
+Every user-facing action is one entry in `commands.ts`:
+`{ id, label, shortcut, group, isEnabled(state), run(ctx) }`. The menu bar,
+context menu, keyboard handler and E2E shortcut test all read this table. A
+command with no working `run` fails a unit test (the reference's "every menu item
+is answerable" rule).
+
+## 10. I/O boundary (hard rules live here)
+
+- `io/download.ts` is the **only** module allowed to emit files: it takes a
+  `Blob` and a filename and triggers a download through an `<a download>` with a
+  revoked object URL. A lint rule bans `showSaveFilePicker`, `FileSystemWritableFileStream`,
+  `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and `navigator.sendBeacon`
+  everywhere in `apps/` and `packages/`, with no exceptions.
+- `io/open.ts` reads only `File` objects the user handed over (picker, drop,
+  paste).
+- IndexedDB holds only crash-recovery state and saved signatures, in the user's
+  browser.
+- The service worker precaches the build's own assets and serves them. It has no
+  runtime fetch handler for other origins.
+
+## 11. Performance budgets (enforced by tests, modelled on the reference's throughput guards)
+
+On a 4K (3840×2160) canvas, on CI hardware:
+
+| Operation | Budget |
+|---|---|
+| Brush stamp + dirty blit | < 2 ms |
+| Pointer move to pixels on screen | < 16 ms (one frame) |
+| Flood fill, full canvas | < 150 ms (worker) |
+| Remove background | < 400 ms (worker) |
+| PNG encode for save | < 1.5 s |
+
+Benchmarks run in Vitest in Node (engine) and through a Playwright trace
+(end-to-end). Regressions over 25% fail CI.

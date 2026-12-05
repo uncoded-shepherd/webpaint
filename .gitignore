@@ -1,0 +1,7 @@
+# Local only
+reference/
+node_modules/
+dist/
+apps/web/dist/
+server/dist/
+.env
