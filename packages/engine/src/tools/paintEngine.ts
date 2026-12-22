@@ -776,6 +776,26 @@ export class PaintEngine {
     return picture;
   }
   /**
+   * One part of `renderedCanvas`, for drawing the screen: a 4K picture takes a
+   * whole frame to copy. Cut off at the edges of the canvas; null for nothing on it.
+   */
+  renderedPart(rect: PixelRect, excludingTextId?: string): Bitmap | null {
+    const area = intersectRects(rect, this.live.bounds);
+    const part = cropped(this.live, area);
+    if (part && this.textRasterizer && this.objects.length > 0) {
+      const shown = this.objects
+        .filter(
+          ({ id, frame }) => id !== excludingTextId && !isEmptyRect(intersectRects(frame, area)),
+        )
+        .map((object) => {
+          const { frame } = object;
+          return { ...object, frame: { ...frame, x: frame.x - area.x, y: frame.y - area.y } };
+        });
+      drawTextObjects(part, shown, this.textRasterizer);
+    }
+    return part;
+  }
+  /**
    * Insert or replace one object; an invalid one changes nothing. Pass
    * `registerUndo: false` for each live keystroke, then `recordTextEdit` once when
    * the session ends.

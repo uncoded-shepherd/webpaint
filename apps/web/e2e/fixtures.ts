@@ -20,6 +20,12 @@ export const test = base.extend<{ hardRules: undefined; app: AppPage }>({
       });
       context.on('response', (response) => {
         if (response.status() >= 400) problems.push(`${response.status()}: ${response.url()}`);
+        // The preview server answers for a file it does not have with the page itself.
+        const { pathname } = new URL(response.url());
+        const isPage = response.headers()['content-type']?.startsWith('text/html') ?? false;
+        if (isPage && pathname !== '/' && pathname !== '/index.html') {
+          problems.push(`not part of the app: ${response.url()}`);
+        }
       });
       context.on('weberror', (error) => problems.push(`error: ${error.error().message}`));
       context.on('console', (message) => {

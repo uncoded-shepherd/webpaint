@@ -1,4 +1,5 @@
-import type { Locator, Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import type { Locator, Page, Request } from '@playwright/test';
 import { expect } from './fixtures.ts';
 
 type Straight = readonly [number, number, number, number];
@@ -39,7 +40,11 @@ export class AppPage {
     return this.page.evaluate(() => window.__webpaintTest!.undoDepth());
   }
 
-  /** Where the middle of a canvas pixel is in the window. */
+  /**
+   * Where the middle of a canvas pixel is in the window. Safari and Firefox tell a
+   * page only the whole pixel a pointer is in, so below 100% the pixel that is hit
+   * can be the one before: press ControlOrMeta+0 first where one pixel matters.
+   */
   async where({ x, y }: At): Promise<At> {
     await this.frame();
     return this.page.evaluate(
@@ -111,6 +116,52 @@ export class AppPage {
       if (i < items.length - 1) menu = this.page.getByRole('menu', { name, exact: true });
     }
   }
+
+  /** Through the picker. With unsaved work the app asks first, and `answer` is the button. */
+  async openFile(
+    file: { name: string; mimeType: string; buffer: Buffer },
+    answer?: string,
+  ): Promise<void> {
+    const chooser = this.page.waitForEvent('filechooser');
+    await this.press('ControlOrMeta+o');
+    await (await chooser).setFiles(file);
+    if (answer) await this.page.getByRole('dialog').getByRole('button', { name: answer }).click();
+  }
+
+  /**
+   * What `action` downloads. A save must not talk to anything: only the app's own
+   * parts may load, and the file is never among what the page sends.
+   */
+  async download(action: () => Promise<void>): Promise<{ name: string; bytes: Buffer }> {
+    const sent: string[] = [];
+    const note = (request: Request): void => {
+      const { protocol, pathname } = new URL(request.url());
+      const isOwnPart = request.method() === 'GET' && pathname.startsWith('/assets/');
+      if (protocol !== 'blob:' && !isOwnPart) sent.push(`${request.method()} ${request.url()}`);
+    };
+    const context = this.page.context();
+    context.on('request', note);
+    const started = this.page.waitForEvent('download');
+    await action();
+    const download = await started;
+    const bytes = await readFile(await download.path());
+    context.off('request', note);
+    expect(sent, 'saving sent a request').toEqual([]);
+    expect(download.url(), 'made in the page').toMatch(/^blob:/);
+    return { name: download.suggestedFilename(), bytes };
+  }
+
+  /** Through the Export dialog, by the names on the screen. */
+  export(format: string, scale?: string): Promise<{ name: string; bytes: Buffer }> {
+    return this.download(async () => {
+      await this.press('ControlOrMeta+Shift+e');
+      const dialog = this.page.getByRole('dialog', { name: 'Export' });
+      await dialog.getByRole('radio', { name: format, exact: true }).click();
+      if (scale) await dialog.getByRole('radio', { name: scale, exact: true }).click();
+      await dialog.getByRole('button', { name: `Download ${format}` }).click();
+    });
+  }
+
   async zoom(): Promise<number> {
     await this.frame();
     return Number(await this.canvas.getAttribute('data-zoom'));

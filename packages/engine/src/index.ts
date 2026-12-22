@@ -23,4 +23,3 @@ export { UndoStack } from './undo/undoStack.ts';
 export type { PixelEdit } from './undo/rectPatch.ts';
 export * from './image/transform.ts';
 export * from './image/inkExtractor.ts';
-export { NotBuiltError } from './notBuilt.ts';

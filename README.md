@@ -33,5 +33,6 @@ No code yet: this repository holds the plan.
 
 ## License
 
-MIT. See `LICENSE`. The reference project's MIT notice goes in
-`THIRD_PARTY_NOTICES.md` once code is ported from it.
+MIT. See `LICENSE`. The drawing engine is ported from
+[ItsPaint](https://github.com/joshlin2201/itspaint) (MIT). Its notice, and those
+of everything else that ships, are in `THIRD_PARTY_NOTICES.md`.

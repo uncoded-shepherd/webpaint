@@ -59,15 +59,17 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
           void editor.actions.files.exportImage({ format, scale, quality: quality / 100 });
         }}
       >
-        <Choice
-          label="Format"
-          isWide
-          value={format}
-          options={formats.map((value) => ({ value, label: FORMAT_INFO[value].displayName }))}
-          onChange={(value) => {
-            setFormat(value);
-          }}
-        />
+        <div className="export-formats">
+          <Choice
+            label="Format"
+            isWide
+            value={format}
+            options={formats.map((value) => ({ value, label: FORMAT_INFO[value].displayName }))}
+            onChange={(value) => {
+              setFormat(value);
+            }}
+          />
+        </div>
         <p className="hint">{NOTES[format]}</p>
         {supportsQuality && (
           <Slider
