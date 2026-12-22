@@ -31,14 +31,14 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 
 ## 3. Tools
 
-- [x] Pencil: a hard 1 px nib by Bresenham that ignores size and Edges (paintEngine, tools)
+- [x] Pencil: a hard 1 px nib by Bresenham that ignores size and Edges (paintEngine, tools, stroke)
 - [x] Brush: sizes 1 to 96, stops 2/6/14/28 (tools)
-- [x] Brush tips: round, square and soft (raster)
+- [x] Brush tips: round, square and soft (raster, stroke)
 - [x] Spray: scattered inside the nib, seeded, keeps building while held, flow 0.02 to 1 (paintEngine, tools)
 - [x] Spray keeps going while the pointer holds still (e2e/drawing)
 - [x] Flow shows only for spray (e2e/chrome)
 - [x] Highlighter: arming raises a smaller size to 4 and gives it back on leaving (web/editorStore)
-- [x] Highlighter: overlapping passes within one stroke never darken; opacity 0.05 to 1 (effects, e2e/effects)
+- [x] Highlighter: overlapping passes within one stroke never darken; opacity 0.05 to 1 (effects, stroke, e2e/effects)
 - [x] Clone: click sets the source, drag paints; the offset is aligned across strokes (effects)
 - [x] Clone: reads the canvas from before the stroke, skips sources off the canvas, honors the selection, opacity 0.1 to 1 (effects, selection)
 - [x] Soften: second mode of the Clone cell; holding still changes nothing more; strength 0.15 to 0.85 (effects)
@@ -190,7 +190,10 @@ Remapped, because a browser keeps the reference's key for itself or it means som
 Beyond the lines marked [WEB] in the spec:
 
 - **The end of a right-button stroke** keeps the button's color. The reference draws its last gap in Colour 1.
-- **The last gap of a brush stroke** is drawn once, on release. The reference draws it again, which darkens the end of a translucent stroke.
+- **A slanted stroke has a straight edge.** The reference rounds the path to whole pixels every two pixels and lays the pieces over each other, so the edge of a round brush is bumpy, and that of a square tip, the eraser and the highlighter is a staircase. Here the edge stays within a quarter of a pixel of the line, at every size and angle (stroke). To do that the line is smoothed; it passes within a pixel of every point the pointer reported.
+- **The square tip, the eraser and the highlighter have smooth edges** on a slant. With Edges set to Hard pixels (offered with the Shape tool) they and the round tip have none, as in the reference. Shapes already followed that setting.
+- **A stroke is one even coat**, also where it crosses itself, with every tool but Spray. In the reference only the highlighter, Clone and Soften are; a translucent brush, pencil or eraser darkens where it overlaps itself.
+- **A click lays its color once.** The reference lays it at the press and again at the release, so a click at 50% comes out at 75%, and the end of every translucent stroke is darker. Spray puffs once for a click too.
 - **A press while a stroke is open** (the release was lost) lands that stroke where it was. The reference also draws a line to the new press.
 - **Settings are read at the press.** Changing them during a stroke affects the next one.
 - **A drag that ends where it began** draws nothing for a shape and for Pixelate. The reference leaves a dot, and a step in the history.

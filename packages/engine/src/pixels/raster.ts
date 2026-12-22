@@ -223,34 +223,70 @@ export function strokeSegmentSmooth(
     : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
 }
 
-/** Points on the curve from `b` to `c`, shaped by a sample on either side. Ends at `c`. */
+/**
+ * Points on the curve from `b` to `c`, shaped by the sample on either side where
+ * there is one. Ends at `c`.
+ *
+ * Centripetal, because the samples of a pointer are unevenly spaced: the uniform
+ * curve runs past a sample that follows a long gap and comes back to it.
+ */
 export function catmullRom(
-  a: PixelPoint,
+  a: PixelPoint | undefined,
   b: PixelPoint,
   c: PixelPoint,
-  d: PixelPoint,
+  d: PixelPoint | undefined,
 ): PixelPoint[] {
   const span = Math.sqrt((c.x - b.x) ** 2 + (c.y - b.y) ** 2);
   // Every two pixels is past the point where more would show.
-  const steps = Math.min(48, Math.max(1, Math.trunc(span / 2)));
+  const steps = Math.min(240, Math.max(1, Math.trunc(span / 2)));
   if (steps <= 1) return [c];
 
+  const gap = (p: PixelPoint | undefined, q: PixelPoint): number =>
+    p ? Math.sqrt(Math.hypot(p.x - q.x, p.y - q.y)) : 0;
+  const before = gap(a, b);
+  const within = Math.sqrt(span);
+  const after = gap(d, c);
+  // Round a sharp turn a long piece would swing far out to one side.
+  const leavingBend = bend(a, b, c);
+  const arrivingBend = bend(b, c, d);
+  const axis = (key: 'x' | 'y'): ((t: number) => number) => {
+    const from = b[key];
+    const chord = c[key] - from;
+    // The slopes at both ends, over the length of this piece.
+    let leaving = chord;
+    let arriving = chord;
+    if (a && before > 0) {
+      const last = from - a[key];
+      leaving += within * (last / before - (last + chord) / (before + within));
+      leaving *= leavingBend;
+    }
+    if (d && after > 0) {
+      const next = d[key] - c[key];
+      arriving += within * (next / after - (chord + next) / (within + after));
+      arriving *= arrivingBend;
+    }
+    // With nothing beyond an end, the curve is as straight there as it can be.
+    if (before === 0) leaving = (3 * chord - arriving) / 2;
+    if (after === 0) arriving = (3 * chord - leaving) / 2;
+    const cubic = leaving + arriving - 2 * chord;
+    const square = 3 * chord - 2 * leaving - arriving;
+    return (t) => from + t * (leaving + t * (square + t * cubic));
+  };
+  const x = axis('x');
+  const y = axis('y');
   const out: PixelPoint[] = [];
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    const t2 = t * t;
-    const t3 = t2 * t;
-    const axis = (p0: number, p1: number, p2: number, p3: number): number =>
-      roundAway(
-        0.5 *
-          (2 * p1 +
-            (-p0 + p2) * t +
-            (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
-            (-p0 + 3 * p1 - 3 * p2 + p3) * t3),
-      );
-    out.push({ x: axis(a.x, b.x, c.x, d.x), y: axis(a.y, b.y, c.y, d.y) });
-  }
+  for (let i = 1; i < steps; i++) out.push({ x: x(i / steps), y: y(i / steps) });
+  out.push(c);
   return out;
+}
+
+/** 1 for a turn of up to 48 degrees at `q`, half for a right angle, 0 for a turn back. */
+function bend(p: PixelPoint | undefined, q: PixelPoint, r: PixelPoint | undefined): number {
+  if (!p || !r) return 1;
+  const [ax, ay, bx, by] = [q.x - p.x, q.y - p.y, r.x - q.x, r.y - q.y];
+  const lengths = Math.hypot(ax, ay) * Math.hypot(bx, by);
+  if (lengths === 0) return 1;
+  return Math.min(1, Math.max(0, 0.5 + (0.75 * (ax * bx + ay * by)) / lengths));
 }
 
 export interface StrokeOptions {
