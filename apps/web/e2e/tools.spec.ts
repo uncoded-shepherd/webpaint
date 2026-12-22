@@ -65,31 +65,27 @@ for (const [where, viewport] of [
       ).toBeChecked();
       await expect(rail(app, 'Arrow')).toHaveAttribute('aria-pressed', 'false');
     });
-  });
-}
 
-for (const width of [390, 1440]) {
-  test(`The modes of Select have words that fit at ${width} px`, async ({ app }) => {
-    await app.page.setViewportSize({ width, height: 800 });
-    await app.press('m');
-    if (!(await options(app).isVisible())) await rail(app, 'Select').click();
-    const mode = options(app).getByRole('group', { name: 'Mode', exact: true });
-    for (const word of ['Box', 'Oval', 'Lasso', 'Wand']) {
-      const label = mode.getByText(word, { exact: true });
-      await expect(label).toBeInViewport({ ratio: 1 });
-      const fits = await label.evaluate((element) => {
-        const outer = element.parentElement!.getBoundingClientRect();
-        const inner = element.getBoundingClientRect();
-        return inner.left >= outer.left && inner.right <= outer.right;
-      });
-      expect(fits, word).toBe(true);
-    }
-    await mode.getByRole('radio', { name: 'Magic wand' }).check();
-    await expect(mode.locator('.field-value')).toHaveText('Magic wand');
-    await expect(
-      options(app).getByRole('button', { name: 'Make transparent' }),
-      'on a phone without asking for more',
-    ).toBeInViewport({ ratio: 1 });
+    test('the modes of Select have words that fit', async ({ app }) => {
+      await rail(app, 'Select').click();
+      const mode = options(app).getByRole('group', { name: 'Mode', exact: true });
+      for (const word of ['Box', 'Oval', 'Lasso', 'Wand']) {
+        const label = mode.getByText(word, { exact: true });
+        await expect(label).toBeInViewport({ ratio: 1 });
+        const fits = await label.evaluate((element) => {
+          const outer = element.parentElement!.getBoundingClientRect();
+          const inner = element.getBoundingClientRect();
+          return inner.left >= outer.left && inner.right <= outer.right;
+        });
+        expect(fits, word).toBe(true);
+      }
+      await mode.getByRole('radio', { name: 'Magic wand' }).check();
+      await expect(mode.locator('.field-value')).toHaveText('Magic wand');
+      await expect(
+        options(app).getByRole('button', { name: 'Make transparent' }),
+        'on a phone without asking for more',
+      ).toBeInViewport({ ratio: 1 });
+    });
   });
 }
 
