@@ -4,6 +4,7 @@
 export type BuildFile = readonly [path: string, hash: string, bytes: number];
 
 export interface BuildList {
+  /** A hash of all the files, a "-", and one of the headers they are sent with. */
   readonly id: string;
   /** Start of the names of everything this app keeps in the browser's cache. */
   readonly prefix: string;
@@ -32,6 +33,10 @@ export interface WorkerState {
 /** The app's caches, apart from those of another copy of it in another folder. */
 export const cachePrefix = (prefix: string, scope: string): string =>
   `${prefix}${new URL(scope).pathname}:`;
+
+/** Which headers a build, or the cache of one, has. Older builds did not say. */
+export const headersOf = (idOrCacheName: string): string | undefined =>
+  /-(\w+)$/.exec(idOrCacheName)?.[1];
 
 /** Held by every open page of a build for as long as it lives. */
 export const pageLock = (cacheName: string): string => `${cacheName}:page`;

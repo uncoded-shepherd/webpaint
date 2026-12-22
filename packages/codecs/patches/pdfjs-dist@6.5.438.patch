@@ -11,7 +11,23 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
   */
  
  ;// ./src/shared/util.js
-@@ -5898,6 +5901,7 @@
+@@ -1259,6 +1262,7 @@ function stringToUTF16String(str, bigEndian = false) {
+ const PDFStringTranslateTable = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x2d8, 0x2c7, 0x2c6, 0x2d9, 0x2dd, 0x2db, 0x2da, 0x2dc, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x2022, 0x2020, 0x2021, 0x2026, 0x2014, 0x2013, 0x192, 0x2044, 0x2039, 0x203a, 0x2212, 0x2030, 0x201e, 0x201c, 0x201d, 0x2018, 0x2019, 0x201a, 0x2122, 0xfb01, 0xfb02, 0x141, 0x152, 0x160, 0x178, 0x17d, 0x131, 0x142, 0x153, 0x161, 0x17e, 0, 0x20ac];
+ const PDFStringTextDecoders = Object.create(null);
+ function stringToPDFString(str, keepEscapeSequence = false) {
++  globalThis.pdfBudget?.grow(2 * str.length);
+   if (str[0] >= "\xEF") {
+     let encoding;
+     if (str[0] === "\xFE" && str[1] === "\xFF") {
+@@ -4041,6 +4045,7 @@ class ColorSpaceUtils {
+     return parsedCS;
+   }
+   static #parse(cs, options) {
++    globalThis.pdfBudget?.grow(512);
+     const {
+       xref,
+       resources,
+@@ -5898,6 +5903,7 @@ class OperatorList {
      return this._resolved || this._streamSink.ready;
    }
    addOp(fn, args) {
@@ -19,7 +35,15 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      this.optimizer.push(fn, args);
      this.weight++;
      if (this._streamSink) {
-@@ -11076,6 +11080,7 @@
+@@ -10515,6 +10521,7 @@ class Parser {
+       const filterArray = filter;
+       const paramsArray = params;
+       for (let i = 0, ii = filterArray.length; i < ii; ++i) {
++        globalThis.pdfBudget?.grow(512);
+         filter = this.#fetchIfRef(filterArray[i]);
+         if (!(filter instanceof Name)) {
+           throw new FormatError(`Bad filter name "${filter}"`);
+@@ -11076,6 +11083,7 @@ class CMap {
      this.#consumeBudget(high - low + 1, "mapBfRange");
      const lastByte = dstLow.length - 1;
      while (low <= high) {
@@ -27,7 +51,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
        this.#map.set(low++, dstLow);
        const nextCharCode = dstLow.charCodeAt(lastByte) + 1;
        if (nextCharCode > 0xff) {
-@@ -24407,6 +24412,7 @@
+@@ -24407,6 +24415,7 @@ class Type1Parser {
      let token = "";
      do {
        token += String.fromCharCode(ch);
@@ -35,7 +59,23 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
        ch = this.nextChar();
      } while (ch >= 0 && !isWhiteSpace(ch) && !isSpecial(ch));
      return token;
-@@ -37053,6 +37059,7 @@
+@@ -27863,6 +27872,7 @@ class Pattern {
+     unreachable("Cannot initialize Pattern.");
+   }
+   static parseShading(shading, xref, res, pdfFunctionFactory, globalColorSpaceCache, localColorSpaceCache) {
++    globalThis.pdfBudget?.grow(1024);
+     const dict = shading instanceof BaseStream ? shading.dict : shading;
+     const type = dict.get("ShadingType");
+     try {
+@@ -32105,6 +32115,7 @@ class PDFFunction {
+     return array;
+   }
+   static parse(factory, fn) {
++    globalThis.pdfBudget?.grow(1024);
+     const dict = fn.dict || fn;
+     const typeNum = dict.get("FunctionType");
+     switch (typeNum) {
+@@ -37053,6 +37064,7 @@ class PartialEvaluator {
            const code = xref.fetchIfRef(widths[i]);
            if (Array.isArray(code)) {
              for (const c of code) {
@@ -43,7 +83,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
                const width = xref.fetchIfRef(c);
                if (typeof width === "number") {
                  glyphsWidths[start] = width;
-@@ -37065,6 +37072,7 @@
+@@ -37065,6 +37077,7 @@ class PartialEvaluator {
                continue;
              }
              for (let j = start; j <= code; j++) {
@@ -51,7 +91,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
                glyphsWidths[j] = width;
              }
            } else {
-@@ -37086,6 +37094,7 @@
+@@ -37086,6 +37099,7 @@ class PartialEvaluator {
              const code = xref.fetchIfRef(vmetrics[i]);
              if (Array.isArray(code)) {
                for (let j = 0, jj = code.length; j < jj; j++) {
@@ -59,7 +99,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
                  const vmetric = [xref.fetchIfRef(code[j++]), xref.fetchIfRef(code[j++]), xref.fetchIfRef(code[j])];
                  if (isNumberArray(vmetric, null)) {
                    glyphsVMetrics[start] = vmetric;
-@@ -37098,6 +37107,7 @@
+@@ -37098,6 +37112,7 @@ class PartialEvaluator {
                  continue;
                }
                for (let j = start; j <= code; j++) {
@@ -67,7 +107,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
                  glyphsVMetrics[j] = vmetric;
                }
              } else {
-@@ -37111,6 +37121,7 @@
+@@ -37111,6 +37126,7 @@ class PartialEvaluator {
        if (Array.isArray(widths)) {
          let j = properties.firstChar;
          for (const w of widths) {
@@ -75,7 +115,15 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
            const width = xref.fetchIfRef(w);
            if (typeof width === "number") {
              glyphsWidths[j] = width;
-@@ -39076,6 +39087,7 @@
+@@ -37192,6 +37208,7 @@ class PartialEvaluator {
+     return widths;
+   }
+   preEvaluateFont(dict) {
++    globalThis.pdfBudget?.grow(16384);
+     const baseDict = dict;
+     let type = dict.get("Subtype");
+     if (!(type instanceof Name)) {
+@@ -39076,6 +39093,7 @@ class XMLParserBase {
          attrValue = "";
        while (pos < s.length && !isWhitespace(s, pos) && s[pos] !== "=") {
          attrName += s[pos];
@@ -83,7 +131,23 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
          ++pos;
        }
        skipWs();
-@@ -58673,6 +58685,7 @@
+@@ -40999,6 +41017,7 @@ class Catalog {
+     return shadow(this, "optionalContentConfig", config);
+   }
+   #readOptionalContentGroup(groupRef) {
++    globalThis.pdfBudget?.grow(2048);
+     const group = this.xref.fetch(groupRef);
+     const obj = {
+       id: groupRef.toString(),
+@@ -53045,6 +53064,7 @@ class AnnotationFactory {
+     return annotationGlobals.pdfManager.ensure(this, "_create", [xref, ref, annotationGlobals, idFactory, collectFields, orphanFields, collectByType, pageIndex, pageRef]);
+   }
+   static _create(xref, ref, annotationGlobals, idFactory, collectFields = false, orphanFields = null, collectByType = null, pageIndex = null, pageRef = null) {
++    globalThis.pdfBudget?.grow(4096);
+     const dict = xref.fetchIfRef(ref);
+     if (!(dict instanceof Dict)) {
+       return undefined;
+@@ -58673,6 +58693,7 @@ class XRef {
          if (i === 0 && entry.free && first === 1) {
            first = 0;
          }
@@ -91,7 +155,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
          this.#entries[first + i] ??= entry;
        }
        tableState.entryNum = 0;
-@@ -58767,6 +58780,7 @@
+@@ -58767,6 +58788,7 @@ class XRef {
            default:
              throw new FormatError(`Invalid XRef entry type: ${type}`);
          }
@@ -99,7 +163,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
          this.#entries[first + i] ??= entry;
        }
        streamState.entryNum = 0;
-@@ -58789,6 +58803,7 @@
+@@ -58789,6 +58811,7 @@ class XRef {
            break;
          }
          token += String.fromCharCode(ch);
@@ -107,7 +171,15 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
          ch = data[offset];
        }
        return token;
-@@ -60000,6 +60015,7 @@
+@@ -58872,6 +58895,7 @@ class XRef {
+           }
+         }
+         if (updateEntries) {
++          globalThis.pdfBudget?.grow(64);
+           this.#entries[num] = {
+             offset: position - stream.start,
+             gen,
+@@ -60000,6 +60024,7 @@ class PDFDocument {
          let str = "";
          while (ch >= 0x20 && ch <= 0x39) {
            str += String.fromCharCode(ch);

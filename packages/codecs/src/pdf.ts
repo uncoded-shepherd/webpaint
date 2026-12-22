@@ -22,7 +22,14 @@ const MINIMUM_RENDER_SCALE = 0.125;
 
 /** A page that takes longer than this is broken, or made to never finish. */
 const DEADLINE_MS = 30_000;
-/** The same, with those of a pattern or a glyph counted again each time it is drawn. */
+/**
+ * For the page of the app, which ends this worker then: a single step of the drawing can
+ * take as long as it likes, and no timer in here gets a turn before it is over.
+ * Later than the end from inside, because ending a worker that draws can crash WebKit.
+ */
+const DRAWING_DEADLINE_MS = DEADLINE_MS + 3000;
+const TOO_LONG = 'This PDF page takes too long to draw.';
+/** Steps, with those of a pattern or a glyph counted again each time it is drawn, and letters. */
 const MAXIMUM_DRAWN_STEPS = 5_000_000;
 
 /** pdf.js draws until it is done, and nothing can stop it then, so this is said before. */
@@ -73,22 +80,28 @@ export function pdfRenderScale({ width, height }: PixelSize): number | null {
 
 const pixels = (length: number): number => Math.max(1, Math.round(length));
 
+/** Asks whoever waits for a call to end it after that time, and to say this. */
+export type EndAfter = (ms: number, message: string) => void;
+
 /** Draw one page onto white. Throws CodecError `locked`, `empty`, `tooLarge` or `unreadable`. */
-export async function openPdf(data: Uint8Array, pageIndex = 0): Promise<OpenedPdf> {
+export async function openPdf(
+  data: Uint8Array,
+  pageIndex = 0,
+  endAfter?: EndAfter,
+): Promise<OpenedPdf> {
   requireFileSize(data.length);
   checkPdfStreams(data);
 
   const pdfjs = await import('pdfjs-dist');
+  endAfter?.(DRAWING_DEADLINE_MS, TOO_LONG);
+  const end = Date.now() + DEADLINE_MS;
   // pdf.js itself, behind a count of the memory it asks for.
   const port = new Worker(new URL('./pdfWorker.ts', import.meta.url), { type: 'module' });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let ready: () => void = () => undefined;
   const started = new Promise<void>((resolve) => (ready = resolve));
   const stopped = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new CodecError('unreadable', 'This PDF page takes too long to draw.')),
-      DEADLINE_MS,
-    );
+    timer = setTimeout(() => reject(new CodecError('unreadable', TOO_LONG)), DEADLINE_MS);
     let [steps, drawnSteps, pictureBytes, listBytes] = [0, 0, 0, 0];
     const drawn = new DrawnSteps(pdfjs.OPS);
     let isRefused = false;
@@ -111,6 +124,10 @@ export async function openPdf(data: Uint8Array, pageIndex = 0): Promise<OpenedPd
         if (steps > MAXIMUM_STEPS || drawnSteps > MAXIMUM_DRAWN_STEPS) refuse(tooManyParts());
         listBytes += heldBytes(argsArray, MAXIMUM_PAGE_LIST_BYTES);
       }
+      // Fonts, patterns, pictures and the outlines of letters: each comes on its own.
+      if (data.action === 'obj' || data.action === 'commonobj') {
+        listBytes += OBJECT_BYTES + heldBytes(data.data, MAXIMUM_PAGE_LIST_BYTES);
+      }
       // Every picture and every list of the page stays here until the page is drawn.
       pictureBytes += receivedPictureBytes(data);
       if (pictureBytes > MAXIMUM_PAGE_PICTURE_BYTES || listBytes > MAXIMUM_PAGE_LIST_BYTES) {
@@ -125,7 +142,7 @@ export async function openPdf(data: Uint8Array, pageIndex = 0): Promise<OpenedPd
 
   try {
     await Promise.race([stopped, started]);
-    return await Promise.race([stopped, draw(pdfjs, port, data, pageIndex)]);
+    return await Promise.race([stopped, draw(pdfjs, port, data, pageIndex, end)]);
   } catch (error) {
     if (error instanceof pdfjs.PasswordException) throw lockedPdf(error);
     throw asCodecError(error, 'This PDF is damaged, or it is not a PDF.');
@@ -151,6 +168,9 @@ interface FromWorker {
 const MAXIMUM_PAGE_PICTURE_BYTES = MAXIMUM_PICTURE_PIXELS * 5;
 /** And all of what the drawing steps say, glyphs, dashes and names. */
 const MAXIMUM_PAGE_LIST_BYTES = 256 * 1024 * 1024;
+
+/** What anything that arrives on its own takes at least. */
+const OBJECT_BYTES = 2048;
 
 const pictureBytes = (value: unknown): number => {
   if (value === null || typeof value !== 'object') return 0;
@@ -184,6 +204,7 @@ async function draw(
   port: Worker,
   data: Uint8Array,
   pageIndex: number,
+  end: number,
 ): Promise<OpenedPdf> {
   const document = await pdfjs.getDocument({
     // pdf.js hands its copy to the worker, which leaves the original empty.
@@ -236,12 +257,18 @@ async function draw(
   // Paper is white. A page has no background of its own.
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({
+  const task = page.render({
     canvas: null,
     canvasContext: context as unknown as CanvasRenderingContext2D,
     viewport: page.getViewport({ scale: renderScale }),
     background: '#ffffff',
-  }).promise;
+  });
+  // Between two steps pdf.js asks every few milliseconds, and leaves the timer no turn.
+  // Without an answer it draws nothing more, and the timer ends the call.
+  task.onContinue = (goOn: () => void) => {
+    if (Date.now() < end) goOn();
+  };
+  await task.promise;
   const image = context.getImageData(0, 0, canvas.width, canvas.height);
   return {
     bitmap: fromImageData(image),
@@ -263,6 +290,8 @@ interface CanvasAndContext {
 
 /** What all helper canvases of a page may hold at one time: four of the largest canvas. */
 const MAXIMUM_LIVE_PIXELS = EngineBitmap.maximumPixelCount * 4;
+/** What a canvas counts for at least: a page can also ask for any number of tiny ones. */
+const MINIMUM_PIXELS = 4096;
 
 /** pdf.js makes its helper canvases through this. Its own version needs a page to live in. */
 class CanvasFactory {
@@ -279,23 +308,22 @@ class CanvasFactory {
       throw tooMuchMemory();
     }
     const held = canvas ? (this.sizes.get(canvas) ?? 0) : 0;
-    if (this.live - held + width * height > MAXIMUM_LIVE_PIXELS) {
-      throw tooMuchMemory();
-    }
-    this.live += width * height - held;
+    const taken = Math.max(width * height, MINIMUM_PIXELS);
+    if (this.live - held + taken > MAXIMUM_LIVE_PIXELS) throw tooMuchMemory();
+    this.live += taken - held;
+    if (canvas) this.sizes.set(canvas, taken);
   }
 
   create(width: number, height: number): CanvasAndContext {
     this.claim(null, width, height);
     const made = createCanvas(width, height);
-    this.sizes.set(made.canvas, width * height);
+    this.sizes.set(made.canvas, Math.max(width * height, MINIMUM_PIXELS));
     return made;
   }
 
   reset({ canvas }: CanvasAndContext, width: number, height: number): void {
     this.claim(canvas, width, height);
     if (!canvas) return;
-    this.sizes.set(canvas, width * height);
     Object.assign(canvas, { width, height });
   }
 

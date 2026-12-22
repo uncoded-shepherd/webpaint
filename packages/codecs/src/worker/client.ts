@@ -91,10 +91,9 @@ export function createCodecClient(options: ClientOptions = {}): CodecClient {
       runNext();
     };
     const abort = (): void => stop(job.signal?.reason);
-    const timer = setTimeout(
-      () => stop(new CodecError('unreadable', 'This is taking too long, so it was stopped.')),
-      deadline,
-    );
+    const endAfter = (ms: number, message: string) =>
+      setTimeout(() => stop(new CodecError('unreadable', message)), ms);
+    let timer = endAfter(deadline, 'This is taking too long, so it was stopped.');
     stopCurrent = stop;
     job.signal?.addEventListener('abort', abort);
 
@@ -102,6 +101,11 @@ export function createCodecClient(options: ClientOptions = {}): CodecClient {
       worker ??= startWorker();
       worker.onmessage = ({ data }: MessageEvent<Reply>) => {
         if (data.id !== id) return;
+        if ('within' in data) {
+          clearTimeout(timer);
+          timer = endAfter(Math.min(data.within, deadline), data.message);
+          return;
+        }
         finish();
         if ('error' in data) job.reject(new CodecError(data.error.code, data.error.message));
         else job.resolve(unpack(data.value));

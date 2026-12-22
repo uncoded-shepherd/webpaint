@@ -241,7 +241,7 @@ test.describe('After one visit', () => {
     expect(early.filter((path) => /avif|pdf|\.(wasm|bcmap|pfb|ttf)$/.test(path))).toEqual([]);
     const late = paths.slice(worker);
     expect(late).toContain(`/${fileNamed('one', /avif_enc.*wasm$/)}`);
-    expect(late).toContain(`/${fileNamed('one', /pdf\.worker.*js$/)}`);
+    expect(late).toContain(`/${fileNamed('one', /pdf\.worker.*\.js$/)}`);
     expect(site.served.filter(({ status }) => status >= 400)).toEqual([]);
   });
 
@@ -531,6 +531,44 @@ test.describe('A new version', () => {
     await old.close();
     await visit(page, site);
     await expectOnly(page, 'next');
+  });
+
+  test('New headers alone are a new version, and every kept file has them', async ({
+    page,
+    site,
+  }) => {
+    /** How many kept files each policy came with. */
+    const policies = () =>
+      page.evaluate(async () => {
+        const counts: Record<string, number> = {};
+        for (const name of await caches.keys()) {
+          const cache = await caches.open(name);
+          for (const request of await cache.keys()) {
+            const { headers } = (await cache.match(request))!;
+            const policy = headers.get('content-security-policy') ?? 'none';
+            const which = policy.endsWith("; frame-src 'none'") ? 'new' : 'old';
+            counts[which] = (counts[which] ?? 0) + 1;
+          }
+        }
+        return counts;
+      });
+    await visit(page, site);
+    const all = Object.keys(wholeBuild('one')).length;
+    expect(await policies()).toEqual({ old: all });
+
+    // The same files to the byte, but for the page and the worker, which name the build.
+    const [one, policy] = [filesOf('one'), filesOf('policy')];
+    expect([...policy].filter(([file, hash]) => one.get(file) !== hash).map(([f]) => f)).toEqual([
+      ...['index.html', 'sw.js'],
+    ]);
+    await site.serve('policy');
+    await open(page, site.url);
+    await updateButton(page).click();
+    await expect(updateButton(page)).toHaveCount(0);
+    await expect(async () => {
+      expect(await policies()).toEqual({ new: all });
+    }).toPass({ timeout: 60_000 });
+    await expectOnly(page, 'policy');
   });
 
   for (const build of ['altered', 'missing'] as const) {

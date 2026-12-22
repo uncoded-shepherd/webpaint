@@ -7,7 +7,7 @@ import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const builds = fileURLToPath(new URL('dist-test/', import.meta.url));
-export type Build = 'one' | 'next' | 'altered' | 'missing' | 'off';
+export type Build = 'one' | 'next' | 'altered' | 'missing' | 'policy' | 'off';
 
 export interface Served {
   readonly method: string;

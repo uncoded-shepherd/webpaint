@@ -18,6 +18,11 @@ const isStepList = (value: unknown): value is StepList =>
 const dashSteps = (parts: unknown): number =>
   Array.isArray(parts) ? Math.floor(parts.length / 100) : 0;
 
+/** The bit of the text mode that keeps each letter's outline until the text ends. */
+const CLIP = 4;
+/** What such a letter takes, in steps. A hundred thousand of them are the most of a page. */
+const CLIPPED_LETTER = 50;
+
 type GlyphSteps = ReadonlyMap<unknown, number>;
 const NO_GLYPHS: GlyphSteps = new Map();
 
@@ -25,12 +30,14 @@ interface Using {
   font: GlyphSteps;
   fill: number;
   stroke: number;
+  textMode: number;
 }
+const nothing = (textMode = 0): Using => ({ font: NO_GLYPHS, fill: 0, stroke: 0, textMode });
 
 export class DrawnSteps {
   private readonly fonts = new Map<unknown, GlyphSteps>();
   /** What is in use now, and at each "save" that is still open. */
-  private using: Using = { font: NO_GLYPHS, fill: 0, stroke: 0 };
+  private using = nothing();
   private saved: Using[] = [];
   private readonly ops: typeof PdfJs.OPS;
 
@@ -43,7 +50,8 @@ export class DrawnSteps {
     const glyphs = (data as { charProcOperatorList?: unknown } | null)?.charProcOperatorList;
     if (!(glyphs instanceof Map)) return;
     const steps = new Map<unknown, number>();
-    for (const [glyph, list] of glyphs) steps.set(glyph, this.within(list));
+    // A glyph is drawn with the text mode of the page, which is not known here.
+    for (const [glyph, list] of glyphs) steps.set(glyph, this.within(list, CLIP));
     this.fonts.set(name, steps);
   }
 
@@ -84,8 +92,13 @@ export class DrawnSteps {
         case ops.setStrokeRGBColor:
           this.using.stroke = 0;
           break;
+        case ops.setTextRenderingMode:
+          this.using.textMode = Number(args?.[0]);
+          break;
         case ops.showText:
+          // One step can write a text of millions of letters.
           for (const glyph of (args?.[0] ?? []) as ({ operatorListId?: unknown } | null)[]) {
+            steps += this.using.textMode & CLIP ? CLIPPED_LETTER : 1;
             steps += this.using.font.get(glyph?.operatorListId) ?? 0;
           }
           steps += this.using.fill + this.using.stroke;
@@ -110,10 +123,10 @@ export class DrawnSteps {
   }
 
   /** A drawing inside this one starts with nothing in use, and leaves nothing behind. */
-  private within(list: unknown): number {
+  private within(list: unknown, textMode = 0): number {
     if (!isStepList(list)) return 0;
     const { using, saved } = this;
-    this.using = { font: NO_GLYPHS, fill: 0, stroke: 0 };
+    this.using = nothing(textMode);
     this.saved = [];
     const steps = this.count(list);
     this.using = using;
@@ -126,12 +139,14 @@ export class DrawnSteps {
 const MAXIMUM_DEPTH = 8;
 
 /**
- * The lists and the text among the arguments of the steps in one message, in bytes. A
- * list that many steps bring counts each time: it is worked through each time too.
- * Counting ends at `limit`.
+ * The lists, the numbers of paths and the text among the arguments of the steps in one
+ * message, in bytes. A list that many steps bring counts each time: it is worked through
+ * each time too. Counting ends at `limit`.
  */
 export function heldBytes(value: unknown, limit: number, depth = 0): number {
   if (typeof value === 'string') return value.length;
+  // A path. Both what arrived and what the browser draws from are kept.
+  if (ArrayBuffer.isView(value)) return value.byteLength * 2;
   if (depth > MAXIMUM_DEPTH) return 0;
   if (isStepList(value)) return heldBytes(value.argsArray, limit, depth);
   if (!Array.isArray(value)) return 0;

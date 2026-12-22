@@ -95,7 +95,7 @@ describe('The production build', () => {
       }
       // Without our patch it would open every file, and stop none that takes all memory.
       if (name.includes('pdf.worker')) {
-        expect(text.split('globalThis.pdfBudget?.').length - 1, 'lines of the patch').toBe(13);
+        expect(text.split('globalThis.pdfBudget?.').length - 1, 'lines of the patch').toBe(22);
       }
     }
   });
