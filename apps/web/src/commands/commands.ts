@@ -1,13 +1,29 @@
 import type { Command } from './command.ts';
 import { colorCommands } from './color.ts';
 import { editCommands } from './edit.ts';
+import { fileCommands } from './file.ts';
+import { helpCommands } from './help.ts';
+import { imageCommands } from './image.ts';
+import { selectionCommands } from './selection.ts';
+import { shapeCommands } from './shape.ts';
 import { toolCommands } from './tools.ts';
+import { viewCommands } from './view.ts';
 
 /**
  * Every command in the app, in menu order. A unit adds its own file of commands
  * next to this one and one line here.
  */
-export const COMMANDS: readonly Command[] = [...editCommands, ...toolCommands, ...colorCommands];
+export const COMMANDS: readonly Command[] = [
+  ...fileCommands,
+  ...editCommands,
+  ...selectionCommands,
+  ...viewCommands,
+  ...imageCommands,
+  ...toolCommands,
+  ...shapeCommands,
+  ...colorCommands,
+  ...helpCommands,
+];
 
 const byId = new Map(COMMANDS.map((command) => [command.id, command]));
 

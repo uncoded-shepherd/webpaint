@@ -1,0 +1,218 @@
+import AxeBuilder from '@axe-core/playwright';
+import { COMMANDS } from '../src/commands/commands.ts';
+import { RED, WHITE } from './app.ts';
+import { expect, test } from './fixtures.ts';
+
+test('Every command is in the menu bar', async ({ app }) => {
+  const { page } = app;
+  const found = new Set<string>();
+  const collect = async () => {
+    for (const item of await page.locator('[role=menubar] [data-command]').all()) {
+      found.add((await item.getAttribute('data-command'))!);
+    }
+  };
+  const titles = await page.locator('.only-wide [data-title]').all();
+  await titles[0]!.click();
+  for (const title of titles) {
+    await title.hover();
+    await collect();
+    for (const submenu of await page.locator('[role=menubar] [data-submenu]').all()) {
+      await submenu.hover();
+      await collect();
+    }
+  }
+  // Where the browser cannot do these they are left out, and Node cannot do them.
+  for (const optional of ['file.capture', 'file.share']) found.delete(optional);
+  expect([...found].sort()).toEqual(COMMANDS.map(({ id }) => id).sort());
+});
+
+test('The menus work by keyboard alone', async ({ app }) => {
+  const { page } = app;
+  await page.getByRole('menuitem', { name: 'File', exact: true }).focus();
+  await app.press('ArrowRight');
+  await app.press('ArrowRight');
+  await app.press('ArrowDown');
+  await expect(page.getByRole('menu', { name: 'View' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^Zoom in/ })).toBeFocused();
+  await app.press('a');
+  await expect(page.getByRole('menuitem', { name: /^Actual size/ })).toBeFocused();
+  await app.press('Enter');
+  expect(await app.zoom()).toBe(1);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(app.canvas, 'the canvas has the keyboard back').toBeFocused();
+
+  await page.getByRole('menuitem', { name: 'Tools', exact: true }).focus();
+  await app.press('ArrowDown');
+  await app.press('End');
+  await app.press('ArrowUp');
+  await app.press('ArrowRight');
+  await expect(page.getByRole('menuitemcheckbox', { name: /^Line/ })).toBeFocused();
+  await app.press('ArrowLeft');
+  await expect(page.getByRole('menuitem', { name: 'Shapes' })).toBeFocused();
+  await app.press('Escape');
+  await expect(page.getByRole('menuitem', { name: 'Tools', exact: true })).toBeFocused();
+});
+
+test('The palette sets Color 1, and Color 2 with the right button', async ({ app }) => {
+  const { page } = app;
+  await expect(page.getByRole('group', { name: 'Palette' }).getByRole('button')).toHaveCount(14);
+  await page.getByRole('button', { name: '#ff0000' }).click();
+  await page.getByRole('button', { name: '#0000ff' }).click({ button: 'right' });
+  await expect(page.getByRole('button', { name: 'Color 1, #ff0000' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Color 2, #0000ff' })).toBeVisible();
+  await app.press('x');
+  await expect(page.getByRole('button', { name: 'Color 1, #0000ff' })).toBeVisible();
+});
+
+test('The rail moves to the bottom and is there on the next visit', async ({ app }) => {
+  const { page } = app;
+  await app.press('ControlOrMeta+Alt+t');
+  const palette = page.getByRole('group', { name: 'Palette' }).getByRole('button');
+  await expect(palette).toHaveCount(28);
+  const below = async () => {
+    const rail = (await page.locator('.rail').boundingBox())!;
+    const canvas = (await app.canvas.boundingBox())!;
+    return rail.y >= canvas.y + canvas.height;
+  };
+  expect(await below()).toBe(true);
+  await app.open();
+  await expect(palette).toHaveCount(28);
+  expect(await below()).toBe(true);
+});
+
+test('The options are those of the tool, and a press on the canvas puts them away', async ({
+  app,
+}) => {
+  const { page } = app;
+  const options = page.locator('.options');
+  await page.getByRole('button', { name: 'Eraser' }).click();
+  await expect(options.getByRole('slider', { name: 'Size' })).toBeVisible();
+  await expect(options.getByRole('slider', { name: 'Flow' })).toBeHidden();
+  await app.press('b');
+  await expect(options.getByRole('slider', { name: 'Flow' })).toBeHidden();
+  await options.getByRole('radio', { name: 'Spray' }).check();
+  await expect(
+    options.getByRole('slider', { name: 'Flow' }),
+    'only spray has a flow',
+  ).toBeVisible();
+  await app.click({ x: 900, y: 600 });
+  await expect(options).toBeHidden();
+  await page.getByRole('button', { name: 'Brush' }).click();
+  await expect(options).toBeVisible();
+  await page.getByRole('button', { name: 'Brush' }).click();
+  await expect(options).toBeHidden();
+});
+
+test('The color panel takes a hex value and keeps what was used', async ({ app }) => {
+  const { page } = app;
+  await app.press('ControlOrMeta+Shift+c');
+  const hex = page.getByLabel('Hex');
+  await hex.fill('');
+  // b, e and x are tools and a swap everywhere but here.
+  await page.keyboard.type('be11ee');
+  await app.press('Enter');
+  await expect(page.getByRole('button', { name: 'Color 1, #be11ee' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Eraser' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await app.press('p');
+  await app.press('ControlOrMeta+0');
+  await app.click({ x: 900, y: 400 });
+  expect(await app.pixel(900, 400)).toEqual([0xbe, 0x11, 0xee, 255]);
+});
+
+test('After a click on a tool the keys still belong to the canvas', async ({ app }) => {
+  const { page } = app;
+  await page.getByRole('button', { name: 'Pencil' }).click();
+  await expect(app.canvas).toBeFocused();
+  await page.getByRole('button', { name: '#ff0000' }).click();
+  await app.press('ControlOrMeta+0');
+  await app.click({ x: 900, y: 400 });
+  expect(await app.pixel(900, 400)).toEqual(RED);
+  await page.getByRole('button', { name: /^Undo/ }).click();
+  expect(await app.pixel(900, 400)).toEqual(WHITE);
+});
+
+test('A dialog keeps the keyboard, closes with Escape and gives it back', async ({ app }) => {
+  const { page } = app;
+  await app.press('ControlOrMeta+Alt+r');
+  const dialog = page.getByRole('dialog', { name: 'Image size' });
+  await expect(dialog.getByRole('textbox', { name: 'Width' })).toBeFocused();
+  await dialog.getByRole('textbox', { name: 'Width' }).fill('640');
+  await expect(dialog.getByRole('textbox', { name: 'Height' })).toHaveValue('400');
+  await dialog.getByRole('textbox', { name: 'Width' }).fill('99999');
+  await expect(dialog.getByRole('alert')).toContainText('Too large');
+  await expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  await app.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(app.canvas).toBeFocused();
+  expect(await app.size()).toEqual({ width: 1280, height: 800 });
+});
+
+test('A page with unsaved work asks before it is left', async ({ app }) => {
+  const { page } = app;
+  await app.click({ x: 900, y: 400 });
+  await expect(page).toHaveTitle(/^• /);
+  let asked = '';
+  page.on('dialog', (dialog) => {
+    asked = dialog.type();
+    void dialog.accept();
+  });
+  await page.reload();
+  expect(asked).toBe('beforeunload');
+});
+
+test.describe('Every control has a name and enough contrast', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`In ${colorScheme}`, async ({ app }) => {
+      const { page } = app;
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      // Afresh, or the scan may see a color halfway through its transition.
+      await page.reload();
+      const scan = async (what: string) => {
+        const { violations } = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+          .analyze();
+        expect(
+          violations.map(({ id, nodes }) => `${what}: ${id} ${nodes.map((n) => n.html).join(' ')}`),
+        ).toEqual([]);
+      };
+      await scan('first screen');
+      for (const key of ['b', 'h', 'c', 'u', 'n', 'k', 'm', 'r', 's']) {
+        await app.press(key);
+        await scan(`options of ${key}`);
+      }
+      await app.press('ControlOrMeta+Shift+c');
+      await scan('color panel');
+      await app.press('Escape');
+      await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+      await scan('menu');
+      await app.press('Escape');
+      for (const key of ['ControlOrMeta+Alt+r', 'ControlOrMeta+Alt+s', 'ControlOrMeta+/']) {
+        await app.press(key);
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await scan(`dialog ${key}`);
+        await app.press('Escape');
+        await expect(page.getByRole('dialog')).toBeHidden();
+      }
+    });
+  }
+});
+
+test.describe('In a narrow window', () => {
+  test.use({ viewport: { width: 390, height: 780 } });
+  test('All tools, both colors and every menu are there, and nothing sticks out', async ({
+    app,
+  }) => {
+    const { page } = app;
+    for (const button of await page.locator('.rail button').all()) {
+      const box = (await button.boundingBox())!;
+      expect(box.x >= 0 && box.x + box.width <= 390, await button.innerHTML()).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await app.press('Escape');
+    await app.menu('Menu', 'View', 'Actual size');
+    expect(await app.zoom()).toBe(1);
+  });
+});

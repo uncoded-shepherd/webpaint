@@ -1,0 +1,92 @@
+import { APP_NAME } from '../brand.ts';
+import type { CommandGroup, Shortcut } from '../commands/command.ts';
+import { COMMANDS } from '../commands/commands.ts';
+import { shortcutLabel } from '../commands/shortcuts.ts';
+import { useEditor } from '../editor.ts';
+import { Modal } from './Modal.tsx';
+
+const GROUPS: readonly (readonly [CommandGroup, string])[] = [
+  ['tools', 'Tools'],
+  ['shape', 'Shapes'],
+  ['file', 'File'],
+  ['edit', 'Edit'],
+  ['view', 'View'],
+  ['image', 'Image'],
+  ['text', 'Text'],
+  ['color', 'Color'],
+];
+
+/** What is not a command but a way to hold the mouse. */
+const GESTURES: readonly (readonly [string, string])[] = [
+  ['Color 2', 'Drag with the right button'],
+  ['Pick a color', 'Alt and click'],
+  ['Square, circle, straight', 'Shift while dragging'],
+  ['Move the view', 'Space and drag'],
+  ['Zoom', 'Ctrl or ⌘ and scroll'],
+  ['Move by 1 px', 'Arrow keys'],
+  ['Let go of anything', 'Esc'],
+];
+
+export function ShortcutsDialog({ onClose }: { onClose(): void }) {
+  const { platform, store } = useEditor();
+  // The plain names: "Undo", not "Undo Brush".
+  const state = { ...store.getState(), undoName: null, redoName: null };
+  const keys = (shortcut: Shortcut): string => shortcutLabel(shortcut, platform);
+  return (
+    <Modal title="Keyboard shortcuts" className="wide" onClose={onClose}>
+      <div className="shortcuts">
+        {GROUPS.map(([group, title]) => {
+          const commands = COMMANDS.filter((c) => c.group === group && c.shortcuts?.[0]);
+          if (commands.length === 0) return null;
+          return (
+            <section key={group}>
+              <h3>{title}</h3>
+              <dl>
+                {commands.map(({ id, label, shortcuts }) => (
+                  <div key={id}>
+                    <dt>{typeof label === 'string' ? label : label(state)}</dt>
+                    <dd>
+                      <kbd>{keys(shortcuts![0]!)}</kbd>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          );
+        })}
+        <section>
+          <h3>Mouse and keys</h3>
+          <dl>
+            {GESTURES.map(([what, how]) => (
+              <div key={what}>
+                <dt>{what}</dt>
+                <dd>{how}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      </div>
+    </Modal>
+  );
+}
+
+export function AboutDialog({ onClose }: { onClose(): void }) {
+  return (
+    <Modal title={`About ${APP_NAME}`} onClose={onClose}>
+      <p>A small paint program that runs in this browser.</p>
+      <p className="hint">
+        Your pictures never leave this computer. Nothing is uploaded, and saving downloads a file.
+      </p>
+      {!window.isSecureContext && (
+        <p className="hint">
+          This page came over plain HTTP. Copying pictures, capturing the screen, sharing and using
+          it offline need HTTPS.
+        </p>
+      )}
+      <p className="hint">
+        Free software under the MIT license. The licenses of the parts it is made of are in the file
+        THIRD_PARTY_NOTICES that comes with it.
+      </p>
+    </Modal>
+  );
+}

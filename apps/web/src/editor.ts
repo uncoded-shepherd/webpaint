@@ -1,0 +1,185 @@
+import { createContext, useContext } from 'react';
+import { CanvasView } from './canvas/canvasView.ts';
+import { handleKeys } from './canvas/keyboard.ts';
+import { Dialogs } from './chrome/dialogs.ts';
+import type { AppActions, TextActions } from './commands/actions.ts';
+import type { Command, CommandContext } from './commands/command.ts';
+import { COMMANDS } from './commands/commands.ts';
+import { land } from './commands/land.ts';
+import type { Platform } from './commands/shortcuts.ts';
+import { Clipboard, imageIn } from './io/clipboard.ts';
+import { Files } from './io/files.ts';
+import { Recovery } from './io/recovery.ts';
+import type { EditorStore } from './state/store.ts';
+
+export interface MenuPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * The parts of the app that are not React, joined up once. Components reach
+ * them through `useEditor`.
+ */
+export class Editor implements CommandContext {
+  readonly dialogs = new Dialogs();
+  readonly view: CanvasView;
+  readonly files: Files;
+  readonly clipboard: Clipboard;
+  readonly recovery: Recovery;
+  readonly actions: AppActions;
+  readonly platform: Platform = /Mac|iPhone|iPad/.test(navigator.platform) ? 'mac' : 'other';
+  private showContextMenu: ((at: MenuPoint) => void) | null = null;
+  private isShiftHeld = false;
+
+  constructor(readonly store: EditorStore) {
+    const { dialogs } = this;
+    const text: TextActions = { finishEditing: () => true };
+    const landAll = (): boolean => land(this);
+    this.view = new CanvasView({
+      store,
+      text,
+      onContextMenu: (x, y) => {
+        this.showContextMenu?.({ x, y });
+      },
+    });
+    this.files = new Files({
+      store,
+      dialogs,
+      land: landAll,
+      onReplaced: () => {
+        this.view.zoomToFit();
+        this.view.refreshPicture();
+      },
+    });
+    this.clipboard = new Clipboard({ store, dialogs, view: this.view, land: landAll });
+    this.recovery = new Recovery({
+      store,
+      dialogs,
+      files: this.files,
+      isBusy: () => this.view.isBusy,
+    });
+    this.actions = {
+      files: this.files,
+      clipboard: this.clipboard,
+      view: this.view,
+      text,
+      dialogs,
+    };
+  }
+
+  /** For the component that draws the context menu. */
+  onContextMenu(show: (at: MenuPoint) => void): () => void {
+    this.showContextMenu = show;
+    return () => {
+      this.showContextMenu = null;
+    };
+  }
+
+  readonly run = (command: Command): void => {
+    if (command.isEnabled(this.store.getState())) void command.run(this);
+  };
+
+  /** Escape gets out of everything that is half done, and lets go of the selection. */
+  cancel(): void {
+    const { store, view, dialogs } = this;
+    const { engine } = store;
+    if (dialogs.getState().message) dialogs.dismissMessage();
+    view.abandon();
+    store.noteChange(engine.cancelStroke());
+    store.noteChange(engine.discardFloating());
+    if (engine.selection) store.noteVisualChange(engine.deselect());
+    store.setOptionsOpen(false);
+    if (dialogs.getState().open === 'colorPicker') dialogs.close();
+    view.focus();
+  }
+
+  /** The keyboard, the clipboard, dropped files and leaving the page. */
+  listen(): () => void {
+    const { store, dialogs, view, clipboard, files } = this;
+    const stop = new AbortController();
+    const { signal } = stop;
+    const onKey = handleKeys({
+      store,
+      actions: this.actions,
+      commands: COMMANDS,
+      platform: this.platform,
+      run: this.run,
+      cancel: () => {
+        this.cancel();
+      },
+      isBlocked: () => dialogs.isModal,
+      nudge: (dx, dy) => {
+        view.commit(store.engine.nudgeFloating(dx, dy));
+      },
+    });
+    window.addEventListener('keydown', onKey, { signal });
+    // The paste event does not say whether Shift was down.
+    const onShift = (event: KeyboardEvent): void => {
+      this.isShiftHeld = event.shiftKey;
+    };
+    window.addEventListener('keydown', onShift, { signal, capture: true });
+    window.addEventListener('keyup', onShift, { signal, capture: true });
+
+    window.addEventListener(
+      'paste',
+      (event) => {
+        const { target, clipboardData } = event;
+        const isTyping = target instanceof Element && target.closest('input, textarea') !== null;
+        if (isTyping || dialogs.isModal || !clipboardData) return;
+        event.preventDefault();
+        void clipboard.pasteFrom(clipboardData, this.isShiftHeld);
+      },
+      { signal },
+    );
+
+    window.addEventListener(
+      'dragover',
+      (event) => {
+        // Without this the browser would leave the page to show the file.
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = dialogs.isModal ? 'none' : 'copy';
+      },
+      { signal },
+    );
+    window.addEventListener(
+      'drop',
+      (event) => {
+        event.preventDefault();
+        const { dataTransfer, clientX, clientY } = event;
+        const file = dataTransfer && imageIn(dataTransfer);
+        if (!file || dialogs.isModal) return;
+        if (!file.type.startsWith('image/')) {
+          void files.openFile(file);
+          return;
+        }
+        void clipboard.placeFile(file, {
+          growToFit: true,
+          ...view.dropPoint(clientX, clientY),
+        });
+      },
+      { signal },
+    );
+
+    window.addEventListener(
+      'beforeunload',
+      (event) => {
+        if (store.getState().isUnsaved) event.preventDefault();
+      },
+      { signal },
+    );
+    const stopKeeping = this.recovery.start();
+    return () => {
+      stopKeeping();
+      stop.abort();
+    };
+  }
+}
+
+export const EditorContext = createContext<Editor | null>(null);
+
+export function useEditor(): Editor {
+  const editor = useContext(EditorContext);
+  if (!editor) throw new Error('No editor above this component.');
+  return editor;
+}

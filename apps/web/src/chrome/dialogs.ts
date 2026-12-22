@@ -1,0 +1,102 @@
+import type { PointerButton } from '@app/engine';
+import type { DialogActions, DialogName } from '../commands/actions.ts';
+
+export interface Message {
+  readonly id: number;
+  readonly text: string;
+  readonly recovery: string | undefined;
+}
+export interface Question {
+  readonly title: string;
+  readonly text: string;
+  readonly yes: string;
+  readonly no: string;
+  /** Which answer throws something away. */
+  readonly danger: 'yes' | 'no';
+}
+export interface DialogState {
+  readonly open: DialogName | null;
+  /** Which of the two colors the picker changes. */
+  readonly picking: PointerButton;
+  readonly message: Message | null;
+  readonly question: Question | null;
+  /** What a slow job is doing, in words. */
+  readonly busy: string | null;
+}
+
+/** Which dialog is open, and what the app has to say. Chrome draws it. */
+export class Dialogs implements DialogActions {
+  private state: DialogState = {
+    open: null,
+    picking: 'primary',
+    message: null,
+    question: null,
+    busy: null,
+  };
+  private readonly listeners = new Set<() => void>();
+  private answer: ((isYes: boolean | null) => void) | null = null;
+  private messages = 0;
+
+  readonly getState = (): DialogState => this.state;
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  /** A modal dialog has the keyboard. */
+  get isModal(): boolean {
+    const { open, question } = this.state;
+    return question !== null || (open !== null && open !== 'colorPicker');
+  }
+
+  show(dialog: DialogName): void {
+    // The color picker is a panel, and its command closes it again.
+    const isShown = dialog === 'colorPicker' && this.state.open === dialog;
+    this.update({ open: isShown ? null : dialog, message: null });
+  }
+  /** Open the picker for one color, or close it when it already shows that one. */
+  pickColour(picking: PointerButton): void {
+    const { open } = this.state;
+    const isShown = open === 'colorPicker' && this.state.picking === picking;
+    this.update({ open: isShown ? null : 'colorPicker', picking });
+  }
+  close(): void {
+    this.update({ open: null });
+  }
+
+  report(text: string, recovery?: string): void {
+    this.messages += 1;
+    this.update({ message: { id: this.messages, text, recovery } });
+  }
+  dismissMessage(): void {
+    this.update({ message: null });
+  }
+
+  /** Ask yes or no. A question that is still open counts as answered with no. */
+  async confirm(question: Question): Promise<boolean> {
+    return (await this.ask(question)) ?? false;
+  }
+  /** The same, but `null` when the question was closed and not answered. */
+  ask(question: Question): Promise<boolean | null> {
+    this.answer?.(null);
+    this.update({ question });
+    return new Promise((resolve) => {
+      this.answer = resolve;
+    });
+  }
+  reply(isYes: boolean | null): void {
+    const { answer } = this;
+    this.answer = null;
+    this.update({ question: null });
+    answer?.(isYes);
+  }
+
+  setBusy(busy: string | null): void {
+    this.update({ busy });
+  }
+
+  private update(patch: Partial<DialogState>): void {
+    this.state = { ...this.state, ...patch };
+    for (const listener of [...this.listeners]) listener();
+  }
+}

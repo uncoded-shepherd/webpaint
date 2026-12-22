@@ -1,0 +1,485 @@
+import type { PixelPoint, PointerButton, RectHandle } from '@app/engine';
+import { handleAt, isSpraying, rectContains, unionDirty } from '@app/engine';
+import type { CanvasView, CanvasViewOptions } from './canvasView.ts';
+
+type Mode =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'stroke' }
+  | { readonly kind: 'text' }
+  /** The right button is down and has not moved: a menu, or a stroke in Color 2. */
+  | { readonly kind: 'rightPress'; readonly event: PointerEvent }
+  | { readonly kind: 'pan'; x: number; y: number }
+  | { readonly kind: 'pinch'; x: number; y: number; distance: number };
+
+const IDLE: Mode = { kind: 'idle' };
+/** A right press that moves further than this, in CSS pixels, is a stroke. */
+const DRAG_THRESHOLD = 2;
+const SPRAY_INTERVAL = 1000 / 30;
+const DOUBLE_CLICK = 400;
+
+const HANDLE_CURSORS: Readonly<Record<RectHandle, string>> = {
+  topLeft: 'nwse-resize',
+  bottomRight: 'nwse-resize',
+  topRight: 'nesw-resize',
+  bottomLeft: 'nesw-resize',
+  top: 'ns-resize',
+  bottom: 'ns-resize',
+  left: 'ew-resize',
+  right: 'ew-resize',
+};
+
+/** Not in every type library yet, and only Safari sends it. */
+interface GestureEvent extends UIEvent {
+  readonly scale: number;
+  readonly clientX: number;
+  readonly clientY: number;
+}
+
+/** Turns pointers and the wheel into engine calls, in whole canvas pixels. */
+export class PointerInput {
+  private mode: Mode = IDLE;
+  private activePointer = -1;
+  private readonly touches = new Map<number, { x: number; y: number }>();
+  private isSpaceHeld = false;
+  private isShiftHeld = false;
+  private sprayFrame = 0;
+  private lastClick = { time: 0, x: 0, y: 0, count: 0 };
+  private gestureScale = 1;
+  private readonly stop = new AbortController();
+
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly view: CanvasView,
+    private readonly options: CanvasViewOptions,
+  ) {
+    const { signal } = this.stop;
+    const on = <K extends keyof HTMLElementEventMap>(
+      name: K,
+      handler: (event: HTMLElementEventMap[K]) => void,
+    ): void => {
+      host.addEventListener(name, handler, { signal, passive: false });
+    };
+    on('pointerdown', this.onDown);
+    on('pointermove', this.onMove);
+    on('pointerup', this.onUp);
+    on('pointercancel', this.onCancel);
+    on('lostpointercapture', this.onCancel);
+    on('pointerleave', () => {
+      if (this.mode.kind === 'idle') this.view.setPointer(null);
+    });
+    on('wheel', this.onWheel);
+    // Every menu here is our own: opened on release, once it is clear the press
+    // was not a stroke.
+    on('contextmenu', (event) => {
+      event.preventDefault();
+    });
+    // The middle button would start the browser's own scrolling.
+    on('mousedown', (event) => {
+      if (event.button === 1) event.preventDefault();
+    });
+    for (const name of ['gesturestart', 'gesturechange', 'gestureend']) {
+      host.addEventListener(name, this.onGesture as EventListener, { signal, passive: false });
+    }
+    window.addEventListener('keydown', this.onKey, { signal });
+    window.addEventListener('keyup', this.onKey, { signal });
+    window.addEventListener('blur', this.onBlur, { signal });
+    this.showCursor();
+  }
+
+  dispose(): void {
+    this.stopSpraying();
+    this.stop.abort();
+  }
+
+  /** While panning, the ring would promise a mark that will not be made. */
+  get showsRing(): boolean {
+    return !this.isSpaceHeld && this.mode.kind !== 'pan' && this.mode.kind !== 'pinch';
+  }
+  get isBusy(): boolean {
+    return this.mode.kind !== 'idle';
+  }
+
+  /** Escape: forget the press; the engine is told by the caller. */
+  abandon(): void {
+    this.stopSpraying();
+    this.view.textLayer?.cancel();
+    // Whatever button is still down no longer means anything until it is released.
+    this.mode = IDLE;
+    this.showCursor();
+  }
+
+  showCursor(): void {
+    this.host.style.cursor = this.cursor();
+  }
+
+  private cursor(): string {
+    if (this.mode.kind === 'pan') return 'grabbing';
+    if (this.isSpaceHeld) return 'grab';
+    const { engine } = this.view.store;
+    const { pointer } = this.view;
+    if (pointer) {
+      if (engine.resizingHandle) return HANDLE_CURSORS[engine.resizingHandle];
+      if (engine.isMovingContent) return 'grabbing';
+      const { floating, selection, settings } = engine;
+      if (floating) {
+        const handle = handleAt(floating.frame, pointer, this.view.handleTolerance);
+        if (handle) return HANDLE_CURSORS[handle];
+        if (rectContains(floating.frame, pointer)) return 'move';
+      }
+      const text = this.view.textLayer?.cursorAt(pointer);
+      if (text) return text;
+      if (
+        settings.tool === 'select' &&
+        settings.selectionKind !== 'instantAlpha' &&
+        selection &&
+        rectContains(selection.bounds, pointer)
+      ) {
+        return 'move';
+      }
+    }
+    return 'crosshair';
+  }
+
+  private place(event: { clientX: number; clientY: number }): { x: number; y: number } {
+    const box = this.host.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+  private pixel(event: { clientX: number; clientY: number }): PixelPoint {
+    const { x, y } = this.place(event);
+    return this.view.viewport.toCanvas(x, y);
+  }
+
+  private readonly onDown = (event: PointerEvent): void => {
+    if (event.target instanceof Element && event.target.closest('[data-over-canvas]')) return;
+    if (event.pointerType === 'touch') {
+      this.touches.set(event.pointerId, this.place(event));
+      if (this.touches.size === 2) {
+        this.beginPinch();
+        return;
+      }
+      if (this.touches.size > 2) return;
+    }
+    if (this.mode.kind !== 'idle') return;
+    // Keeps the focus where it is put below, and stops a text selection.
+    event.preventDefault();
+    const clicks = this.countClick(event);
+    if (event.button > 2) return;
+    this.activePointer = event.pointerId;
+    try {
+      this.host.setPointerCapture(event.pointerId);
+    } catch {
+      // The pointer is already gone, or was made by a script.
+    }
+    if (event.button === 1) {
+      this.beginPan(event);
+    } else if (event.button === 2 || (event.ctrlKey && event.button === 0)) {
+      this.mode = { kind: 'rightPress', event };
+    } else {
+      this.begin(event, 'primary', clicks);
+    }
+  };
+
+  private readonly onMove = (event: PointerEvent): void => {
+    if (this.touches.has(event.pointerId)) {
+      this.touches.set(event.pointerId, this.place(event));
+      if (this.mode.kind === 'pinch') {
+        this.movePinch(this.mode);
+        return;
+      }
+    }
+    if (this.mode.kind !== 'idle' && event.pointerId !== this.activePointer) return;
+    const at = this.pixel(event);
+    this.isShiftHeld = event.shiftKey;
+    const { mode, view } = this;
+
+    if (mode.kind === 'rightPress') {
+      const { clientX, clientY, ctrlKey, button } = mode.event;
+      const distance = Math.hypot(event.clientX - clientX, event.clientY - clientY);
+      // Ctrl and click is always the menu, however unsteady the hand.
+      if (distance <= DRAG_THRESHOLD || (ctrlKey && button === 0)) return;
+      this.mode = IDLE;
+      this.begin(mode.event, 'secondary', 1);
+      if (this.isStroking()) this.extend(event, at);
+      return;
+    }
+    view.setPointer(at);
+    switch (mode.kind) {
+      case 'pan':
+        view.panBy(event.clientX - mode.x, event.clientY - mode.y);
+        mode.x = event.clientX;
+        mode.y = event.clientY;
+        return;
+      case 'text':
+        view.textLayer?.move(at, event);
+        view.refreshOverlay();
+        return;
+      case 'stroke':
+        this.extend(event, at);
+        return;
+      default:
+        this.hover(at);
+    }
+  };
+
+  private hover(at: PixelPoint): void {
+    const { view } = this;
+    const { engine } = view.store;
+    const { tool, shapeKind } = engine.settings;
+    if (tool === 'shape' && shapeKind === 'polygon' && engine.hasPendingShape) {
+      view.commitVisual(engine.previewPolygon(at));
+    }
+    this.showCursor();
+  }
+
+  private readonly onUp = (event: PointerEvent): void => {
+    this.touches.delete(event.pointerId);
+    if (this.mode.kind === 'pinch') {
+      // One finger left on the glass does not start to draw.
+      if (this.touches.size === 0) this.mode = IDLE;
+      return;
+    }
+    if (event.pointerId !== this.activePointer) return;
+    // Each button reports its own release; the one that began the press ends it.
+    const { mode, view } = this;
+    this.activePointer = -1;
+    this.mode = IDLE;
+    this.stopSpraying();
+    const at = this.pixel(event);
+    if (mode.kind === 'rightPress') {
+      view.setPointer(at);
+      this.options.onContextMenu(event.clientX, event.clientY);
+    } else if (mode.kind === 'text') {
+      view.textLayer?.release(at, event);
+      view.refreshOverlay();
+    } else if (mode.kind === 'stroke') {
+      view.commit(view.store.engine.endStroke(at, event.shiftKey));
+    }
+    if (event.pointerType === 'touch') view.setPointer(null);
+    this.showCursor();
+  };
+
+  /** The browser took the pointer away: keep what was drawn, as if it had been released. */
+  private readonly onCancel = (event: PointerEvent): void => {
+    this.touches.delete(event.pointerId);
+    if (event.pointerId !== this.activePointer) return;
+    const { mode, view } = this;
+    this.activePointer = -1;
+    this.mode = IDLE;
+    this.stopSpraying();
+    if (mode.kind === 'stroke') view.commit(view.store.engine.endStroke());
+    if (mode.kind === 'text') view.textLayer?.cancel();
+    this.showCursor();
+  };
+
+  private isStroking(): boolean {
+    return this.mode.kind === 'stroke';
+  }
+
+  private begin(event: PointerEvent, button: PointerButton, clicks: number): void {
+    const { view, options } = this;
+    const { store } = view;
+    const { engine } = store;
+    const at = this.pixel(event);
+    if (this.isSpaceHeld) {
+      this.beginPan(event);
+      return;
+    }
+    const overText = view.textLayer;
+    const { tool, selectionKind, shapeKind } = engine.settings;
+    const { floating } = engine;
+    const isOverFloating =
+      floating !== null &&
+      (rectContains(floating.frame, at) ||
+        handleAt(floating.frame, at, view.handleTolerance) !== null);
+    // The text layer goes first: a press inside the open box is its own.
+    if (!isOverFloating && button === 'primary' && overText?.press(at, event)) {
+      view.setPointer(at);
+      this.mode = { kind: 'text' };
+      return;
+    }
+    if (!options.text.finishEditing()) return;
+    view.focus();
+    store.setOptionsOpen(tool === 'text');
+    view.setPointer(at);
+
+    // Alt samples with any tool. Instant Alpha has its own use for it.
+    const isInstantAlpha = tool === 'select' && selectionKind === 'instantAlpha';
+    if (event.altKey && tool !== 'eyedropper' && !isInstantAlpha) {
+      engine.sampleColour(at, button);
+      store.rememberColour(button);
+      return;
+    }
+
+    engine.handleTolerance = view.handleTolerance;
+    const operation = !isInstantAlpha
+      ? 'replace'
+      : event.shiftKey
+        ? 'add'
+        : event.altKey
+          ? 'subtract'
+          : 'replace';
+    this.isShiftHeld = event.shiftKey;
+    const dirty = engine.beginStroke(at, button, operation);
+    if (tool === 'select') view.commitVisual(dirty);
+    else view.commit(dirty);
+    if (tool === 'eyedropper') store.rememberColour(button);
+    if (tool === 'shape' && shapeKind === 'polygon' && clicks > 1) {
+      view.commit(engine.closePolygon());
+    }
+    this.mode = { kind: 'stroke' };
+    if (isSpraying(engine.settings)) this.startSpraying();
+    this.showCursor();
+  }
+
+  private extend(event: PointerEvent, at: PixelPoint): void {
+    const { view } = this;
+    const { engine } = view.store;
+    let dirty = null;
+    // The browser joins fast moves into one event; a smooth stroke wants them all.
+    const between = event.getCoalescedEvents?.() ?? [];
+    for (const step of between) {
+      dirty = unionDirty(dirty, engine.continueStroke(this.pixel(step), event.shiftKey));
+    }
+    dirty = unionDirty(dirty, engine.continueStroke(at, event.shiftKey));
+    if (engine.settings.tool === 'select' && !engine.isMovingContent) view.commitVisual(dirty);
+    else view.commit(dirty);
+    if (engine.isMovingContent || engine.resizingHandle) this.showCursor();
+  }
+
+  // The airbrush keeps working while the pointer is still. That needs a clock,
+  // and the engine has none.
+
+  private startSpraying(): void {
+    let last = performance.now();
+    const step = (now: number): void => {
+      this.sprayFrame = requestAnimationFrame(step);
+      if (now - last < SPRAY_INTERVAL) return;
+      last = now;
+      const { view } = this;
+      if (view.pointer) view.commit(view.store.engine.continueStroke(view.pointer));
+    };
+    this.sprayFrame = requestAnimationFrame(step);
+  }
+  private stopSpraying(): void {
+    cancelAnimationFrame(this.sprayFrame);
+  }
+
+  private countClick(event: PointerEvent): number {
+    const { lastClick } = this;
+    const isNext =
+      event.timeStamp - lastClick.time < DOUBLE_CLICK &&
+      Math.hypot(event.clientX - lastClick.x, event.clientY - lastClick.y) < 5;
+    this.lastClick = {
+      time: event.timeStamp,
+      x: event.clientX,
+      y: event.clientY,
+      count: isNext ? lastClick.count + 1 : 1,
+    };
+    return this.lastClick.count;
+  }
+
+  private beginPan(event: PointerEvent): void {
+    this.view.focus();
+    this.mode = { kind: 'pan', x: event.clientX, y: event.clientY };
+    this.view.refreshOverlay();
+    this.showCursor();
+  }
+
+  private beginPinch(): void {
+    // The first finger had begun to draw. It meant this.
+    if (this.mode.kind === 'stroke') this.view.commit(this.view.store.engine.cancelStroke());
+    this.stopSpraying();
+    this.activePointer = -1;
+    this.mode = { kind: 'pinch', ...this.pinch() };
+  }
+  private movePinch(mode: { x: number; y: number; distance: number }): void {
+    const next = this.pinch();
+    this.view.panBy(next.x - mode.x, next.y - mode.y);
+    if (mode.distance > 0) this.view.zoomBy(next.distance / mode.distance, next.x, next.y);
+    Object.assign(mode, next);
+  }
+  private pinch(): { x: number; y: number; distance: number } {
+    const [a, b] = [...this.touches.values()];
+    if (!a || !b) return { x: 0, y: 0, distance: 0 };
+    return {
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+      distance: Math.hypot(a.x - b.x, a.y - b.y),
+    };
+  }
+
+  private readonly onWheel = (event: WheelEvent): void => {
+    // Never the page's own zoom or scroll.
+    event.preventDefault();
+    const { view, host } = this;
+    const { x, y } = this.place(event);
+    const unit =
+      event.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? host.clientHeight
+          : 1;
+    if (event.ctrlKey || event.metaKey) {
+      // A trackpad pinch sends many small steps, a wheel a few large ones.
+      const delta = Math.max(-60, Math.min(60, event.deltaY * unit));
+      view.zoomBy(Math.exp(-delta * 0.008), x, y);
+      return;
+    }
+    const sideways = event.shiftKey && event.deltaX === 0;
+    view.panBy(
+      -(sideways ? event.deltaY : event.deltaX) * unit,
+      sideways ? 0 : -event.deltaY * unit,
+    );
+    view.setPointer(view.viewport.toCanvas(x, y));
+  };
+
+  /** Safari's trackpad pinch. The other browsers send a wheel with Ctrl. */
+  private readonly onGesture = (event: GestureEvent): void => {
+    event.preventDefault();
+    if (this.touches.size > 0) return;
+    if (event.type === 'gesturestart') this.gestureScale = 1;
+    if (event.type !== 'gesturechange') return;
+    const { x, y } = this.place(event);
+    this.view.zoomBy(event.scale / this.gestureScale, x, y);
+    this.gestureScale = event.scale;
+  };
+
+  private readonly onKey = (event: KeyboardEvent): void => {
+    if (event.key === 'Shift' && this.mode.kind === 'stroke') this.constrain(event);
+    if (event.key !== ' ') return;
+    if (event.type === 'keyup') {
+      this.setSpace(false);
+      return;
+    }
+    // Space in a field is a space, and on a button it is a press.
+    const { target } = event;
+    const isControl =
+      target instanceof Element &&
+      target.closest('input:not([type=range]), textarea, select, button, a, [role=menu], dialog');
+    if (isControl || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    this.setSpace(true);
+  };
+
+  /** Shift pressed or let go in the middle of a drag counts at once. */
+  private constrain(event: KeyboardEvent): void {
+    const isHeld = event.type === 'keydown';
+    const { pointer, store } = this.view;
+    if (isHeld === this.isShiftHeld || !pointer) return;
+    this.isShiftHeld = isHeld;
+    if (store.engine.settings.tool === 'select' || store.engine.settings.tool === 'shape') {
+      this.view.commit(store.engine.continueStroke(pointer, isHeld));
+    }
+  }
+
+  private setSpace(isHeld: boolean): void {
+    if (this.isSpaceHeld === isHeld) return;
+    this.isSpaceHeld = isHeld;
+    this.view.refreshOverlay();
+    this.showCursor();
+  }
+
+  private readonly onBlur = (): void => {
+    this.setSpace(false);
+  };
+}

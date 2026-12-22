@@ -1,0 +1,283 @@
+import type { PdfSource } from '@app/codecs';
+import { FORMAT_INFO, encodeImage, openPdf, writeDocument, writePdf } from '@app/codecs';
+import { Bitmap, WHITE, fromImageData, scaled, toImageData } from '@app/engine';
+import { APP_NAME, DOCUMENT_EXTENSION, DOCUMENT_MIME_TYPE } from '../brand.ts';
+import type { Dialogs } from '../chrome/dialogs.ts';
+import type { ExportRequest, FileActions } from '../commands/actions.ts';
+import type { EditorStore } from '../state/store.ts';
+import { download, safeFileName } from './download.ts';
+import type { Opened } from './open.ts';
+import { baseName, openingProblem, pickFile, readFile } from './open.ts';
+
+export const NEW_CANVAS = { width: 1280, height: 800 } as const;
+const UNTITLED = 'Untitled';
+
+export interface FilesOptions {
+  readonly store: EditorStore;
+  readonly dialogs: Dialogs;
+  /** Finish text, shapes and floating content. False when that is not possible. */
+  land(): boolean;
+  /** A new picture is in: forget the old view of it. */
+  onReplaced(): void;
+}
+
+/** Opening, saving and everything else that carries the document in or out. */
+export class Files implements FileActions {
+  /** The PDF this document is a page of. */
+  private pdf: PdfSource | null = null;
+  private pageRevision = 0;
+
+  constructor(private readonly options: FilesOptions) {}
+
+  newDocument(): void {
+    void this.replace(() =>
+      Promise.resolve({
+        opened: { kind: 'image', canvas: new Bitmap(NEW_CANVAS.width, NEW_CANVAS.height, WHITE) },
+        name: UNTITLED,
+      }),
+    );
+  }
+
+  open(): void {
+    pickFile((file) => {
+      void this.openFile(file);
+    });
+  }
+
+  /** Open a file as the document, in place of the one that is open. */
+  async openFile(file: File): Promise<void> {
+    await this.replace(async () => ({ opened: await readFile(file), name: baseName(file.name) }));
+  }
+
+  get source(): PdfSource | null {
+    return this.pdf;
+  }
+
+  /** Put what was read in place of the document. */
+  show(opened: Opened, name: string, pdf: PdfSource | null = null): void {
+    const { store } = this.options;
+    const { engine } = store;
+    this.pdf = pdf;
+    if (opened.kind === 'document') {
+      const { canvas, textObjects, metadata } = opened.document;
+      store.noteChange(engine.reset(canvas, textObjects));
+      if (metadata) {
+        const { foreground, background, palette } = metadata;
+        store.setColours({ foreground, background });
+        if (palette.swatches.length > 0) store.setPalette(palette);
+      }
+    } else {
+      store.noteChange(engine.reset(opened.canvas));
+      if (opened.kind === 'pdf') this.pdf = opened.source;
+    }
+    this.pageRevision = store.revision;
+    this.notePage();
+    store.setDocumentName(name);
+    store.markSaved();
+    this.options.onReplaced();
+  }
+
+  async save(): Promise<void> {
+    const { store } = this.options;
+    if (!this.options.land()) return;
+    const name = safeFileName(store.getState().documentName);
+    const before = store.revision;
+    await this.attempt('Saving', 'The file could not be saved.', async () => {
+      if (this.pdf) {
+        const bytes = await writePdf(store.engine.renderedCanvas(), this.pdf);
+        download(blobOf(bytes, FORMAT_INFO.pdf.mimeType), `${name}.pdf`);
+      } else {
+        const { foreground, background } = store.engine.colours;
+        const bytes = await writeDocument({
+          // Copies: the encoder runs on while the next stroke is drawn.
+          base: store.engine.canvas.clone(),
+          rendered: store.engine.renderedCanvas(),
+          foreground,
+          background,
+          palette: store.getState().palette,
+          textObjects: store.engine.textObjects,
+        });
+        download(blobOf(bytes, DOCUMENT_MIME_TYPE), name + DOCUMENT_EXTENSION);
+      }
+      if (store.revision === before) store.markSaved();
+    });
+  }
+
+  async exportImage({ format, scale, quality }: ExportRequest): Promise<void> {
+    const { store, dialogs } = this.options;
+    if (!this.options.land()) return;
+    const picture = store.engine.renderedCanvas();
+    const before = store.revision;
+    const { extension, mimeType } = FORMAT_INFO[format];
+    const name = `${safeFileName(store.getState().documentName)}.${extension}`;
+    await this.attempt('Exporting', 'The picture could not be exported.', async () => {
+      const image = scale === 1 ? picture : scaleBy(picture, scale);
+      if (!image) {
+        dialogs.report('The picture would be too large.', 'Choose a smaller scale.');
+        return;
+      }
+      const blob =
+        format === 'pdf'
+          ? blobOf(
+              await writePdf(image, scale === 1 ? (this.pdf ?? undefined) : undefined),
+              mimeType,
+            )
+          : await encodeImage(image, format, {
+              quality,
+              matte: store.engine.colours.background,
+            });
+      download(blob, name);
+      if (store.revision === before) store.markSaved();
+    });
+  }
+
+  /** Puts the picture alone on the page the browser prints. */
+  print(): void {
+    if (!this.options.land()) return;
+    const sheet = pictureCanvas(this.options.store.engine.renderedCanvas());
+    sheet.className = 'print-sheet';
+    document.body.append(sheet);
+    const tidy = (): void => {
+      sheet.remove();
+    };
+    // Some browsers return from print() before the pages are made.
+    window.addEventListener('afterprint', tidy, { once: true });
+    window.print();
+  }
+
+  async share(): Promise<void> {
+    if (!this.options.land()) return;
+    const { store, dialogs } = this.options;
+    await this.attempt('Sharing', 'The picture could not be shared.', async () => {
+      const blob = await encodeImage(store.engine.renderedCanvas(), 'png', {
+        matte: store.engine.colours.background,
+      });
+      const name = `${safeFileName(store.getState().documentName)}.png`;
+      const files = [new File([blob], name, { type: blob.type })];
+      if (!navigator.canShare({ files })) {
+        dialogs.report('This browser cannot share pictures.', 'Export the picture instead.');
+        return;
+      }
+      await navigator.share({ files, title: APP_NAME });
+    });
+  }
+
+  /** One frame of a screen, window or tab the user picks. */
+  async captureScreen(): Promise<void> {
+    await this.replace(async () => {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      try {
+        const video = document.createElement('video');
+        video.muted = true;
+        video.playsInline = true;
+        video.srcObject = stream;
+        await video.play();
+        // The first frame can still show the browser's own picker.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(video, 0, 0);
+        const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        return { opened: { kind: 'image', canvas: fromImageData(frame) }, name: 'Screenshot' };
+      } finally {
+        for (const track of stream.getTracks()) track.stop();
+      }
+    });
+  }
+
+  /** Turn to another page. The one that is open is folded back in first. */
+  async goToPage(index: number): Promise<void> {
+    const { store } = this.options;
+    const { pdf } = this;
+    if (!pdf || index < 0 || index >= pdf.pageCount || index === pdf.pageIndex) return;
+    if (!this.options.land()) return;
+    const isEdited = store.revision !== this.pageRevision;
+    const wasUnsaved = store.getState().isUnsaved;
+    await this.attempt('Turning the page', 'That page could not be opened.', async () => {
+      const data = isEdited ? await writePdf(store.engine.renderedCanvas(), pdf) : pdf.data;
+      const { bitmap, source } = await openPdf(data, index);
+      this.pdf = source;
+      store.noteChange(store.engine.reset(bitmap));
+      if (!wasUnsaved) store.markSaved();
+      this.pageRevision = store.revision;
+      this.notePage();
+      this.options.onReplaced();
+    });
+  }
+
+  /** Any other document in place of this one, after asking about unsaved work. */
+  private async replace(read: () => Promise<{ opened: Opened; name: string }>): Promise<void> {
+    const { store, dialogs } = this.options;
+    if (!this.options.land()) return;
+    if (store.getState().isUnsaved) {
+      const isSure = await dialogs.confirm({
+        title: 'Discard your changes?',
+        text: `"${store.getState().documentName}" has changes that were not saved.`,
+        yes: 'Discard',
+        no: 'Keep editing',
+        danger: 'yes',
+      });
+      if (!isSure) return;
+    }
+    try {
+      dialogs.setBusy('Opening');
+      const { opened, name } = await read();
+      this.show(opened, name);
+    } catch (error) {
+      if (!isRefusal(error)) dialogs.report(...openingProblem(error));
+    } finally {
+      dialogs.setBusy(null);
+    }
+  }
+
+  private async attempt(busy: string, failure: string, job: () => Promise<void>): Promise<void> {
+    const { dialogs } = this.options;
+    try {
+      dialogs.setBusy(busy);
+      await job();
+    } catch (error) {
+      if (!isRefusal(error)) dialogs.report(failure, 'Your picture is still here. Try again.');
+    } finally {
+      dialogs.setBusy(null);
+    }
+  }
+
+  private notePage(): void {
+    const { pdf } = this;
+    this.options.store.setPage(
+      pdf && pdf.pageCount > 1 ? { index: pdf.pageIndex, count: pdf.pageCount } : null,
+    );
+  }
+}
+
+/** The user closed the browser's own dialog. That is an answer, not a problem. */
+const isRefusal = (error: unknown): boolean =>
+  error instanceof DOMException &&
+  (error.name === 'AbortError' || error.name === 'NotAllowedError');
+
+const blobOf = (bytes: Uint8Array, type: string): Blob =>
+  new Blob([bytes as Uint8Array<ArrayBuffer>], { type });
+
+export function scaledSize(
+  { width, height }: { width: number; height: number },
+  scale: number,
+): { width: number; height: number } {
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+const scaleBy = (picture: Bitmap, scale: number): Bitmap | null =>
+  // Enlarging by whole steps keeps hard pixels hard.
+  scaled(picture, scaledSize(picture, scale), Number.isInteger(scale) ? 'nearest' : 'smooth');
+
+export function pictureCanvas(picture: Bitmap): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = picture.width;
+  canvas.height = picture.height;
+  const { data } = toImageData(picture);
+  canvas.getContext('2d')!.putImageData(new ImageData(data, picture.width, picture.height), 0, 0);
+  return canvas;
+}

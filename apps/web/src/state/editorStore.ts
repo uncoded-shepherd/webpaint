@@ -1,8 +1,18 @@
 import type { ColourPair, DirtyRect, PaintEngine, Palette } from '@app/engine';
-import { STANDARD_PALETTE, sizeRange } from '@app/engine';
-import type { AppState, DirtyListener, EditorStore } from './store.ts';
+import { STANDARD_PALETTE, colourForButton, coloursEqual, sizeRange } from '@app/engine';
+import type { AppState, DirtyListener, EditorStore, PageInfo, Preferences } from './store.ts';
 
-export function createEditorStore(engine: PaintEngine): EditorStore {
+const RECENT_COLOURS = 14;
+export const DEFAULT_PREFERENCES: Preferences = Object.freeze({
+  showsPixelGrid: true,
+  railEdge: 'left',
+  recentColours: [],
+});
+
+export function createEditorStore(
+  engine: PaintEngine,
+  preferences: Preferences = DEFAULT_PREFERENCES,
+): EditorStore {
   const listeners = new Set<() => void>();
   const dirtyListeners = new Set<DirtyListener>();
   let revision = 0;
@@ -11,6 +21,8 @@ export function createEditorStore(engine: PaintEngine): EditorStore {
   let isUnsaved = false;
   let isEditingText = false;
   let isOptionsOpen = true;
+  let page: PageInfo | null = null;
+  let { showsPixelGrid, railEdge, recentColours } = preferences;
   /** The size to go back to when the highlighter, which cannot be thin, is put down. */
   let sizeBeforeHighlighter: number | null = null;
   let state = snapshot();
@@ -21,6 +33,7 @@ export function createEditorStore(engine: PaintEngine): EditorStore {
       settings: engine.settings,
       colours: engine.colours,
       palette,
+      recentColours,
       canvasSize: { width: canvas.width, height: canvas.height },
       undoName: undoStack.undoActionName,
       redoName: undoStack.redoActionName,
@@ -33,6 +46,9 @@ export function createEditorStore(engine: PaintEngine): EditorStore {
       isOptionsOpen,
       documentName,
       isUnsaved,
+      page,
+      showsPixelGrid,
+      railEdge,
     };
   }
 
@@ -59,6 +75,14 @@ export function createEditorStore(engine: PaintEngine): EditorStore {
     // Even with nothing dirty: a deselected empty marquee still has to take the
     // selection bar with it.
     sync();
+  }
+
+  /** Text is set in Color 1. */
+  function inkText(): void {
+    const { textStyle } = engine.settings;
+    const { foreground } = engine.colours;
+    if (coloursEqual(textStyle.colour, foreground)) return;
+    engine.updateSettings({ textStyle: { ...textStyle, colour: foreground } });
   }
 
   return {
@@ -109,6 +133,16 @@ export function createEditorStore(engine: PaintEngine): EditorStore {
     },
     setColours(colours: ColourPair) {
       engine.colours = colours;
+      inkText();
+      sync();
+    },
+    rememberColour(button) {
+      const colour = colourForButton(engine.colours, button);
+      recentColours = [
+        colour,
+        ...recentColours.filter((other) => !coloursEqual(other, colour)),
+      ].slice(0, RECENT_COLOURS);
+      inkText();
       sync();
     },
     setPalette(next) {
@@ -125,6 +159,18 @@ export function createEditorStore(engine: PaintEngine): EditorStore {
     },
     setOptionsOpen(isOpen) {
       isOptionsOpen = isOpen;
+      sync();
+    },
+    setPage(next) {
+      page = next;
+      sync();
+    },
+    setShowsPixelGrid(isShown) {
+      showsPixelGrid = isShown;
+      sync();
+    },
+    setRailEdge(edge) {
+      railEdge = edge;
       sync();
     },
     markSaved() {
