@@ -715,7 +715,7 @@ test.describe('A new version', () => {
       await expect(updateButton(page)).toHaveCount(0);
       // Once can be a server in the middle of a change. The app looks again by itself, and
       // what fails twice is said. The browser may have been first, before the app listened.
-      const again = page.getByRole('button', { name: 'Update failed: try again' });
+      const again = page.getByRole('button', { name: 'Update failed: retry' });
       await expect(again).toHaveCount(0);
       await page.evaluate(async () => {
         const registration = (await navigator.serviceWorker.getRegistration())!;

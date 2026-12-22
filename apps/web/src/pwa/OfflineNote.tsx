@@ -44,7 +44,7 @@ export function OfflineNote({ offline = theOne }: { readonly offline?: Offline }
             offline.retryUpdate();
           }}
         >
-          Update failed: try again
+          Update failed: retry
         </button>
       ) : status === 'ask' ? (
         <button

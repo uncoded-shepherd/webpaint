@@ -58,7 +58,7 @@ it('Says how much there is to fetch, and fetches on a click', async () => {
 
 it('Says when an update keeps failing, and tries again on a click', async () => {
   const { button, offline } = await show({ status: 'ready', isUpdateStuck: true });
-  expect(button()?.textContent).toBe('Update failed: try again');
+  expect(button()?.textContent).toBe('Update failed: retry');
   expect(button()?.title).toContain('This one goes on working.');
   button()?.click();
   expect(offline.retryUpdate).toHaveBeenCalledOnce();

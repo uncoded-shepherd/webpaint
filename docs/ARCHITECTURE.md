@@ -274,7 +274,7 @@ SHA-256, so a file that changes on its way to the browser is not kept.
   nobody is looking at, is reloaded without asking.
   A new version that does not get in place, for a full disk or a broken file, changes
   nothing. The app tries again soon, and the second time the status bar says so: "Update
-  failed: try again".
+  failed: retry".
 - **New headers.** Kept files keep the headers they came with, and `/assets/` is kept for a
   year. So the hash of `deploy/headers.json` is a folder in the address of every
   asset, and the second half of the build's name: a change of headers alone is a new
