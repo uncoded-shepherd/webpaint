@@ -5,6 +5,9 @@
  */
 export const APP_NAME = 'webpaint';
 
+/** Where the code is. A link in Help only: the app itself never asks this address for anything. */
+export const SOURCE_CODE = 'https://github.com/uncoded-shepherd/webpaint';
+
 /** The ending of a project, with the dot. */
 export const DOCUMENT_EXTENSION = `.${APP_NAME}`;
 export const DOCUMENT_MIME_TYPE = `application/x-${APP_NAME}+zip`;

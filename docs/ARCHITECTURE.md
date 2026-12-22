@@ -285,7 +285,8 @@ SHA-256, so a file that changes on its way to the browser is not kept.
 - **The page and the worker know their build** by a hash over all the files, and one of
   the headers, which the build step writes into both.
 - **Over plain HTTP** (except on localhost) browsers have no service workers. The app
-  is the same without them.
+  is the same without them. About then says what works and what an https address would
+  add; behind a proxy with HTTPS it says nothing of it.
 - **The way out:** `OFFLINE=off pnpm build` gives the same app with an `sw.js` that
   deletes the caches and the worker of everybody who has them, and a page that installs
   none. Taking `sw.js` away is not enough: on a 404 a browser keeps the worker it has.

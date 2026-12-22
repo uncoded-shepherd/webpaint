@@ -1,4 +1,5 @@
-import { BLACK, WHITE, pickKind } from './app.ts';
+import { APP_NAME } from '../src/brand.ts';
+import { AppPage, BLACK, WHITE, pickKind } from './app.ts';
 import { expect, test } from './fixtures.ts';
 import { decoded } from './pictures.ts';
 
@@ -295,3 +296,69 @@ test('The Save dialog says how large an icon will be', async ({ app }) => {
   await pickKind(dialog, 'ICO');
   await expect(dialog.getByText('256 × 256 px')).toBeVisible();
 });
+
+test('About links to the code, and asks nothing of it until the link is clicked', async ({
+  app,
+}) => {
+  const { page } = app;
+  const context = page.context();
+  const code = 'https://github.com/uncoded-shepherd/webpaint';
+  const asked: string[] = [];
+  context.on('request', (request) => asked.push(request.url()));
+  await context.route('https://github.com/**', (route) => route.fulfill({ body: 'The code' }));
+
+  await context.setOffline(true);
+  await app.menu('Help', `About ${APP_NAME}`);
+  const about = page.getByRole('dialog', { name: `About ${APP_NAME}` });
+  await expect(about).toContainText(`${APP_NAME} is free and open source. Code on GitHub`);
+  await expect(about).toContainText('Free software under the MIT license.');
+  const link = about.getByRole('link', { name: 'Code on GitHub', exact: true });
+  await expect(link).toHaveAttribute('href', code);
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await link.hover();
+  await link.focus();
+  await expect(link).toBeFocused();
+  await page.waitForTimeout(300);
+  expect(asked, 'opening About').toEqual([]);
+
+  await context.setOffline(false);
+  const opened = context.waitForEvent('page');
+  await page.keyboard.press('Enter');
+  const tab = await opened;
+  await tab.waitForURL(code);
+  expect(await tab.evaluate(() => [document.referrer, window.opener])).toEqual(['', null]);
+  await expect(about, 'the picture stays where it was').toBeVisible();
+});
+
+for (const [address, isSecure] of [
+  ['http://paint.example/', false],
+  ['http://192.0.2.7:8080/', false],
+  ['https://paint.example/', true],
+] as const) {
+  test.describe(`About, at ${address}`, () => {
+    test.use({ baseURL: address });
+
+    test(isSecure ? 'says nothing about addresses' : 'says what works', async ({ page }) => {
+      // The same files at another address, as a proxy gives them out.
+      await page.route(`${address}**`, async (route) => {
+        const { pathname } = new URL(route.request().url());
+        const response = await page.request.get(`http://127.0.0.1:4173${pathname}`);
+        await route.fulfill({ response });
+      });
+      const app = new AppPage(page);
+      await app.open();
+      expect(await page.evaluate(() => isSecureContext)).toBe(isSecure);
+      await app.menu('Help', `About ${APP_NAME}`);
+      const about = page.getByRole('dialog', { name: `About ${APP_NAME}` });
+      await expect(about).toContainText('never leave this computer');
+      if (isSecure) {
+        await expect(about).not.toContainText(/https?|connection|installed/i);
+      } else {
+        await expect(about).toContainText('Drawing, opening and saving all work here.');
+        await expect(about).toContainText(/https address .* installed, work without a connection/);
+        await expect(about).not.toContainText(/\bneeds?\b|plain|cannot|secure/i);
+      }
+    });
+  });
+}

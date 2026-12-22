@@ -1,4 +1,4 @@
-import { APP_NAME } from '../brand.ts';
+import { APP_NAME, SOURCE_CODE } from '../brand.ts';
 import type { CommandGroup, Shortcut } from '../commands/command.ts';
 import { COMMANDS } from '../commands/commands.ts';
 import { REMOVE_KEPT } from '../commands/help.ts';
@@ -86,8 +86,8 @@ export function AboutDialog({ onClose }: { onClose(): void }) {
       </p>
       {!window.isSecureContext && (
         <p className="hint">
-          This page came over plain HTTP. Copying pictures, capturing the screen, sharing and using
-          it offline need HTTPS.
+          Drawing, opening and saving all work here. At an https address the app can also be
+          installed, work without a connection, copy pictures and capture the screen.
         </p>
       )}
       <p className="hint">
@@ -96,6 +96,12 @@ export function AboutDialog({ onClose }: { onClose(): void }) {
           Licenses
         </a>{' '}
         of the parts it is made of.
+      </p>
+      <p className="hint">
+        {APP_NAME} is free and open source.{' '}
+        <a href={SOURCE_CODE} target="_blank" rel="noopener noreferrer">
+          Code on GitHub
+        </a>
       </p>
     </Modal>
   );

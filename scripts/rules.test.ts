@@ -89,6 +89,13 @@ describe('The page goes nowhere else, and writes nothing into an address', () =>
     'export const a = <a href="//example.com/x">x</a>;',
     'export const a = (to: string) => <a href={to}>x</a>;',
     'export const a = <a href={`./${document.title}`}>x</a>;',
+    'export const a = (SOURCE_CODE: string) => <a href={SOURCE_CODE}>x</a>;',
+    'export const a = ({ to: SOURCE_CODE }: { to: string }) => <a href={SOURCE_CODE}>x</a>;',
+    'export const a = ({ SOURCE_CODE }: { SOURCE_CODE: string }) => <a href={SOURCE_CODE}>x</a>;',
+    'const SOURCE_CODE = document.title;\nexport const a = <a href={SOURCE_CODE}>x</a>;',
+    "const SOURCE_CODE = 'https://example.com/a/b';\nexport const a = <a href={SOURCE_CODE}>x</a>;",
+    "import { APP_NAME as SOURCE_CODE } from './brand.ts';\nexport const a = <a href={SOURCE_CODE}>x</a>;",
+    "import { SOURCE_CODE } from './brand.ts';\nexport const a = <a href={`${SOURCE_CODE}?${document.title}`}>x</a>;",
     'export const a = <form action="https://example.com" />;',
     'export const a = <button formAction="/x">x</button>;',
     'export const a = <a href="./notices.txt" ping="https://example.com">x</a>;',
@@ -112,6 +119,9 @@ describe('The page goes nowhere else, and writes nothing into an address', () =>
     expect(await problems(APP, code)).toEqual([]);
     const markup = 'export const a = <a href="./notices.txt">Licenses</a>;\n';
     expect(await problems('apps/web/src/planted.tsx', markup)).toEqual([]);
+    const code2 =
+      "import { SOURCE_CODE } from './brand.ts';\nexport const a = <a href={SOURCE_CODE}>Code</a>;\n";
+    expect(await problems('apps/web/src/planted.tsx', code2)).toEqual([]);
   });
 });
 

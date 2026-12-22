@@ -26,7 +26,8 @@ const banned = [
 // address is a way out for whatever is put into it. So the page never leaves, never
 // opens a window and never writes its own address. `location.reload()` carries
 // nothing and stays allowed; a link may only point at a blob made on the spot (the
-// download) or, in markup, at a file of the app.
+// download) or, in markup, at a file of the app. The one way out is SOURCE_CODE, a link a
+// person clicks: that name always stands for the plain address of a repository.
 const NAVIGATION =
   'The page goes nowhere else and puts nothing into an address (AGENTS.md, hard rule).';
 const navigation = [
@@ -43,7 +44,13 @@ const navigation = [
   "AssignmentExpression[left.property.name='href']:not([right.callee.property.name='createObjectURL'])",
   "AssignmentExpression[left.property.value='href']",
   "CallExpression[callee.property.name='setAttribute'][arguments.0.value=/^(href|action|formaction|ping)$/i]",
-  "JSXAttribute[name.name='href']:not([value.value=/^\\.\\//])",
+  "JSXAttribute[name.name='href']:not([value.value=/^\\.\\//]):not([value.expression.name='SOURCE_CODE'])",
+  "VariableDeclarator[id.name='SOURCE_CODE']:not([init.value=/^https:\\u002F\\u002Fgithub\\.com\\u002F[\\w-]+\\u002F[\\w-]+$/])",
+  "ImportSpecifier[local.name='SOURCE_CODE']:not([imported.name='SOURCE_CODE'])",
+  "ImportDefaultSpecifier[local.name='SOURCE_CODE']",
+  ":function > Identifier.params[name='SOURCE_CODE']",
+  "Property[value.name='SOURCE_CODE']",
+  "Property[value.left.name='SOURCE_CODE']",
   'JSXAttribute[name.name=/^(action|formAction|ping)$/]',
 ].map((selector) => ({ selector, message: NAVIGATION }));
 // By scope and not by name: a function of our own may well be called `open`.

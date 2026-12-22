@@ -51,8 +51,13 @@ screenshots or marketing copy.
 
 1. **No network from the app.** No fetch/XHR/WebSocket/beacon to any host other
    than loading the app's own static assets. No analytics, telemetry, fonts from a
-   CDN, error reporting or update checks. The CSP in `docs/SERVER_AND_DEPLOY.md`
-   enforces this. Never loosen it.
+   CDN or error reporting. No update checks with anyone else's server: the app may
+   only have the browser look at its own address for a newer version of its own
+   files (`docs/ARCHITECTURE.md`, "Updates"), and that request says nothing about
+   the user or the picture. One outside address may stand in the app, the one of its
+   own code in Help, About (`SOURCE_CODE` in `apps/web/src/brand.ts`), and only as a
+   link: nothing goes there until a person clicks it. The CSP in `docs/SERVER_AND_DEPLOY.md` enforces this.
+   Never loosen it.
 2. **Every save is a browser download.** Save, of every kind, and Copy-to-file
    produce a `Blob` and trigger a download to the user's machine. Do not
    use the File System Access API to write files, and never send a file to the server.
