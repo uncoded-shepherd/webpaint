@@ -194,11 +194,11 @@ export class StepBudget {
   }
 
   /** The inside of an outline, to be painted or to be cut to. */
-  fill(size: PathSize, isEvenOdd: boolean, matrix: () => Matrix, canvasHeight: number): void {
+  fill(size: PathSize, isEvenOdd: boolean, matrix: () => Matrix, canvas: Size): void {
     this.tick();
     if (size.pieces <= SMALL) return;
-    const rows = rowsOf(size, matrix(), canvasHeight);
-    this.crowd.count(size, matrix(), canvasHeight);
+    const rows = rowsOf(size, matrix(), canvas.height);
+    this.crowd.count(size, matrix(), canvas);
     this.charge(
       size.pieces * COST.piece +
         rows * (isEvenOdd ? COST.evenOddRow : COST.row) +
@@ -210,7 +210,7 @@ export class StepBudget {
     size: PathSize,
     { width, dash, join, miterLimit = 10 }: LineStyle,
     matrix: () => Matrix,
-    canvasHeight: number,
+    canvas: Size,
   ): void {
     this.tick();
     if (size.pieces <= SMALL && dash.length === 0) return;
@@ -225,8 +225,9 @@ export class StepBudget {
       cost += dashes * (size.hasCurves ? COST.curvedDash : COST.dash);
     }
     if (pixels > HAIRLINE) {
-      this.crowd.count(size, m, canvasHeight, {
+      this.crowd.count(size, m, canvas, {
         reach: (width / 2) * Math.hypot(m.b, m.d),
+        reachAcross: (width / 2) * Math.hypot(m.a, m.c),
         miterLimit: join === undefined || join === 'miter' ? miterLimit : 1,
         dashes: isDashed ? dash.length / period : 0,
       });
@@ -235,7 +236,7 @@ export class StepBudget {
           ? (edges) => Math.min(COST.lineRow + edges * COST.dashedRow, COST.mostDashedRow)
           : (edges) => COST.lineRow + edges * COST.crowdedRow,
       );
-    } else cost += rowsOf(size, m, canvasHeight) * COST.lineRow;
+    } else cost += rowsOf(size, m, canvas.height) * COST.lineRow;
     this.charge(cost);
   }
 
@@ -250,14 +251,18 @@ export class StepBudget {
   }
 }
 
+type Size = Pick<OffscreenCanvas, 'width' | 'height'>;
+
 interface Reach {
   /** Half of the width of the line, up and down, in rows of the canvas. */
   readonly reach: number;
+  /** The same to the sides. */
+  readonly reachAcross: number;
   readonly miterLimit: number;
   /** How many for each unit of the way. */
   readonly dashes: number;
 }
-const AREA: Reach = { reach: 0, miterLimit: 1, dashes: 0 };
+const AREA: Reach = { reach: 0, reachAcross: 0, miterLimit: 1, dashes: 0 };
 
 /**
  * How many edges are in each row of the canvas, and how many begin there. A thousand
@@ -271,7 +276,7 @@ class Crowd {
   private last = -1;
   private height = 0;
 
-  count(size: PathSize, m: Matrix, height: number, line: Reach = AREA): void {
+  count(size: PathSize, m: Matrix, { width, height }: Size, line: Reach = AREA): void {
     this.height = height;
     this.first = height;
     this.last = -1;
@@ -279,7 +284,9 @@ class Crowd {
       this.edges = new Float64Array(height + 1);
       this.begun = new Float64Array(height + 1);
     }
-    const { reach, miterLimit, dashes } = line;
+    const { reach, reachAcross, miterLimit, dashes } = line;
+    // Browsers leave out what is past the right side: a line of text without an end.
+    const right = width + reachAcross * Math.max(1, miterLimit);
     const { corners } = size;
     let [px, py] = [Number.NaN, Number.NaN];
     let [dx, dy] = [0, 0];
@@ -287,7 +294,9 @@ class Crowd {
       const [ux, uy] = [corners[i]!, corners[i + 1]!];
       const [x, y] = [m.a * ux + m.c * uy + m.e, m.b * ux + m.d * uy + m.f];
       const [wx, wy] = [x - px, y - py];
-      if (wx + wy === wx + wy) {
+      if (Math.min(px, x) > right) {
+        [dx, dy] = [0, 0];
+      } else if (wx + wy === wx + wy) {
         const way = dashes > 0 ? Math.hypot(ux - corners[i - 2]!, uy - corners[i - 1]!) : 0;
         let part = reach > 0 ? STRAIGHT : 1;
         if (dx + dy !== 0 && reach > 0) {
@@ -411,7 +420,7 @@ export function watchCanvas(context: OffscreenCanvasRenderingContext2D, budget: 
     };
   };
   const inside = (path: unknown, rule: unknown): void => {
-    budget.fill(sizeOf(path), rule === 'evenodd', matrix, canvas.height);
+    budget.fill(sizeOf(path), rule === 'evenodd', matrix, canvas);
   };
   before('fill', inside);
   before('clip', inside);
@@ -422,7 +431,7 @@ export function watchCanvas(context: OffscreenCanvasRenderingContext2D, budget: 
       join: context.lineJoin,
       miterLimit: context.miterLimit,
     };
-    budget.stroke(sizeOf(path), style, matrix, canvas.height);
+    budget.stroke(sizeOf(path), style, matrix, canvas);
   });
   const text = (letters: unknown): void => budget.text(String(letters));
   before('fillText', text);

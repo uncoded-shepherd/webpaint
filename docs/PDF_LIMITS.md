@@ -32,7 +32,7 @@ In the drawing half (`packages/codecs/src/pdfSteps.ts` and `pdf.ts`):
 
 - **Steps**: 5 million, counted before a command list is drawn, with what it draws inside.
 - **List bytes**: 256 MB for the lists, paths and fonts of a page. Its pictures have
-  320 MB of their own, and 224 MB in Safari.
+  320 MB of their own, and 275 MB in Safari.
 - **Canvases**: four times the largest canvas for all helper canvases held at once.
 - **Cost of one step** (`pdfDrawing.ts`): 5 s. A step that has begun cannot be stopped,
   and ending the worker in the middle of one can take the whole tab along in Safari. So

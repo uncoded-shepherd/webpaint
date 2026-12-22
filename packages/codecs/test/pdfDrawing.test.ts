@@ -3,6 +3,7 @@ import { PathSize, StepBudget, countPaths, watchCanvas } from '../src/pdfDrawing
 
 const PLAIN = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 const plain = () => PLAIN;
+const PAGE = { width: 1224, height: 1584 };
 
 const budget = (end = 10, now = 0) =>
   new StepBudget(
@@ -58,42 +59,42 @@ describe('what one step of a PDF may cost', () => {
   });
 
   it('counts the rows an outline crosses, more when overlaps cut holes', () => {
-    expect(() => budget().fill(zigzag(5000), false, plain, 1584)).not.toThrow();
-    expect(() => budget().fill(zigzag(20_000), true, plain, 1584)).toThrow('tooLarge');
-    expect(() => budget().fill(zigzag(200_000), false, plain, 1584)).toThrow('tooLarge');
+    expect(() => budget().fill(zigzag(5000), false, plain, PAGE)).not.toThrow();
+    expect(() => budget().fill(zigzag(20_000), true, plain, PAGE)).toThrow('tooLarge');
+    expect(() => budget().fill(zigzag(200_000), false, plain, PAGE)).toThrow('tooLarge');
     // A map: a million short pieces, all over the page.
-    expect(() => budget().fill(spread(1_000_000), false, plain, 1584)).not.toThrow();
+    expect(() => budget().fill(spread(1_000_000), false, plain, PAGE)).not.toThrow();
     // What reaches far out of the canvas is not drawn there.
-    expect(() => budget().fill(zigzag(300, 1e9), true, plain, 1584)).not.toThrow();
+    expect(() => budget().fill(zigzag(300, 1e9), true, plain, PAGE)).not.toThrow();
     // Lying on its side, a line crosses rows by its width.
     const flat = new PathSize();
     for (let i = 0; i < 20_000; i++) flat.lineTo(i % 2 ? 792 : 0, 0);
-    expect(() => budget().fill(flat, true, plain, 1584)).not.toThrow();
+    expect(() => budget().fill(flat, true, plain, PAGE)).not.toThrow();
     const turned = () => ({ ...PLAIN, a: 0, b: 1, c: -1, d: 0 });
-    expect(() => budget().fill(flat, true, turned, 1584)).toThrow('tooLarge');
+    expect(() => budget().fill(flat, true, turned, PAGE)).toThrow('tooLarge');
   });
 
   it('counts the dashes of a line, and more for those of a curve', () => {
     const hairline = (dash: number[]) => ({ width: 0.5, dash });
-    expect(() => budget().stroke(zigzag(1000), hairline([3, 3]), plain, 1584)).not.toThrow();
-    expect(() => budget().stroke(zigzag(1000), hairline([0.1]), plain, 1584)).toThrow('tooLarge');
+    expect(() => budget().stroke(zigzag(1000), hairline([3, 3]), plain, PAGE)).not.toThrow();
+    expect(() => budget().stroke(zigzag(1000), hairline([0.1]), plain, PAGE)).toThrow('tooLarge');
     const curved = () => {
       const size = zigzag(1000);
       size.curveTo(0, 0, 1, 1, 2, 2);
       return size;
     };
-    expect(() => budget().stroke(zigzag(1000), hairline([0.4]), plain, 1584)).not.toThrow();
-    expect(() => budget().stroke(curved(), hairline([0.4]), plain, 1584)).toThrow('tooLarge');
+    expect(() => budget().stroke(zigzag(1000), hairline([0.4]), plain, PAGE)).not.toThrow();
+    expect(() => budget().stroke(curved(), hairline([0.4]), plain, PAGE)).toThrow('tooLarge');
     // Even one short line can be cut into any number of them.
-    expect(() => budget().stroke(zigzag(1), hairline([1e-9]), plain, 1584)).toThrow('tooLarge');
+    expect(() => budget().stroke(zigzag(1), hairline([1e-9]), plain, PAGE)).toThrow('tooLarge');
   });
 
   it('counts the pieces of a wide line, as wide as it is on the canvas', () => {
     const million = zigzag(1_300_000, 0.1);
     const line = { width: 1, dash: [] };
-    expect(() => budget().stroke(million, line, plain, 1584)).not.toThrow();
+    expect(() => budget().stroke(million, line, plain, PAGE)).not.toThrow();
     const large = () => ({ ...PLAIN, a: 4, d: 4 });
-    expect(() => budget().stroke(million, line, large, 1584)).toThrow('tooLarge');
+    expect(() => budget().stroke(million, line, large, PAGE)).toThrow('tooLarge');
   });
 
   it('counts the rows a wide line fills, for every piece and every dash', () => {
@@ -101,39 +102,43 @@ describe('what one step of a PDF may cost', () => {
     // Short lines in one place. Each is as high as the line is wide.
     const pile = zigzag(18_000, 0.5);
     const middle = () => ({ ...PLAIN, f: 790 });
-    expect(() => budget().stroke(pile, line(8), middle, 1584)).not.toThrow();
-    expect(() => budget().stroke(pile, line(600), middle, 1584)).toThrow('tooLarge');
+    expect(() => budget().stroke(pile, line(8), middle, PAGE)).not.toThrow();
+    expect(() => budget().stroke(pile, line(600), middle, PAGE)).toThrow('tooLarge');
     // As wide in the file, and narrow on the canvas.
     const small = () => ({ ...PLAIN, a: 0.01, d: 0.01 });
-    expect(() => budget().stroke(pile, line(600), small, 1584)).not.toThrow();
+    expect(() => budget().stroke(pile, line(600), small, PAGE)).not.toThrow();
     // Lying next to each other they are not in each other's way.
-    expect(() => budget().stroke(spread(100_000), line(8), plain, 1584)).not.toThrow();
+    expect(() => budget().stroke(spread(100_000), line(8), plain, PAGE)).not.toThrow();
     // And what is above or below the canvas is not drawn.
     const away = () => ({ ...PLAIN, f: -5000 });
-    expect(() => budget().stroke(pile, line(600), away, 1584)).not.toThrow();
+    expect(() => budget().stroke(pile, line(600), away, PAGE)).not.toThrow();
     const flat = new PathSize();
     flat.moveTo(0, 390);
     flat.lineTo(612, 390);
-    expect(() => budget().stroke(flat, line(600, [3, 3]), plain, 1584)).not.toThrow();
-    expect(() => budget().stroke(flat, line(600, [0.03, 0.03]), plain, 1584)).toThrow('tooLarge');
+    expect(() => budget().stroke(flat, line(600, [3, 3]), plain, PAGE)).not.toThrow();
+    expect(() => budget().stroke(flat, line(600, [0.03, 0.03]), plain, PAGE)).toThrow('tooLarge');
   });
 
   it('counts edges that begin in one place, which are put in order one by one', () => {
     const pile = (count: number) => zigzag(count, 0.5);
     const line = { width: 8, dash: [], join: 'round' as const };
-    expect(() => budget().stroke(pile(20_000), line, plain, 1584)).not.toThrow();
-    expect(() => budget().stroke(pile(60_000), line, plain, 1584)).toThrow('tooLarge');
-    expect(() => budget().fill(pile(50_000), false, plain, 1584)).not.toThrow();
-    expect(() => budget().fill(pile(150_000), false, plain, 1584)).toThrow('tooLarge');
+    expect(() => budget().stroke(pile(20_000), line, plain, PAGE)).not.toThrow();
+    expect(() => budget().stroke(pile(60_000), line, plain, PAGE)).toThrow('tooLarge');
+    expect(() => budget().fill(pile(50_000), false, plain, PAGE)).not.toThrow();
+    expect(() => budget().fill(pile(150_000), false, plain, PAGE)).toThrow('tooLarge');
+    // As many side by side are a line of text, and most of that is past the right side.
+    const text = new PathSize();
+    for (let i = 0; i < 150_000; i++) text.lineTo(i, i % 2);
+    expect(() => budget().fill(text, false, plain, PAGE)).not.toThrow();
     // One piece far away does not make room for the others.
     const away = pile(150_000);
     away.moveTo(0, 0);
     away.lineTo(0, 790);
-    expect(() => budget().fill(away, false, plain, 1584)).toThrow('tooLarge');
+    expect(() => budget().fill(away, false, plain, PAGE)).toThrow('tooLarge');
     // The next outline is counted on its own.
     const one = budget();
-    expect(() => one.fill(pile(150_000), false, plain, 1584)).toThrow('tooLarge');
-    expect(() => one.fill(pile(50_000), false, plain, 1584)).not.toThrow();
+    expect(() => one.fill(pile(150_000), false, plain, PAGE)).toThrow('tooLarge');
+    expect(() => one.fill(pile(50_000), false, plain, PAGE)).not.toThrow();
   });
 
   it('counts how far a sharp corner reaches', () => {
@@ -146,14 +151,14 @@ describe('what one step of a PDF may cost', () => {
       join: 'miter' as const,
       miterLimit,
     });
-    expect(() => budget().stroke(sharp, line(1), plain, 1584)).not.toThrow();
-    expect(() => budget().stroke(sharp, line(1000), plain, 1584)).toThrow('tooLarge');
+    expect(() => budget().stroke(sharp, line(1), plain, PAGE)).not.toThrow();
+    expect(() => budget().stroke(sharp, line(1000), plain, PAGE)).toThrow('tooLarge');
   });
 
   it('looks at the clock at every step, however small', () => {
     const late = budget(10, 11);
     expect(() => late.tick()).toThrow('tooLate');
-    expect(() => late.fill(new PathSize(), false, plain, 9)).toThrow('tooLate');
+    expect(() => late.fill(new PathSize(), false, plain, PAGE)).toThrow('tooLate');
     expect(() => late.text('a')).toThrow('tooLate');
   });
 
@@ -221,7 +226,7 @@ describe('the canvas and the outlines of the worker', () => {
     const done: string[] = [];
     const native = (name: string) => () => void done.push(name);
     const context = {
-      canvas: { height: 1584 },
+      canvas: PAGE,
       lineWidth: 1,
       getTransform: plain,
       getLineDash: () => [0.0001],

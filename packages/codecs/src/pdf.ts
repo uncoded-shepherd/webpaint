@@ -168,10 +168,10 @@ interface FromWorker {
 /**
  * All decoded pictures of one page together: the largest single one and a quarter more.
  * Less in Safari, which takes three times the memory for each: there it is a page of six
- * photos as they come out of a phone, or the largest single one in any color.
+ * photos as they come out of a phone, four bytes a point, and nothing more.
  */
 const maximumPagePictureBytes = (): number =>
-  MAXIMUM_PICTURE_PIXELS * (isWebKit(navigator.userAgent) ? 3.5 : 5);
+  MAXIMUM_PICTURE_PIXELS * (isWebKit(navigator.userAgent) ? 4.3 : 5);
 /** And all of what the drawing steps say, glyphs, dashes and names. */
 const MAXIMUM_PAGE_LIST_BYTES = 256 * 1024 * 1024;
 
