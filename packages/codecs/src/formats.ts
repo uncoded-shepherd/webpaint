@@ -54,3 +54,13 @@ export interface EncodeOptions {
 
 /** One encoder. `bitmap` is the finished artwork, already scaled and with its text drawn. */
 export type Encoder = (bitmap: Bitmap, options: EncodeOptions) => Promise<Blob>;
+
+export const DEFAULT_QUALITY = 0.9;
+
+/** The format a file name asks for, or `null`. */
+export function formatFromFilename(name: string): ExportFormat | null {
+  const extension = /\.([^./\\]+)$/.exec(name)?.[1]?.toLowerCase();
+  if (extension === 'jpeg') return 'jpeg';
+  if (extension === 'tif') return 'tiff';
+  return EXPORT_FORMATS.find((format) => FORMAT_INFO[format].extension === extension) ?? null;
+}

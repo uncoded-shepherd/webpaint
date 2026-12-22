@@ -5,6 +5,11 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@app/engine": "workspace:*"
+    "@app/engine": "workspace:*",
+    "@jsquash/avif": "2.1.1",
+    "fflate": "0.8.4",
+    "gifenc": "1.0.3",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438"
   }
 }

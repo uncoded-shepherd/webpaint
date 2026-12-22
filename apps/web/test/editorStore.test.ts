@@ -83,6 +83,22 @@ describe('Arming tools', () => {
     expect(store.getState().isOptionsOpen).toBe(true);
   });
 
+  it('Docked options stay through strokes and tools; once closed they stay closed', () => {
+    const store = newStore({ tool: 'brush' });
+    const isOpen = () => store.getState().isOptionsOpen;
+    store.setOptionsDocked(true);
+    store.tuckOptions();
+    store.selectTool('brush');
+    expect(isOpen()).toBe(true);
+    store.setOptionsOpen(false);
+    store.selectTool('fill');
+    expect(isOpen()).toBe(false);
+    store.selectTool('fill');
+    expect(isOpen(), 'the key of the armed tool brings them back').toBe(true);
+    store.setOptionsDocked(false);
+    expect(isOpen(), 'over the canvas they wait to be asked for').toBe(false);
+  });
+
   it('The highlighter raises a small size and gives it back', () => {
     const store = newStore({ tool: 'brush', brushSize: 2 });
     store.selectTool('highlighter');

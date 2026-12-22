@@ -7,6 +7,7 @@ export const editCommands: readonly Command[] = [
     group: 'edit',
     section: 1,
     shortcuts: [{ key: 'z', mod: true }],
+    contextMenu: 10,
     isEnabled: (state) => state.undoName !== null,
     run: ({ store, actions }) => {
       if (actions.text.finishEditing()) store.noteChange(store.engine.undo());
@@ -21,6 +22,7 @@ export const editCommands: readonly Command[] = [
       { key: 'z', mod: true, shift: true },
       { key: 'y', ctrl: true },
     ],
+    contextMenu: 11,
     isEnabled: (state) => state.redoName !== null,
     run: ({ store, actions }) => {
       if (actions.text.finishEditing()) store.noteChange(store.engine.redo());

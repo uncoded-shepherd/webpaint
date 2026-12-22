@@ -7,3 +7,9 @@ export * from './raster.ts';
 export * from './capabilities.ts';
 export * from './pdf.ts';
 export * from './document.ts';
+export {
+  type CallOptions,
+  type CodecClient,
+  type ClientOptions,
+  createCodecClient,
+} from './worker/client.ts';

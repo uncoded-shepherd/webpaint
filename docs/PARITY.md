@@ -7,7 +7,8 @@ say.
 
 Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 `web/commands` is `apps/web/test/commands.test.ts`, `e2e/smoke` is
-`apps/web/e2e/smoke.spec.ts`.
+`apps/web/e2e/smoke.spec.ts`. `codecs/images` and `codecs/pdf` are the browser tests in
+`packages/codecs/e2e/`; `codecs/document` is in `packages/codecs/test/`.
 
 ## 1. Principles
 
@@ -20,11 +21,11 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 
 ## 2. Window layout
 
-- [ ] Full-window editor: canvas area, tool rail, options panel from the rail button, status line with size, zoom and pointer position
-- [ ] The rail moves between left and bottom with `Mod+Alt+T`, and stays there on the next visit
-- [ ] Menu bar: File, Edit, View, Image, Tools, Text, Help; every command is in it
+- [x] Full-window editor: canvas area, tool rail, options panel from the rail button, status line with size, zoom and pointer position (e2e/chrome, e2e/view)
+- [x] The rail moves between left and bottom with `Mod+Alt+T`, and stays there on the next visit (e2e/chrome)
+- [ ] Menu bar: File, Edit, View, Image, Tools, Text, Help; every command is in it (e2e/chrome; the Text menu comes with the text tool)
 - [ ] A command is enabled only when it can run (the table is tested in web/commands; the menu is missing)
-- [ ] Right-click opens the context menu; a right-button drag paints with Colour 2; `Ctrl`-click always opens the menu
+- [x] Right-click opens the context menu; a right-button drag paints with Colour 2; `Ctrl`-click always opens the menu (e2e/drawing)
 - [ ] Transparency shows over a checkerboard
 - [ ] Light and dark follow the system; reduced motion is respected
 
@@ -34,8 +35,8 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 - [x] Brush: sizes 1 to 96, stops 2/6/14/28 (tools)
 - [x] Brush tips: round, square and soft (raster)
 - [x] Spray: scattered inside the nib, seeded, keeps building while held, flow 0.02 to 1 (paintEngine, tools)
-- [ ] Spray keeps going while the pointer holds still (the engine takes the repeated point; the view does not send it yet)
-- [ ] Flow shows only for spray
+- [x] Spray keeps going while the pointer holds still (e2e/drawing)
+- [x] Flow shows only for spray (e2e/chrome)
 - [x] Highlighter: arming raises a smaller size to 4 and gives it back on leaving (web/editorStore)
 - [ ] Highlighter: overlapping passes within one stroke never darken; opacity 0.05 to 1 (effects); preset inks are missing
 - [x] Clone: click sets the source, drag paints; the offset is aligned across strokes (effects)
@@ -48,7 +49,7 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 - [ ] Step badge: the options set the next number and restart at 1
 - [x] Fill: iterative scanline fill; the UI tolerance stops at 32; a fill with the color already there does nothing (raster, tools, paintEngine)
 - [x] Eyedropper: Colour 1, or Colour 2 with the right button; never an undo step (paintEngine)
-- [ ] Hold `Alt` with any tool to sample without switching
+- [x] Hold `Alt` with any tool to sample without switching (e2e/drawing)
 - [x] Select: rectangle, ellipse and lasso (selection)
 - [ ] Select: Instant Alpha with a tolerance; `Shift` adds, `Alt` subtracts; Make transparent applies it (the engine does all of it, selection; the keys are missing)
 - [ ] The marching ants follow the pixel mask
@@ -81,7 +82,7 @@ Selections and floating content:
 - [ ] Colour 1 and 2 overlap in the rail
 - [x] `X` swaps the colors (web/commands)
 - [x] The palette is the reference's 28 swatches (colour)
-- [ ] The bottom bar shows 28 swatches, the side rail 14; click sets Colour 1, right-click Colour 2
+- [x] The bottom bar shows 28 swatches, the side rail 14; click sets Colour 1, right-click Colour 2 (e2e/chrome)
 - [ ] Recent colors in the color popover (`Mod+Shift+C`), with hex
 - [ ] Own HSB and hex picker with alpha; "Pick from screen" where the browser has it
 
@@ -100,9 +101,9 @@ Selections and floating content:
 ## 7. Canvas and view
 
 - [ ] Zoom 25% to 1600%: `Mod+=`, `Mod+-`, `Mod+0`, `Mod+9`, pinch and `Mod`-scroll at the pointer; never the page zoom
-- [ ] Pan by `Space`-drag and by scrolling
-- [ ] Nearest neighbor above 100%
-- [ ] Pixel grid (`Mod+'`) from 4x
+- [x] Pan by `Space`-drag and by scrolling (e2e/view)
+- [x] Nearest neighbor above 100% (e2e/drawing)
+- [x] Pixel grid (`Mod+'`) from 4x (e2e/view)
 - [ ] The footprint ring shows the pixels the next stroke covers; above 4x the pixel under the pointer is outlined
 - [ ] `Escape` abandons whatever is in flight (strokes are tested in paintEngine; the rest is missing)
 
@@ -140,32 +141,36 @@ Selections and floating content:
 ## 11. Files
 
 - [ ] Open by picker, drop or paste, decoded in the browser
-- [ ] Opens PNG, JPEG, GIF, WebP, AVIF, BMP, TIFF, ICO, PDF, `.webpaint`, and HEIC where the browser can
+- [ ] Opens PNG, JPEG, GIF, WebP, AVIF, BMP, TIFF, ICO, PDF, `.webpaint`, and HEIC where the browser can (decoding tested in codecs/images, codecs/pdf and codecs/document; the open command is missing)
 - [ ] Save (`Mod+S`) downloads `<name>.webpaint`
 - [ ] Export (`Mod+Shift+E`): format, scale and quality, then a download
-- [ ] Exports PNG
-- [ ] Exports JPEG, flattened onto Colour 2
-- [ ] Exports WebP only where the browser really does
-- [ ] Exports AVIF
-- [ ] Exports GIF
-- [ ] Exports TIFF
-- [ ] Exports BMP, flattened onto Colour 2
-- [ ] Exports ICO, 16 to 256
-- [ ] Exports PDF
-- [ ] Only formats this browser can encode are offered
-- [ ] `.webpaint` is a zip of `canvas.png`, `base.png` and `document.json`
-- [ ] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo
+- [ ] Exports PNG (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports JPEG, flattened onto Colour 2 (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports WebP only where the browser really does (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports AVIF (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports GIF (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports TIFF (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports BMP, flattened onto Colour 2 (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports ICO, 16 to 256 (encoding tested in codecs/bmpIco; the dialog is missing)
+- [ ] Exports PDF (writing tested in codecs/pdf; the dialog is missing)
+- [ ] Only formats this browser can encode are offered (the list is tested in codecs/images; the dialog is missing)
+- [x] `.webpaint` is a zip of `canvas.png`, `base.png` and `document.json` (codecs/document, codecs/images)
+- [ ] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo (the first three are tested in codecs/pdf; the page control is missing)
 - [ ] Crash recovery in this browser, offered on the next visit, cleared by saving or discarding
-- [ ] Leaving with unsaved changes asks first
+- [x] Leaving with unsaved changes asks first (e2e/chrome)
 - [x] Nothing in the build can write to the file system (rules, build)
 
 ## 12. Keyboard
 
 - [ ] The reference's shortcuts with `Mod`, remapped where the browser reserves the key
 - [ ] Every shortcut runs its command in all three browsers
-- [ ] Tool keys do nothing while typing in a field
+- [x] Tool keys do nothing while typing in a field (web/keyboard, e2e/chrome)
 
-Shortcuts remapped after a browser test: none yet.
+Remapped, because a browser keeps the reference's key for itself or it means something else off a Mac:
+
+- Trim borders: `Mod+Alt+K`. `Mod+Shift+T` reopens a tab.
+- Signature: `Mod+Alt+S`. `Ctrl+Mod+S` is Save where Mod is Ctrl.
+- Image size: `Mod+Alt+R`.
 
 ## 13. Web versions of native features
 
@@ -210,6 +215,8 @@ Beyond the lines marked [WEB] in the spec:
 Reference tests with nothing to test here:
 
 - `PerformanceTests`, "A small Core Graphics mark does not copy the whole canvas": there is no Core Graphics.
+- `PDFCodecTests`, the four about writing to disk (staging, in-place fallback, overwriting): every save is a download.
+- `DocumentTests`, the four about symlinks and special files in a package: ours is one zip file, and its entries are only ever read by name.
 
 Tests that wait for the feature they cover are not listed: the open lines above
 stand for them.

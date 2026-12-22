@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import type { Rolldown } from 'vite';
 import { build } from 'vite';
@@ -7,9 +9,30 @@ import { findInlineScripts } from './check-html.mjs';
 // What the lint rules promise about the source, checked on what really ships.
 
 const root = fileURLToPath(new URL('../apps/web', import.meta.url));
+const pdfWorker = createRequire(
+  new URL('../packages/codecs/package.json', import.meta.url),
+).resolve('pdfjs-dist/build/pdf.worker.min.mjs');
+
+/** Which modules each chunk is made of. The workers are builds of their own, and are in it too. */
+const modulesOf = new Map<string, string[]>();
+const noteModules = {
+  name: 'note-modules',
+  generateBundle(_: unknown, bundle: Rolldown.OutputBundle) {
+    for (const file of Object.values(bundle)) {
+      if (file.type === 'chunk') modulesOf.set(file.fileName, file.moduleIds);
+    }
+  },
+};
 
 async function buildText(mode: string): Promise<Map<string, string>> {
-  const result = await build({ root, mode, logLevel: 'error', build: { write: false } });
+  const result = await build({
+    root,
+    mode,
+    logLevel: 'error',
+    build: { write: false },
+    plugins: [noteModules],
+    worker: { plugins: () => [noteModules] },
+  });
   const outputs = (Array.isArray(result) ? result : [result]) as Rolldown.RolldownOutput[];
   const files = new Map<string, string>();
   for (const file of outputs.flatMap(({ output }) => output)) {
@@ -41,12 +64,44 @@ describe('The production build', () => {
     expect(all).not.toContain('__webpaintTest');
   });
 
-  it.each(['showSaveFilePicker', 'createWritable', 'sendBeacon', 'XMLHttpRequest', 'WebSocket'])(
+  it.each(['showSaveFilePicker', 'createWritable', 'sendBeacon', 'WebSocket'])(
     'Never mentions %s',
     (name) => {
       expect(all).not.toContain(name);
     },
   );
+
+  // The old request object is spelled out in two libraries, in code the app never
+  // reaches (and the content security policy would stop it). So: these files,
+  // this often, and nothing of ours may share a file with them.
+  it('Mentions XMLHttpRequest only inside pdf.js and the AVIF encoder', () => {
+    const found = [...files]
+      .map(([name, text]) => ({
+        chunk: name.replace(/^assets\/(.+)-[\w-]{8}(\.\w+)$/, '$1$2'),
+        name,
+        text,
+        count: text.split('XMLHttpRequest').length - 1,
+      }))
+      .filter(({ count }) => count > 0);
+    expect(Object.fromEntries(found.map(({ chunk, count }) => [chunk, count]))).toEqual({
+      'avif_enc.js': 1,
+      'pdf.js': 3,
+      'pdf.worker.min.mjs': 1,
+    });
+    expect(found).toHaveLength(3);
+    for (const { name, text } of found) {
+      const modules = modulesOf.get(name);
+      if (modules) {
+        expect(modules.length, name).toBeGreaterThan(0);
+        for (const id of modules) {
+          expect(id, name).toMatch(/\/node_modules\/(?:pdfjs-dist|@jsquash\/avif)\//);
+        }
+      } else {
+        // Not bundled but copied: then it is the library's own file, byte for byte.
+        expect(text === readFileSync(pdfWorker, 'latin1'), name).toBe(true);
+      }
+    }
+  });
 
   it('Has no inline script and loads nothing from another origin', () => {
     for (const [name, text] of files) {

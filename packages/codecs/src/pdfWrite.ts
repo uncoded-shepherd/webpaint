@@ -1,0 +1,256 @@
+import type { Bitmap } from '@app/engine';
+import { alphaOf } from '@app/engine';
+import type { PDFContext, PDFObject } from 'pdf-lib';
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  PDFRef,
+  PDFStream,
+  ParseSpeeds,
+} from 'pdf-lib';
+import type { Bytes } from './bytes.ts';
+import { ascii, concatBytes, deflate } from './bytes.ts';
+import { CodecError } from './errors.ts';
+import type { PdfSource } from './pdf.ts';
+import { MAXIMUM_PDF_PAGES } from './pdfGuard.ts';
+import { filteredRows } from './png.ts';
+
+// The edited page becomes one picture. Every other page keeps its own objects,
+// byte for byte, so its text stays text.
+
+const name = (text: string): PDFName => PDFName.of(text);
+
+export async function buildPdf(bitmap: Bitmap, source: PdfSource | undefined): Promise<Uint8Array> {
+  let document: PDFDocument;
+  if (source) {
+    document = await load(source.data);
+    await replacePage(document, bitmap, source);
+  } else {
+    document = await PDFDocument.create({ updateMetadata: false });
+    const { width, height } = bitmap;
+    const { ref, node } = document.addPage([width, height]);
+    const page = await picturePage(
+      document.context,
+      bitmap,
+      { width, height },
+      node.get(name('Parent')),
+    );
+    document.context.assign(ref, page);
+  }
+  dropUnreachable(document.context);
+  return document.save({ addDefaultPage: false, updateFieldAppearances: false });
+}
+
+async function load(data: Uint8Array): Promise<PDFDocument> {
+  const document = await PDFDocument.load(data, {
+    updateMetadata: false,
+    parseSpeed: ParseSpeeds.Fastest,
+    // Asked about below, for an answer with a reason in it.
+    ignoreEncryption: true,
+  });
+  if (document.isEncrypted) {
+    throw new CodecError(
+      'locked',
+      'This PDF is protected against changes, so the page cannot be put back into it. Export the page on its own instead.',
+    );
+  }
+  return document;
+}
+
+async function replacePage(
+  document: PDFDocument,
+  bitmap: Bitmap,
+  source: PdfSource,
+): Promise<void> {
+  const { context, catalog } = document;
+  const leaves = pageLeaves(context, catalog.get(name('Pages')));
+  const leaf = leaves[source.pageIndex];
+  // The two libraries could read a damaged file differently. Better no file than
+  // one with the wrong page replaced.
+  if (!leaf || leaves.length !== source.pageCount) {
+    throw new CodecError(
+      'encodeFailed',
+      'The page could not be put back into this PDF. Export it on its own instead.',
+    );
+  }
+
+  const page = await picturePage(context, bitmap, pageSize(bitmap, source), leaf.parent);
+  const shared = leaves.filter(({ ref }) => ref && ref === leaf.ref).length > 1;
+  if (leaf.ref && !shared) context.assign(leaf.ref, page);
+  else leaf.kids.set(leaf.position, context.register(page));
+
+  dropFields(context, catalog, leaf.ref, leaf.dict);
+  // What is left in here can still spell out the words the picture now covers:
+  // form values, and the spoken text of the page.
+  catalog.delete(name('StructTreeRoot'));
+  catalog.delete(name('MarkInfo'));
+  // A signature or a usage lock on the old file does not hold for this one.
+  catalog.delete(name('Perms'));
+}
+
+function pageSize(bitmap: Bitmap, { pageSize: size, renderScale }: PdfSource) {
+  const whole =
+    bitmap.width === Math.max(1, Math.round(size.width * renderScale)) &&
+    bitmap.height === Math.max(1, Math.round(size.height * renderScale));
+  // Exactly the old size, not the one rounded to pixels. Cropped artwork makes a
+  // smaller page, it is not stretched over the old one.
+  return whole ? size : { width: bitmap.width / renderScale, height: bitmap.height / renderScale };
+}
+
+async function picturePage(
+  context: PDFContext,
+  bitmap: Bitmap,
+  { width, height }: { width: number; height: number },
+  parent: PDFObject | undefined,
+): Promise<PDFDict> {
+  const image = context.register(await pictureObject(context, bitmap));
+  const contents = PDFRawStream.of(
+    context.obj({}),
+    ascii(`q ${width} 0 0 ${height} 0 0 cm /Art Do Q\n`),
+  );
+  const page = context.obj({
+    Type: 'Page',
+    MediaBox: [0, 0, width, height],
+    CropBox: [0, 0, width, height],
+    Rotate: 0,
+    Resources: { XObject: { Art: image } },
+    Contents: context.register(contents),
+  });
+  if (parent) page.set(name('Parent'), parent);
+  return page;
+}
+
+async function pictureObject(context: PDFContext, bitmap: Bitmap): Promise<PDFRawStream> {
+  const { width, height } = bitmap;
+  const picture = {
+    Type: 'XObject',
+    Subtype: 'Image',
+    Width: width,
+    Height: height,
+    BitsPerComponent: 8,
+    Filter: 'FlateDecode',
+  };
+  const dict = context.obj({
+    ...picture,
+    ColorSpace: 'DeviceRGB',
+    // The same row filters as PNG.
+    DecodeParms: { Predictor: 15, Colors: 3, BitsPerComponent: 8, Columns: width },
+  });
+  if (!bitmap.isOpaque(bitmap.bounds)) {
+    const alpha = concatBytes(await deflate(alphaRows(bitmap)));
+    dict.set(
+      name('SMask'),
+      context.register(
+        PDFRawStream.of(context.obj({ ...picture, ColorSpace: 'DeviceGray' }), alpha),
+      ),
+    );
+  }
+  return PDFRawStream.of(dict, concatBytes(await deflate(filteredRows(bitmap, 3))));
+}
+
+function* alphaRows({ words }: Bitmap): Generator<Bytes> {
+  for (let at = 0; at < words.length; at += 65536) {
+    yield Uint8Array.from(words.subarray(at, at + 65536), alphaOf);
+  }
+}
+
+interface Leaf {
+  readonly ref: PDFRef | null;
+  readonly dict: PDFDict;
+  readonly kids: PDFArray;
+  readonly position: number;
+  readonly parent: PDFObject | undefined;
+}
+
+/** The pages in order. The tree may be looped or endless, so nodes are seen once and counted. */
+function pageLeaves(context: PDFContext, root: PDFObject | undefined): Leaf[] {
+  const damaged = (): never => {
+    throw new CodecError('encodeFailed', 'The pages of this PDF are damaged.');
+  };
+  const leaves: Leaf[] = [];
+  const entered = new Set<PDFObject>();
+  const stack: { node: PDFObject | undefined; leaf?: Omit<Leaf, 'dict' | 'ref'> }[] = [
+    { node: root },
+  ];
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    const { node, leaf } = next;
+    const dict = context.lookup(node);
+    if (!(dict instanceof PDFDict)) return damaged();
+    const kids = dict.lookup(name('Kids'));
+    if (dict.lookup(name('Type')) === name('Page') || !kids) {
+      if (!leaf || leaves.length >= MAXIMUM_PDF_PAGES) return damaged();
+      leaves.push({ ...leaf, dict, ref: node instanceof PDFRef ? node : null });
+      continue;
+    }
+    if (!(kids instanceof PDFArray) || entered.has(dict)) return damaged();
+    entered.add(dict);
+    if (kids.size() + stack.length > 2 * MAXIMUM_PDF_PAGES) return damaged();
+    for (let position = kids.size() - 1; position >= 0; position--) {
+      stack.push({ node: kids.get(position), leaf: { kids, position, parent: node } });
+    }
+  }
+  return leaves;
+}
+
+/** Take the replaced page's form fields out of the form: they hold what was typed into them. */
+function dropFields(
+  context: PDFContext,
+  catalog: PDFDict,
+  pageRef: PDFRef | null,
+  page: PDFDict,
+): void {
+  const form = catalog.lookup(name('AcroForm'));
+  if (!(form instanceof PDFDict)) return;
+  // A second copy of every value.
+  form.delete(name('XFA'));
+  form.delete(name('CO'));
+  const annotations = page.lookup(name('Annots'));
+  const gone = new Set<PDFObject | undefined>(
+    annotations instanceof PDFArray ? annotations.asArray() : [],
+  );
+
+  const seen = new Set<PDFObject>();
+  /** Whether the field, or anything under it, is still on some page. */
+  const prune = (object: PDFObject, depth: number): boolean => {
+    const field = context.lookup(object);
+    if (gone.has(object) || !(field instanceof PDFDict) || depth > 100) return false;
+    if (seen.has(field)) return false;
+    seen.add(field);
+    if (pageRef && field.get(name('P')) === pageRef) return false;
+    const kids = field.lookup(name('Kids'));
+    return kids instanceof PDFArray ? pruneAll(kids, depth + 1) : true;
+  };
+  const pruneAll = (list: PDFArray, depth: number): boolean => {
+    for (let i = list.size() - 1; i >= 0; i--) {
+      if (!prune(list.get(i), depth)) list.remove(i);
+    }
+    return list.size() > 0;
+  };
+  const top = form.lookup(name('Fields'));
+  if (top instanceof PDFArray) pruneAll(top, 0);
+}
+
+/**
+ * Delete every object nothing points to any more. The library would write them all,
+ * and with them the text and pictures the reader thinks they covered up.
+ */
+function dropUnreachable(context: PDFContext): void {
+  const { Root, Info, ID } = context.trailerInfo;
+  const reached = new Set<PDFObject>();
+  const queue: (PDFObject | undefined)[] = [Root, Info, ID];
+  while (queue.length > 0) {
+    const object = queue.pop();
+    if (!object || reached.has(object)) continue;
+    reached.add(object);
+    if (object instanceof PDFRef) queue.push(context.lookup(object));
+    else if (object instanceof PDFDict) for (const v of object.values()) queue.push(v);
+    else if (object instanceof PDFArray) for (const v of object.asArray()) queue.push(v);
+    else if (object instanceof PDFStream) queue.push(object.dict);
+  }
+  for (const [ref] of context.enumerateIndirectObjects()) {
+    if (!reached.has(ref)) context.delete(ref);
+  }
+}
