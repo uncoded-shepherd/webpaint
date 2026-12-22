@@ -374,6 +374,21 @@ kbd {
   width: 32px;
   height: 32px;
 }
+/* A small corner says that there is more to choose from in the options. */
+.tool.has-choices {
+  position: relative;
+}
+.tool.has-choices::after {
+  position: absolute;
+  /* By the icon, and not in the corner of a wide button on a phone. */
+  right: calc(50% - 14px);
+  bottom: 3px;
+  width: 5px;
+  height: 5px;
+  background: currentcolor;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  content: '';
+}
 .tool.is-open {
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
@@ -1228,7 +1243,7 @@ input[aria-invalid='true'] {
   [data-edge='bottom'] .tools {
     display: grid;
     grid-column: 1 / -1;
-    grid-template-columns: repeat(7, 1fr);
+    grid-template-columns: repeat(8, 1fr);
     gap: 2px;
   }
   .tool-group,

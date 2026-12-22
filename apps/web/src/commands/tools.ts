@@ -1,13 +1,23 @@
 import type { CloneMode, ToolKind } from '@app/engine';
-import { TOOL_GROUPS, TOOL_INFO, steppedBrushSize } from '@app/engine';
+import { TOOL_GROUPS, TOOL_INFO, sizeKeyOf, sizeOf, steppedBrushSize } from '@app/engine';
 import type { AppState, EditorStore } from '../state/store.ts';
 import type { Command, CommandContext } from './command.ts';
+import { pickShape } from './shape.ts';
 
 function arm({ store, actions }: CommandContext, tool: ToolKind): boolean {
   if (tool !== 'text' && !actions.text.finishEditing()) return false;
   if (store.engine.settings.tool !== tool) store.noteChange(store.engine.commitPendingShape());
   store.selectTool(tool);
   return true;
+}
+
+/** Shows all the shapes at once, even where the options were closed by hand: they are the tool. */
+function armShapes(ctx: CommandContext): void {
+  const { store } = ctx;
+  const { tool, shapeKind } = store.engine.settings;
+  if (shapeKind === 'arrow') pickShape(ctx, store.lastShape);
+  else arm(ctx, 'shape');
+  if (tool !== 'shape' && store.engine.settings.tool === 'shape') store.setOptionsOpen(true);
 }
 
 /** Clone and Soften share a rail button, so their keys pick the mode and never close the options. */
@@ -33,6 +43,7 @@ const armCommands = TOOL_GROUPS.flatMap((group, section) =>
     isEnabled: () => true,
     run: (ctx) => {
       if (tool === 'clone') armClone(ctx, 'clone');
+      else if (tool === 'shape') armShapes(ctx);
       else arm(ctx, tool);
     },
   })),
@@ -55,8 +66,9 @@ const usesSize = ({ settings }: AppState): boolean =>
   TOOL_INFO[settings.tool].usesBrushSize === true;
 
 const resize = (store: EditorStore, up: boolean): void => {
-  const { tool, brushSize } = store.engine.settings;
-  store.updateSettings({ brushSize: steppedBrushSize(brushSize, up, tool) });
+  const { settings } = store.engine;
+  const { tool } = settings;
+  store.updateSettings({ [sizeKeyOf(tool)]: steppedBrushSize(sizeOf(settings), up, tool) });
 };
 
 export const toolCommands: readonly Command[] = [

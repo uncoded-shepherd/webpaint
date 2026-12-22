@@ -1,4 +1,4 @@
-import { Bitmap, PaintEngine, WHITE } from '@app/engine';
+import { Bitmap, PaintEngine, SHAPE_KINDS, SHAPE_NAMES, WHITE } from '@app/engine';
 import { Profiler, act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -102,6 +102,67 @@ async function mountApp() {
     },
   };
 }
+
+describe('The rail', () => {
+  const buttons = (host: HTMLElement) => [
+    ...host.querySelectorAll<HTMLButtonElement>('.tools button'),
+  ];
+  const named = (host: HTMLElement, name: string) =>
+    buttons(host).find((button) => button.getAttribute('aria-label') === name)!;
+  const click = (button: HTMLElement) =>
+    act(async () => {
+      button.click();
+    });
+
+  it('Has at most 15 buttons, in groups of at most 6, with Arrow beside Shapes', async () => {
+    const { host } = await mountApp();
+    expect(buttons(host).length).toBeLessThanOrEqual(15);
+    for (const group of host.querySelectorAll('.tool-group')) {
+      expect(group.children.length).toBeLessThanOrEqual(6);
+    }
+    expect(named(host, 'Shapes').nextElementSibling).toBe(named(host, 'Arrow'));
+  });
+
+  it('Shapes wears one icon whatever was drawn last, and shows all 15 at the first click', async () => {
+    const { host, editor } = await mountApp();
+    const face = () => named(host, 'Shapes').innerHTML;
+    const before = face();
+    act(() => {
+      editor.store.setOptionsOpen(false);
+    });
+    await click(named(host, 'Shapes'));
+    const shapes = [...host.querySelectorAll<HTMLInputElement>('.shapes input')];
+    expect(shapes.map((input) => input.getAttribute('aria-label'))).toEqual(
+      SHAPE_KINDS.map((kind) => SHAPE_NAMES[kind]),
+    );
+    for (const input of shapes) {
+      const name = input.getAttribute('aria-label');
+      expect(input.closest('label')?.title).toBe(name);
+      await click(input);
+      expect(input.checked, 'the one in use is marked').toBe(true);
+      expect(face(), String(name)).toBe(before);
+      expect(named(host, 'Arrow').getAttribute('aria-pressed')).toBe(String(name === 'Arrow'));
+      expect(named(host, 'Shapes').getAttribute('aria-pressed')).toBe(String(name !== 'Arrow'));
+    }
+  });
+
+  it('A tool with more behind it has a corner mark, and its tooltip says what', async () => {
+    const { host } = await mountApp();
+    const marked = buttons(host).filter((button) => button.classList.contains('has-choices'));
+    expect(marked.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Pencil',
+      'Brush',
+      'Highlighter',
+      'Clone',
+      'Shapes',
+      'Select',
+    ]);
+    for (const button of marked) expect(button.title).toMatch(/(: .+, |Also: )/);
+    expect(named(host, 'Shapes').title).toMatch(/^Shapes \(U\. 15 shapes/);
+    expect(named(host, 'Spray can').title).toMatch(/^Spray can \(Y\./);
+    expect(named(host, 'Arrow').title).toBe('Arrow (A)');
+  });
+});
 
 describe('React and the pointer', () => {
   it('Moving the pointer renders nothing', async () => {

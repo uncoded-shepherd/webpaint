@@ -1,7 +1,8 @@
-import type { ShapeKind, ToolKind, ToolSettings } from '@app/engine';
+import type { BrushShape, SettingsPatch, ShapeKind, ToolKind, ToolSettings } from '@app/engine';
 import {
   BRUSH_SHAPES,
   HIGHLIGHTER_INKS,
+  PENCIL_SHAPES,
   SELECTION_KINDS,
   SELECTION_NAMES,
   SHAPE_KINDS,
@@ -14,6 +15,8 @@ import {
   coloursEqual,
   drawsOutline,
   isClosedShape,
+  sizeKeyOf,
+  sizeOf,
   sizeRange,
   sizeStops,
 } from '@app/engine';
@@ -30,7 +33,7 @@ import { Swatch } from './ToolRail.tsx';
 const percent = (value: number): string => `${Math.round(value * 100)}%`;
 const pixels = (value: number): string => `${value} px`;
 
-function useSettings(): [ToolSettings, (patch: Partial<ToolSettings>) => void] {
+function useSettings(): [ToolSettings, (patch: SettingsPatch) => void] {
   const store = useStore();
   const settings = useAppState((state) => state.settings);
   return [settings, store.updateSettings];
@@ -85,9 +88,11 @@ function Sheet({ tool }: { readonly tool: ToolKind }) {
 function Panel({ tool }: { readonly tool: ToolKind }) {
   switch (tool) {
     case 'pencil':
-      return <Hint>Always 1 pixel wide. Drag with the right button for Color 2.</Hint>;
+      return <PencilOptions />;
     case 'brush':
       return <BrushOptions />;
+    case 'spray':
+      return <SprayOptions />;
     case 'highlighter':
       return <HighlighterOptions />;
     case 'eraser':
@@ -122,20 +127,16 @@ function Hint({ children }: { readonly children: string }) {
 }
 
 function Size({ label = 'Size' }: { readonly label?: string }) {
-  const [{ tool, brushSize }, update] = useSettings();
+  const [settings, update] = useSettings();
+  const { tool } = settings;
+  const size = sizeOf(settings);
   const { min, max } = sizeRange(tool);
+  const change = (value: number): void => {
+    update({ [sizeKeyOf(tool)]: value });
+  };
   return (
     <div className="size">
-      <Slider
-        label={label}
-        value={brushSize}
-        min={min}
-        max={max}
-        show={pixels}
-        onChange={(size) => {
-          update({ brushSize: size });
-        }}
-      />
+      <Slider label={label} value={size} min={min} max={max} show={pixels} onChange={change} />
       <div className="stops" role="group" aria-label={`${label} presets`}>
         {sizeStops(tool).map((stop) => (
           <button
@@ -144,9 +145,9 @@ function Size({ label = 'Size' }: { readonly label?: string }) {
             className="stop"
             aria-label={pixels(stop)}
             title={pixels(stop)}
-            aria-pressed={brushSize === stop}
+            aria-pressed={size === stop}
             onClick={() => {
-              update({ brushSize: stop });
+              change(stop);
             }}
           >
             <span
@@ -177,35 +178,92 @@ function Edges() {
   );
 }
 
-const TIP_NAMES = { round: 'Round', square: 'Square', soft: 'Soft', spray: 'Spray' } as const;
+const TIP_NAMES: Readonly<Record<BrushShape, string>> = {
+  round: 'Round',
+  square: 'Square',
+  soft: 'Soft',
+  slash: 'Calligraphy, leaning right',
+  backslash: 'Calligraphy, leaning left',
+};
 
-function BrushOptions() {
-  const [{ brushShape, sprayDensity }, update] = useSettings();
+function Tips<T extends BrushShape>({
+  tips,
+  value,
+  onChange,
+}: {
+  readonly tips: readonly T[];
+  readonly value: T;
+  onChange(tip: T): void;
+}) {
+  return (
+    <Choice
+      label="Tip"
+      value={value}
+      options={tips.map((tip) => ({ value: tip, label: TIP_NAMES[tip], icon: tip }))}
+      onChange={onChange}
+    />
+  );
+}
+
+function PencilOptions() {
+  const [{ pencilSize, pencilShape }, update] = useSettings();
   return (
     <>
       <Size />
-      <Choice
-        label="Tip"
-        value={brushShape}
-        options={BRUSH_SHAPES.map((value) => ({ value, label: TIP_NAMES[value], icon: value }))}
-        onChange={(value) => {
-          update({ brushShape: value });
+      <Tips
+        tips={PENCIL_SHAPES}
+        value={pencilShape}
+        onChange={(tip) => {
+          update({ pencilShape: tip });
         }}
       />
-      {(brushShape === 'round' || brushShape === 'square') && <Edges />}
-      {brushShape === 'spray' && (
-        <Slider
-          label="Flow"
-          value={sprayDensity}
-          min={0.02}
-          max={0.6}
-          step={0.02}
-          show={percent}
-          onChange={(value) => {
-            update({ sprayDensity: value });
-          }}
-        />
+      <Hint>
+        {pencilSize === 1
+          ? 'Hard pixels. At 1 px every tip draws the same: pick a larger size to see it.'
+          : 'Hard pixels, with no smoothing. The brush has soft edges.'}
+      </Hint>
+    </>
+  );
+}
+
+function BrushOptions() {
+  const [{ brushSize, brushShape }, update] = useSettings();
+  const isSlanted = brushShape === 'slash' || brushShape === 'backslash';
+  return (
+    <>
+      <Size />
+      <Tips
+        tips={BRUSH_SHAPES}
+        value={brushShape}
+        onChange={(tip) => {
+          update({ brushShape: tip });
+        }}
+      />
+      {brushShape !== 'soft' && <Edges />}
+      {isSlanted && brushSize < 6 && (
+        <Hint>A slanted tip shows from about 6 px: pick a larger size.</Hint>
       )}
+    </>
+  );
+}
+
+function SprayOptions() {
+  const [{ sprayDensity }, update] = useSettings();
+  return (
+    <>
+      <Size />
+      <Slider
+        label="Flow"
+        value={sprayDensity}
+        min={0.02}
+        max={0.6}
+        step={0.02}
+        show={percent}
+        onChange={(value) => {
+          update({ sprayDensity: value });
+        }}
+      />
+      <Hint>Hold still and it goes on spraying.</Hint>
     </>
   );
 }
