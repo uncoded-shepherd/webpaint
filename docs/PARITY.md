@@ -23,7 +23,7 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 
 - [x] Full-window editor: canvas area, tool rail, options panel from the rail button, status line with size, zoom and pointer position (e2e/chrome, e2e/view)
 - [x] The rail moves between left and bottom with `Mod+Alt+T`, and stays there on the next visit (e2e/chrome)
-- [ ] Menu bar: File, Edit, View, Image, Tools, Text, Help; every command is in it (e2e/chrome; the Text menu comes with the text tool)
+- [x] Menu bar: File, Edit, View, Image, Tools, Text, Help; every command is in it (e2e/chrome, e2e/text)
 - [ ] A command is enabled only when it can run (the table is tested in web/commands; the menu is missing)
 - [x] Right-click opens the context menu; a right-button drag paints with Colour 2; `Ctrl`-click always opens the menu (e2e/drawing)
 - [ ] Transparency shows over a checkerboard
@@ -44,7 +44,7 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 - [x] Soften: second mode of the Clone cell; holding still changes nothing more; strength 0.15 to 0.85 (effects)
 - [x] Eraser: paints Colour 2, and Colour 1 with the right button (paintEngine)
 - [ ] Shape: `U` arms it, `A` arms it with Arrow, `Alt+1` to `Alt+9` pick the first nine
-- [ ] Text: see section 6
+- [x] Text: see section 6
 - [x] Step badge: 1, 2, 3 in Colour 1 with a contrasting numeral, sized by the brush size (shapes)
 - [ ] Step badge: the options set the next number and restart at 1
 - [x] Fill: iterative scanline fill; the UI tolerance stops at 32; a fill with the color already there does nothing (raster, tools, paintEngine)
@@ -88,15 +88,15 @@ Selections and floating content:
 
 ## 6. Text
 
-- [ ] Drag a box and type in place at the size and font it lands at; a click makes a one-line box inside the canvas
-- [ ] Text stays editable; reopen by clicking with Text or double-clicking with Select
-- [ ] Font, size, color, bold, italic and underline per range
-- [ ] Handles resize and rewrap; `Mod`-drag or the outer edge moves the box
-- [ ] `Mod+Enter` finishes, `Escape` reverts
+- [x] Drag a box and type in place at the size and font it lands at; a click makes a one-line box inside the canvas (e2e/text, at zoom 1 and 2 and at 1 and 2 device pixels)
+- [x] Text stays editable; reopen by clicking with Text or double-clicking with Select (e2e/text, retainedText)
+- [x] Font, size, color, bold, italic and underline per range (e2e/text, textSession)
+- [x] Handles resize and rewrap; `Mod`-drag or the outer edge moves the box (e2e/text)
+- [x] `Mod+Enter` finishes, `Escape` reverts (e2e/text)
 - [x] Raster edits that touch a box bake it, and undo brings the editable box back
-- [ ] Exports flatten all text
-- [ ] Bundled fonts, system stacks and installed fonts where the browser offers them
-- [ ] IME, dead keys and emoji
+- [x] Exports flatten all text (e2e/text)
+- [x] Bundled fonts, system stacks and installed fonts where the browser offers them (e2e/text, web/fonts)
+- [x] IME, dead keys and emoji (e2e/text; the input method is played by a script, no real one has been tried)
 
 ## 7. Canvas and view
 
@@ -209,6 +209,9 @@ Beyond the lines marked [WEB] in the spec:
 - **Pasted content that grows the canvas** turns the text it lands on into pixels, as it does on a canvas that stays the same size. The reference leaves that text on top.
 - **Rotating by an angle and skewing** keep the transparent parts of the picture transparent. The reference shows the fill color through them.
 - **A skew that would fold the picture into a line** is refused.
+- **Text is laid out by our own rules** for line heights and line breaks, so that every browser gives the same box. The reference leaves it to AppKit.
+- **Saving finishes an open text box**, like every command on the whole picture. The reference saves around it and leaves it open.
+- **A text too long for a document** is refused as it is typed or pasted. The reference keeps the box open with text it cannot save.
 
 ## Not ported
 
@@ -217,6 +220,9 @@ Reference tests with nothing to test here:
 - `PerformanceTests`, "A small Core Graphics mark does not copy the whole canvas": there is no Core Graphics.
 - `PDFCodecTests`, the four about writing to disk (staging, in-place fallback, overwriting): every save is a download.
 - `DocumentTests`, the four about symlinks and special files in a package: ours is one zip file, and its entries are only ever read by name.
+
+- `TextRendererTests`, "Helvetica multiline measurement uses native 36px line fragments": the line heights are ours.
+- `TextEditorLayoutTests`, the ones about the size, the outset and the growth of the AppKit view: there is no view over the picture, and the hidden field is never seen.
 
 Tests that wait for the feature they cover are not listed: the open lines above
 stand for them.

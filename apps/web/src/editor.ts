@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import { CanvasView } from './canvas/canvasView.ts';
 import { handleKeys } from './canvas/keyboard.ts';
 import { Dialogs } from './chrome/dialogs.ts';
-import type { AppActions, TextActions } from './commands/actions.ts';
+import type { AppActions } from './commands/actions.ts';
 import type { Command, CommandContext } from './commands/command.ts';
 import { COMMANDS } from './commands/commands.ts';
 import { land } from './commands/land.ts';
@@ -11,6 +11,7 @@ import { Clipboard, imageIn } from './io/clipboard.ts';
 import { Files } from './io/files.ts';
 import { Recovery } from './io/recovery.ts';
 import type { EditorStore } from './state/store.ts';
+import { Text } from './text/text.ts';
 
 export interface MenuPoint {
   readonly x: number;
@@ -24,6 +25,7 @@ export interface MenuPoint {
 export class Editor implements CommandContext {
   readonly dialogs = new Dialogs();
   readonly view: CanvasView;
+  readonly text: Text;
   readonly files: Files;
   readonly clipboard: Clipboard;
   readonly recovery: Recovery;
@@ -41,7 +43,10 @@ export class Editor implements CommandContext {
     dock();
     if (!wide.matches) store.setOptionsOpen(false);
     wide.addEventListener('change', dock);
-    const text: TextActions = { finishEditing: () => true };
+    this.text = new Text(store, this.platform === 'mac', (message, recovery) => {
+      dialogs.report(message, recovery);
+    });
+    const text = this.text.editor;
     const landAll = (): boolean => land(this);
     this.view = new CanvasView({
       store,
@@ -50,6 +55,7 @@ export class Editor implements CommandContext {
         this.showContextMenu?.({ x, y });
       },
     });
+    this.text.attach(this.view);
     this.files = new Files({
       store,
       dialogs,

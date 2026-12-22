@@ -45,6 +45,8 @@ export interface ViewActions {
 export interface TextActions {
   /** Lands an open session. False when it could not, and the command must stop. */
   finishEditing(): boolean;
+  /** Undo or redo the typing. False with no box open, and it is the picture's turn. */
+  stepTyping(way: 'undo' | 'redo'): boolean;
 }
 
 export type DialogName =
