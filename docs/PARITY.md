@@ -92,7 +92,7 @@ Selections and floating content:
 - [ ] Font, size, color, bold, italic and underline per range
 - [ ] Handles resize and rewrap; `Mod`-drag or the outer edge moves the box
 - [ ] `Mod+Enter` finishes, `Escape` reverts
-- [ ] Raster edits that touch a box bake it, and undo brings the editable box back
+- [x] Raster edits that touch a box bake it, and undo brings the editable box back
 - [ ] Exports flatten all text
 - [ ] Bundled fonts, system stacks and installed fonts where the browser offers them
 - [ ] IME, dead keys and emoji
@@ -197,6 +197,7 @@ Beyond the lines marked [WEB] in the spec:
 - **A polygon closes from its last corner.** With `Enter`, the reference also keeps the side that was following the pointer.
 - **A badge dropped off the canvas** uses up no number.
 - **The undo budget** follows the canvas like the reference's (12 canvases, 32 to 256 MB). A step that changes the whole canvas holds one canvas and not two.
+- **Text is baked by the edit that changes it**, or by one that changes a box overlapping it. The reference goes by the edit's bounding box, so a frame drawn round a text box bakes it untouched.
 
 ## Not ported
 

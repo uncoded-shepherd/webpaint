@@ -57,6 +57,7 @@ import {
 } from '../pixels/rgba.ts';
 import { SprayRandom } from '../pixels/sprayRandom.ts';
 import type { TextObject, TextRasterizer, TextStyle } from '../text/textModel.ts';
+import { LiftedText } from '../text/retainedText.ts';
 import { DEFAULT_TEXT_STYLE, isValidTextObject } from '../text/textModel.ts';
 import type { PixelEdit } from '../undo/rectPatch.ts';
 import { EMPTY_PATCH, editDirtyRect } from '../undo/rectPatch.ts';
@@ -190,6 +191,8 @@ export class PaintEngine {
   private pendingCurve: PendingCurve | null = null;
   private pendingPolygon: PendingPolygon | null = null;
   private objects: readonly TextObject[];
+  /** The text while it is pixels: from `beginPixels` to `recordEdit` or Escape. */
+  private lifted: LiftedText | null = null;
   private sampled: PaintColour | null = null;
   private badgeNumber = 1;
   private cloneFrom: PixelPoint | null = null;
@@ -393,9 +396,10 @@ export class PaintEngine {
         this.recordEdit(SHAPE_NAMES.curve, gesture.dirty);
         return dirty;
       case 'spotlight':
-        if (!isEmptyRect(gesture.lit)) {
-          this.recordEdit(TOOL_INFO.spotlight.displayName, this.live.bounds);
-        }
+        this.recordEdit(
+          TOOL_INFO.spotlight.displayName,
+          isEmptyRect(gesture.lit) ? EMPTY_RECT : this.live.bounds,
+        );
         return dirty;
     }
   }
@@ -405,14 +409,17 @@ export class PaintEngine {
     this.gesture = IDLE;
     this.pendingCurve = null;
     this.pendingPolygon = null;
-    switch (gesture.kind) {
-      case 'idle':
-        return this.rollBack((pendingCurve ?? pendingPolygon)?.dirty ?? EMPTY_RECT);
-      case 'spotlight':
-        return this.rollBack(isEmptyRect(gesture.lit) ? EMPTY_RECT : this.live.bounds);
-      default:
-        return this.rollBack(gesture.dirty);
-    }
+    const drawn =
+      gesture.kind === 'idle'
+        ? ((pendingCurve ?? pendingPolygon)?.dirty ?? EMPTY_RECT)
+        : gesture.kind !== 'spotlight'
+          ? gesture.dirty
+          : isEmptyRect(gesture.lit)
+            ? EMPTY_RECT
+            : this.live.bounds;
+    const dirty = this.rollBack(drawn);
+    this.putTextBack();
+    return dirty;
   }
   /** Sample without switching tools. Never an undo step. */
   sampleColour(at: PixelPoint, button: PointerButton = 'primary'): PaintColour | null {
@@ -638,6 +645,7 @@ export class PaintEngine {
     this.gesture = IDLE;
     this.pendingCurve = null;
     this.pendingPolygon = null;
+    this.lifted = null;
     this.marquee = null;
     this.setCloneSource(null);
     this.objects = textObjects.filter(isValidTextObject);
@@ -671,6 +679,26 @@ export class PaintEngine {
     return (this.settled ??= this.live.clone());
   }
 
+  /**
+   * Call before the first pixel of an edit. It fixes what the edit goes back to
+   * and turns the text into pixels, so that the edit works on what is seen.
+   * `recordEdit` or `cancelStroke` ends it.
+   */
+  private beginPixels(): void {
+    const { before } = this;
+    if (this.lifted || this.objects.length === 0 || !this.textRasterizer) return;
+    this.lifted = new LiftedText(this.objects, this.live, before, this.textRasterizer);
+    this.objects = [];
+  }
+
+  /** Make the text editable again after an edit that left nothing behind. */
+  private putTextBack(): void {
+    if (!this.lifted) return;
+    this.lifted.putBack();
+    this.objects = this.lifted.objects;
+    this.lifted = null;
+  }
+
   private adopt(canvas: Bitmap): void {
     this.live = canvas;
     this.settled = null;
@@ -685,11 +713,24 @@ export class PaintEngine {
   /**
    * Make one undo step of what changed inside `dirty` since the last step.
    * Everything that writes to the canvas ends here, or puts the pixels back.
+   * Text the edit drew on becomes part of the picture; the rest stays editable.
    */
   private recordEdit(name: string, dirty: PixelRect, extra: Partial<PixelEdit> = {}): void {
-    const { before, live } = this;
-    const rect = intersectRects(dirty, live.bounds);
-    if (isEmptyRect(rect)) return;
+    const { before, live, lifted } = this;
+    let rect = intersectRects(dirty, live.bounds);
+    if (isEmptyRect(rect)) {
+      this.putTextBack();
+      return;
+    }
+    if (lifted) {
+      const { retained, dirty: covered } = lifted.settle(rect);
+      this.lifted = null;
+      this.objects = retained;
+      if (retained.length < lifted.objects.length) {
+        rect = intersectRects(covered, live.bounds);
+        extra = { ...extra, textBefore: lifted.objects, textAfter: retained };
+      }
+    }
     if (rectsEqual(rect, live.bounds)) {
       // Hand over the old canvas: two patches would hold twice the memory, and
       // on the largest canvas one such step would fill the whole history.
@@ -729,8 +770,7 @@ export class PaintEngine {
     extra?: Partial<PixelEdit>,
   ): DirtyRect {
     const landed = unionDirty(this.endStroke(), this.commitPendingShape());
-    // Taken before drawing, or it would hold the new pixels.
-    void this.before;
+    this.beginPixels();
     const dirty = draw(this.live);
     this.recordEdit(name, dirty, extra);
     return unionDirty(landed, asDirty(dirty));
@@ -788,7 +828,7 @@ export class PaintEngine {
     const landed = this.commitPendingShape();
     const ink = this.shapeInk(button);
     const origin = this.snapped(at);
-    void this.before;
+    this.beginPixels();
     this.gesture = {
       kind: 'shape',
       name: SHAPE_NAMES[shapeKind],
@@ -806,7 +846,7 @@ export class PaintEngine {
     const polygon = this.pendingPolygon;
     if (!polygon) {
       const landed = this.commitPendingShape();
-      void this.before;
+      this.beginPixels();
       this.pendingPolygon = { ink: this.shapeInk(button), points: [at], dirty: EMPTY_RECT };
       return landed;
     }
@@ -824,7 +864,7 @@ export class PaintEngine {
   private beginEffect(tool: 'pixelate' | 'spotlight', at: PixelPoint): DirtyRect {
     const { pixelateBlockSize, spotlightDim } = this.currentSettings;
     const origin = this.snapped(at);
-    void this.before;
+    this.beginPixels();
     this.gesture =
       tool === 'spotlight'
         ? { kind: 'spotlight', dim: spotlightDim, origin, lit: EMPTY_RECT }
@@ -936,6 +976,7 @@ export class PaintEngine {
         ink = cloneInk(this.cloneShift, settings.cloneOpacity, this.marquee);
       }
     }
+    this.beginPixels();
     const stroke = new CoverageStroke(this.live, this.before, brush, ink, at);
     const dirty = stroke.to(at);
     const axis = tool === 'clone' ? at : null;
@@ -964,7 +1005,7 @@ export class PaintEngine {
             : 'hard',
       density: settings.sprayDensity,
     };
-    void this.before;
+    this.beginPixels();
     const dirty = sprays
       ? spray(this.live, brush, ink.colour, at, ink.density, this.random)
       : stamp(this.live, brush, ink.colour, at);
