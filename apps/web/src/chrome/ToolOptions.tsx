@@ -136,6 +136,24 @@ function Size({ label = 'Size' }: { readonly label?: string }) {
   );
 }
 
+/** Smooth or hard, one setting for everything it applies to, like the size. */
+function Edges() {
+  const [{ smoothEdges }, update] = useSettings();
+  return (
+    <Choice
+      label="Edges"
+      value={smoothEdges ? 'smooth' : 'pixels'}
+      options={[
+        { value: 'smooth', label: 'Smooth', icon: 'smooth' },
+        { value: 'pixels', label: 'Hard pixels', icon: 'pixels' },
+      ]}
+      onChange={(value) => {
+        update({ smoothEdges: value === 'smooth' });
+      }}
+    />
+  );
+}
+
 const TIP_NAMES = { round: 'Round', square: 'Square', soft: 'Soft', spray: 'Spray' } as const;
 
 function BrushOptions() {
@@ -151,6 +169,7 @@ function BrushOptions() {
           update({ brushShape: value });
         }}
       />
+      {(brushShape === 'round' || brushShape === 'square') && <Edges />}
       {brushShape === 'spray' && (
         <Slider
           label="Flow"
@@ -218,6 +237,7 @@ function HighlighterOptions() {
           update({ highlighterOpacity: value });
         }}
       />
+      <Edges />
     </>
   );
 }
@@ -227,6 +247,7 @@ function EraserOptions() {
   return (
     <>
       <Size />
+      <Edges />
       <Hint>{isClear ? 'Erases to transparent.' : 'Erases to Color 2.'}</Hint>
     </>
   );
@@ -325,7 +346,7 @@ const hasCorners = (kind: ShapeKind): boolean => kind === 'roundedRectangle' || 
 function ShapeOptions() {
   const editor = useEditor();
   const [settings, update] = useSettings();
-  const { shapeKind, shapeStyle, strokeDash, smoothEdges, cornerRadius } = settings;
+  const { shapeKind, shapeStyle, strokeDash, cornerRadius } = settings;
   const isClosed = isClosedShape(shapeKind);
   const hasLine = !isClosed || drawsOutline(shapeStyle);
   return (
@@ -394,17 +415,7 @@ function ShapeOptions() {
           }}
         />
       )}
-      <Choice
-        label="Edges"
-        value={smoothEdges ? 'smooth' : 'pixels'}
-        options={[
-          { value: 'smooth', label: 'Smooth', icon: 'smooth' },
-          { value: 'pixels', label: 'Hard pixels', icon: 'pixels' },
-        ]}
-        onChange={(value) => {
-          update({ smoothEdges: value === 'smooth' });
-        }}
-      />
+      <Edges />
       {shapeKind === 'curve' && <Hint>Drag the line, then drag again to bend it.</Hint>}
       {shapeKind === 'polygon' && (
         <Hint>Click each corner. Click the first one, or press Enter, to close it.</Hint>

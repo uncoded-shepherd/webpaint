@@ -52,6 +52,10 @@ docker run -d --name app \
   -p 127.0.0.1:8080:8080 <image>@sha256:<digest>
 ```
 
+- **Give the app a host name of its own.** Do not serve it from a path of a site
+  that has other pages. Every page on the same origin can read what the app
+  keeps in the browser (signatures the user chose to keep, and copies of unsaved
+  pictures) and can write records the app will later read.
 - Never mount a volume. The server cannot read one.
 - `Strict-Transport-Security` covers subdomains for two years. Use a host name
   whose subdomains all have HTTPS.

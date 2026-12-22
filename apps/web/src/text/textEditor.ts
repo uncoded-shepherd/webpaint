@@ -629,7 +629,9 @@ export class TextEditor implements TextLayer, TextActions {
 
     this.view?.commit(engine.commitPendingShape());
     this.view?.commit(engine.commitFloating());
-    store.setOptionsOpen(true);
+    // Out of the way of the letters. And options next to the canvas must not open
+    // now: that would move the picture under the pointer in the middle of a press.
+    store.tuckOptions();
     if (!hit) {
       const origin = engine.snapped(at);
       const box = rectFromCorners(origin, origin);

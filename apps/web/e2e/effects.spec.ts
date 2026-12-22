@@ -103,3 +103,36 @@ test('Soften blurs an edge', async ({ app }) => {
   expect(edge).toBeGreaterThan(0);
   expect(edge).toBeLessThan(255);
 });
+
+test('Hard edges are offered where they apply, and leave no half tones', async ({ app }) => {
+  const { page } = app;
+  const options = page.locator('.options');
+  const hard = options.getByRole('radio', { name: 'Hard pixels' });
+  await app.press('ControlOrMeta+0');
+  const tonesOf = async (y: number): Promise<number> => {
+    await app.drag([
+      { x: 500, y },
+      { x: 560, y: y + 14 },
+    ]);
+    const tones = new Set<string>();
+    for (let x = 510; x < 550; x += 3) {
+      for (let dy = -8; dy < 24; dy++) tones.add(String(await app.pixel(x, y + dy)));
+    }
+    return tones.size;
+  };
+  await app.press('b');
+  await options.getByRole('slider', { name: 'Size' }).fill('8');
+  await options.getByRole('radio', { name: 'Square' }).check();
+  await expect(hard).not.toBeChecked();
+  expect(await tonesOf(200), 'smooth').toBeGreaterThan(2);
+  await hard.check();
+  expect(await tonesOf(300), 'hard').toBe(2);
+  for (const tip of ['Soft', 'Spray']) {
+    await options.getByRole('radio', { name: tip }).check();
+    await expect(hard, `${tip} has no hard edge`).toBeHidden();
+  }
+  for (const key of ['e', 'h', 'u']) {
+    await app.press(key);
+    await expect(hard, 'one setting for all of them').toBeChecked();
+  }
+});

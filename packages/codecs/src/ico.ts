@@ -2,7 +2,7 @@ import { Bitmap, CLEAR, rgba8 } from '@app/engine';
 import { decodeDib } from './bmp.ts';
 import type { Bytes } from './bytes.ts';
 import { ByteReader, concatBytes } from './bytes.ts';
-import { ICON_SIZES } from './formats.ts';
+import { iconSide } from './formats.ts';
 import { unreadable } from './limits.ts';
 import { decodePng, encodePng } from './png.ts';
 
@@ -31,7 +31,7 @@ export function decodeIco(bytes: Uint8Array): Bitmap {
  */
 export function fittedToIconSize(bitmap: Bitmap): Bitmap {
   const longest = Math.max(bitmap.width, bitmap.height);
-  const side = ICON_SIZES.findLast((size) => size <= longest) ?? ICON_SIZES[0];
+  const side = iconSide(bitmap);
   const width = Math.max(1, Math.round((bitmap.width * side) / longest));
   const height = Math.max(1, Math.round((bitmap.height * side) / longest));
   const square = new Bitmap(side, side, CLEAR);

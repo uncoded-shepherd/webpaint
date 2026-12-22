@@ -8,10 +8,7 @@ import { expect, test } from './fixtures.ts';
 // rules. The notes about offline use only exist in a real build: offline.spec.ts.
 
 async function scan(page: Page, what: string, problems: string[]): Promise<void> {
-  const { violations } = await new AxeBuilder({ page })
-    // Advice, not a rule of WCAG: the page has no h1 yet. The rest of the advice holds.
-    .disableRules('page-has-heading-one')
-    .analyze();
+  const { violations } = await new AxeBuilder({ page }).analyze();
   for (const { id, nodes } of violations) {
     problems.push(`${what}: ${id}: ${nodes.map(({ html }) => html.slice(0, 120)).join(' ')}`);
   }
@@ -19,12 +16,12 @@ async function scan(page: Page, what: string, problems: string[]): Promise<void>
 
 async function openSubmenus(app: AppPage, menu: string, visit: (name: string) => Promise<void>) {
   const { page } = app;
+  // By key: these scans are of one open submenu at a time. chrome.spec.ts has the mouse.
   const names = await page
     .getByRole('menu', { name: menu, exact: true })
     .locator(':scope > .submenu > [data-submenu]')
     .evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.submenu!));
   for (const name of names) {
-    // Not by mouse: in a narrow window the items move away under it as others close.
     await page.locator(`[role=menu] [data-submenu="${name}"]`).press('Enter');
     await expect(page.getByRole('menu', { name, exact: true })).toBeVisible();
     await visit(name);

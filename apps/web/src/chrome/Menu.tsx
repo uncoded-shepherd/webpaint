@@ -45,9 +45,20 @@ const buttonsOf = (menu: HTMLElement): HTMLElement[] =>
     (item) => item.closest('[role=menu]') === menu,
   );
 
+interface OpenSubmenu {
+  readonly label: string;
+  readonly byKey: boolean;
+}
+
+/** As in styles.css: here a submenu opens under its title and not beside it. */
+const isNarrow = (): boolean => !matchMedia('(min-width: 721px)').matches;
+
 export function Menu({ label, items, takesFocus, onClose, onSide }: MenuProps): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
-  const [submenu, setSubmenu] = useState<{ label: string; byKey: boolean } | null>(null);
+  const [submenus, setSubmenus] = useState<readonly OpenSubmenu[]>([]);
+  const show = (label: string, byKey: boolean): void => {
+    setSubmenus([{ label, byKey }]);
+  };
 
   // A submenu near the bottom of the window grows upward.
   useLayoutEffect(() => {
@@ -86,7 +97,7 @@ export function Menu({ label, items, takesFocus, onClose, onSide }: MenuProps): 
         break;
       case 'ArrowRight': {
         const name = buttons[at]?.dataset.submenu;
-        if (name) setSubmenu({ label: name, byKey: true });
+        if (name) show(name, true);
         else onSide?.(1);
         break;
       }
@@ -120,18 +131,19 @@ export function Menu({ label, items, takesFocus, onClose, onSide }: MenuProps): 
                 onClose(true);
               }}
               onEnter={() => {
-                setSubmenu(null);
+                if (!isNarrow()) setSubmenus([]);
               }}
             />
           );
         }
-        const isOpen = submenu?.label === item.label;
+        const submenu = submenus.find(({ label: open }) => open === item.label);
+        const isOpen = submenu !== undefined;
         return (
           <div
             key={item.label}
             className="submenu"
             onPointerEnter={(event) => {
-              if (event.pointerType === 'mouse') setSubmenu({ label: item.label, byKey: false });
+              if (event.pointerType === 'mouse' && !isNarrow()) show(item.label, false);
             }}
           >
             <button
@@ -142,17 +154,25 @@ export function Menu({ label, items, takesFocus, onClose, onSide }: MenuProps): 
               aria-haspopup="menu"
               aria-expanded={isOpen}
               onClick={(event) => {
-                // The mouse has opened it on the way in, so a click must not close it.
                 const { pointerType } = event.nativeEvent as globalThis.PointerEvent;
+                if (pointerType === 'mouse' && isNarrow()) {
+                  // The others stay as they are, or this title would jump away from
+                  // under the pointer as one above it closes.
+                  const others = submenus.filter((other) => other !== submenu);
+                  setSubmenus(isOpen ? others : [...others, { label: item.label, byKey: false }]);
+                  return;
+                }
+                // The mouse has opened it on the way in, so a click must not close it.
                 if (isOpen && pointerType === 'mouse') return;
-                setSubmenu(isOpen ? null : { label: item.label, byKey: event.detail === 0 });
+                if (isOpen) setSubmenus([]);
+                else show(item.label, event.detail === 0);
               }}
             >
               <span className="menu-check" />
               <span className="menu-label">{item.label}</span>
               <Icon name="chevronRight" size={14} />
             </button>
-            {isOpen && (
+            {submenu && (
               <Menu
                 label={item.label}
                 items={item.items}
@@ -163,7 +183,7 @@ export function Menu({ label, items, takesFocus, onClose, onSide }: MenuProps): 
                     onSide?.(1);
                     return;
                   }
-                  setSubmenu(null);
+                  setSubmenus([]);
                   if (ref.current) {
                     buttonsOf(ref.current)
                       .find((button) => button.dataset.submenu === item.label)
