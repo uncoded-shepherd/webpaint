@@ -78,10 +78,10 @@ export const PDF_ARRAY_LIMITS: ArrayLimits = {
  */
 export const WEBKIT_ARRAY_LIMITS: ArrayLimits = {
   one: 256 * MB,
-  live: 512 * MB,
-  small: 256 * MB,
+  live: 448 * MB,
+  small: 192 * MB,
   unpacked: 128 * MB,
-  grown: 256 * MB,
+  grown: 192 * MB,
 };
 
 /**

@@ -23,8 +23,8 @@ In the worker half (`packages/codecs/src/pdfBudget.ts`), for one opened page:
 - **Steps**: 1,000,000 drawing commands.
 
 Safari takes two to three times the memory for the same things, and a phone has less of
-it. There, and in every browser of an iPhone or iPad, kept is 256 MB, live is 256 MB for
-one and 512 MB together, and a picture may have 33 million pixels, not 67 million.
+it. There, and in every browser of an iPhone or iPad, kept is 192 MB, live is 256 MB for
+one and 448 MB together, and a picture may have 33 million pixels, not 67 million.
 
 In the drawing half (`packages/codecs/src/pdfSteps.ts` and `pdf.ts`):
 
