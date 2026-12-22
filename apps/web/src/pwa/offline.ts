@@ -20,6 +20,8 @@ export interface OfflineState {
   readonly missingBytes: number;
   /** A newer version waits for a reload. */
   readonly hasUpdate: boolean;
+  /** There is one, and putting it in place failed more than once: a full disk, a broken file. */
+  readonly isUpdateStuck: boolean;
 }
 
 /** One step of `fill` may bring a few megabytes over a slow line. */
@@ -32,6 +34,8 @@ const PATIENCE = 10_000;
 const UNSAVED = storageKey('unsaved-work');
 /** When to try again after a cut connection. After the last one, on the next visit. */
 const RETRIES = [15_000, 60_000, 5 * 60_000, 15 * 60_000];
+/** From this many failed installs of an update on, the person hears of it. */
+const STUCK_AFTER = 2;
 /** A tab can stay open for weeks, and the browser itself only looks on a visit. */
 const LOOK_EVERY = 60 * 60_000;
 /** Going back and forth between two tabs is not a reason to ask again. */
@@ -74,13 +78,19 @@ function mayCostMoney(): boolean {
  * nobody sees it and there is nothing on it.
  */
 export class Offline {
-  private state: OfflineState = { status: 'none', missingBytes: 0, hasUpdate: false };
+  private state: OfflineState = {
+    status: 'none',
+    missingBytes: 0,
+    hasUpdate: false,
+    isUpdateStuck: false,
+  };
   private readonly listeners = new Set<() => void>();
   private registration: ServiceWorkerRegistration | null = null;
   /** The worker in charge once was the one this page came with. */
   private wasCurrent = false;
   private hasConsent = false;
   private isFilling = false;
+  private failedUpdates = 0;
   private work: OpenWork = {
     isUnsaved: () => false,
     isUntouched: () => false,
@@ -117,11 +127,6 @@ export class Offline {
       const registration = await serviceWorker.register('./sw.js', { updateViaCache: 'none' });
       this.registration = registration;
       const refresh = (): void => void this.refresh();
-      const watch = (): void => {
-        registration.installing?.addEventListener('statechange', refresh);
-      };
-      watch();
-      registration.addEventListener('updatefound', watch);
       serviceWorker.addEventListener('controllerchange', refresh);
       window.addEventListener('online', refresh);
       // The visit itself was a look.
@@ -131,6 +136,23 @@ export class Offline {
         // Without a network there is nothing to find, and the next look comes.
         registration.update().catch(() => undefined);
       };
+      const watch = (): void => {
+        const { installing } = registration;
+        let isInstalled = false;
+        installing?.addEventListener('statechange', () => {
+          if (installing.state === 'installed') {
+            isInstalled = true;
+            this.failedUpdates = 0;
+          } else if (installing.state === 'redundant' && !isInstalled && registration.active) {
+            this.failedUpdates += 1;
+            // Once can be a server in the middle of a change.
+            if (this.failedUpdates < STUCK_AFTER) setTimeout(look, RETRIES[0]);
+          }
+          refresh();
+        });
+      };
+      watch();
+      registration.addEventListener('updatefound', watch);
       setInterval(look, LOOK_EVERY);
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') refresh();
@@ -147,6 +169,11 @@ export class Offline {
   agree(): void {
     this.hasConsent = true;
     void this.refresh();
+  }
+
+  /** On the user's click: once more for an update that did not get in place. */
+  retryUpdate(): void {
+    this.registration?.update().catch(() => undefined);
   }
 
   /** On the user's click only. Stays where it is when there is work to lose. */
@@ -209,6 +236,7 @@ export class Offline {
       status: !active ? 'none' : mustAsk ? 'ask' : isMissing ? 'none' : 'ready',
       missingBytes: active?.missingBytes ?? 0,
       hasUpdate: waiting !== null || (this.wasCurrent && active !== null && active.build !== build),
+      isUpdateStuck: this.failedUpdates >= STUCK_AFTER,
     });
     // Whole only, or an app that worked without a network would stop doing so.
     if (waiting?.missingFiles === 0 && !(await this.isWorkOpen())) {

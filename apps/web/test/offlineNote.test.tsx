@@ -12,12 +12,19 @@ beforeEach(() => {
 
 async function show(state: Partial<OfflineState>) {
   const store = newStore();
-  const whole: OfflineState = { status: 'none', missingBytes: 0, hasUpdate: false, ...state };
+  const whole: OfflineState = {
+    status: 'none',
+    missingBytes: 0,
+    hasUpdate: false,
+    isUpdateStuck: false,
+    ...state,
+  };
   const offline = {
     subscribe: () => () => undefined,
     getState: () => whole,
     agree: vi.fn(),
     update: vi.fn(() => Promise.resolve()),
+    retryUpdate: vi.fn(),
   };
   const root = document.createElement('div');
   await act(async () => {
@@ -47,6 +54,14 @@ it('Says how much there is to fetch, and fetches on a click', async () => {
   expect(button()?.textContent).toBe('Get offline files (8 MB)');
   button()?.click();
   expect(offline.agree).toHaveBeenCalledOnce();
+});
+
+it('Says when an update keeps failing, and tries again on a click', async () => {
+  const { button, offline } = await show({ status: 'ready', isUpdateStuck: true });
+  expect(button()?.textContent).toBe('Update failed: try again');
+  expect(button()?.title).toContain('This one goes on working.');
+  button()?.click();
+  expect(offline.retryUpdate).toHaveBeenCalledOnce();
 });
 
 it('Offers a reload for an update, but not over unsaved work', async () => {
