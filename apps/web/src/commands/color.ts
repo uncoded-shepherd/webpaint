@@ -6,7 +6,7 @@ export const colorCommands: readonly Command[] = [
     id: 'color.swap',
     label: 'Swap colors',
     group: 'color',
-    shortcuts: [{ key: 'x' }],
+    shortcuts: [{ key: 'x' }, { key: 'x', mod: true, shift: true }],
     contextMenu: 80,
     isEnabled: () => true,
     run: ({ store }) => {

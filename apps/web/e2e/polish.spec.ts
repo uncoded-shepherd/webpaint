@@ -122,6 +122,10 @@ test.describe('The other dialogs have names and enough contrast', () => {
       await app.press('Escape');
       await app.menu('Help', `About ${APP_NAME}`);
       await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Licenses' })).toHaveAttribute(
+        'href',
+        './notices.txt',
+      );
       await scan('About');
       await app.press('Escape');
       await app.menu('Image', 'Trim borders');

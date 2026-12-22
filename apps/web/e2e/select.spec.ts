@@ -1,5 +1,5 @@
 import type { AppPage, At } from './app.ts';
-import { RED, WHITE } from './app.ts';
+import { BLACK, RED, WHITE } from './app.ts';
 import { expect, test } from './fixtures.ts';
 import { picture } from './pictures.ts';
 
@@ -424,4 +424,99 @@ test('A signature is drawn, kept, put on the page in Color 1 and deleted', async
     buffer: await picture(page, { width: 100, height: 60, blocks: [] }),
   });
   await expect(dialog.getByRole('alert')).toContainText('No signature found');
+});
+
+test('A paste goes to the corner of the selection, or to the middle', async ({ app }) => {
+  await openBlocks(app);
+  await box(app, { x: 100, y: 40 }, { x: 180, y: 100 });
+  await hand(app, 'paste', await green(app, 20, 10));
+  await expect(app.page.getByTestId('region')).toHaveText('20 × 10');
+  expect(await app.shown({ x: 102, y: 42 })).toEqual(GREEN);
+  expect(await app.shown({ x: 125, y: 45 })).toEqual(WHITE);
+  await app.press('Escape');
+  await hand(app, 'paste', await green(app, 20, 10));
+  await expect(app.page.getByTestId('region')).toHaveText('20 × 10');
+  expect(await app.shown({ x: 92, y: 57 }), '200 × 120 has its middle at 100, 60').toEqual(GREEN);
+});
+
+test('Mod, Alt and C copies all of it, whatever is selected', async ({
+  app,
+  context,
+  browserName,
+}) => {
+  if (browserName === 'chromium') await context.grantPermissions(['clipboard-write']);
+  await openBlocks(app);
+  await box(app, { x: 20, y: 20 }, { x: 60, y: 60 });
+  await app.press('ControlOrMeta+Alt+c');
+  await app.page.waitForTimeout(500);
+  await expect(app.page.getByRole('alert')).toBeEmpty();
+  await app.press('Escape');
+  await app.press('ControlOrMeta+v');
+  await expect(app.page.getByTestId('region')).toHaveText('200 × 120');
+});
+
+test('A drop at the edge or beside the picture still lands on it', async ({ app }) => {
+  await openBlocks(app);
+  const { x, y } = await app.where({ x: 199, y: 119 });
+  await hand(app, 'drop', await green(app, 30, 30), { x: x + 150, y: y + 60 });
+  await expect(app.page.getByTestId('region')).toHaveText('30 × 30');
+  await app.press('Enter');
+  const { width, height } = await app.size();
+  let found = 0;
+  for (let px = 5; px < width; px += 10) {
+    for (let py = 5; py < height; py += 10) {
+      if ((await app.pixel(px, py))!.join() === GREEN.join()) found += 1;
+    }
+  }
+  expect(found).toBeGreaterThan(3);
+});
+
+test('The signature dialog: three ways in, a photo, and ink that can be seen', async ({ app }) => {
+  const { page } = app;
+  await openBlocks(app);
+  const dialog = page.getByRole('dialog', { name: 'Signature' });
+  const importPhoto = async (paper: string, ink: string, wide = 120, high = 10) => {
+    const chooser = page.waitForEvent('filechooser');
+    await dialog.getByRole('button', { name: 'Import image…' }).click();
+    await (
+      await chooser
+    ).setFiles({
+      name: 'photo.png',
+      mimeType: 'image/png',
+      buffer: await picture(page, {
+        width: 200,
+        height: 80,
+        paper,
+        blocks: [{ x: 10, y: 5, width: wide, height: high, colour: ink }],
+      }),
+    });
+  };
+  await app.menu('Tools', 'Signature…');
+  await importPhoto('rgb(240 240 240)', 'rgb(20 20 20)', 180, 70);
+  await expect(dialog.getByRole('alert')).toContainText('Most of that picture is dark');
+  await app.press('Escape');
+
+  // White ink is no ink on paper.
+  await page.getByRole('button', { name: '#ffffff' }).click();
+  await page.getByRole('button', { name: 'Signature', exact: true }).click();
+  await importPhoto('rgb(240 240 240)', 'rgb(30 30 60)');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId('region')).toHaveText(/ × /);
+  await app.press('Enter');
+  let black = 0;
+  for (let x = 100; x < 200; x += 4) {
+    for (let y = 100; y < 120; y += 1) {
+      if ((await app.pixel(x, y))!.join() === BLACK.join()) black += 1;
+    }
+  }
+  expect(black).toBeGreaterThan(5);
+
+  // Kept in the browser, for another day.
+  page.on('dialog', (question) => void question.accept());
+  await app.open();
+  await app.press('ControlOrMeta+Alt+s');
+  const kept = dialog.getByRole('button', { name: 'Insert signature 1' });
+  await expect(kept).toBeVisible();
+  await kept.click();
+  await expect(page.getByTestId('region')).toHaveText(/ × /);
 });

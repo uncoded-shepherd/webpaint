@@ -16,6 +16,51 @@ const press = (shortcut: Shortcut, platform: Platform) => ({
 });
 
 describe('The command table', () => {
+  it('Has every key of the reference that a browser leaves to the page', () => {
+    const { mod, alt, shift } = { mod: true, alt: true, shift: true };
+    const keys: Record<string, Shortcut> = {
+      'file.open': { key: 'o', mod },
+      'file.save': { key: 's', mod },
+      'file.export': { key: 'e', mod, shift },
+      'file.print': { key: 'p', mod },
+      'edit.copyImage': { key: 'KeyC', mod, alt },
+      'edit.undo': { key: 'z', mod },
+      'edit.redo': { key: 'z', mod, shift },
+      'edit.cut': { key: 'x', mod },
+      'edit.copy': { key: 'c', mod },
+      'edit.paste': { key: 'v', mod },
+      'edit.pasteAndFit': { key: 'v', mod, shift },
+      'edit.selectAll': { key: 'a', mod },
+      'edit.deselect': { key: 'a', mod, shift },
+      'edit.invertSelection': { key: 'i', mod, shift },
+      'image.crop': { key: 'k', mod },
+      'image.rotateRight': { key: ']', mod },
+      'image.rotateLeft': { key: '[', mod },
+      'image.invert': { key: 'KeyI', mod, alt },
+      'view.zoomIn': { key: '+', mod },
+      'view.zoomOut': { key: '-', mod },
+      'view.actualSize': { key: '0', mod },
+      'view.fit': { key: '9', mod },
+      'view.pixelGrid': { key: "'", mod },
+      'view.snap': { key: "'", mod, shift },
+      'view.moveToolbar': { key: 'KeyT', mod, alt },
+      'color.picker': { key: 'c', mod, shift },
+      'text.bold': { key: 'b', mod },
+      'text.italic': { key: 'i', mod },
+      'text.underline': { key: 'u', mod },
+      'tools.larger': { key: ']' },
+      'tools.smaller': { key: '[' },
+      // A browser needs these for itself. docs/PARITY.md has the list.
+      'image.trim': { key: 'KeyK', mod, alt },
+      'image.size': { key: 'KeyR', mod, alt },
+      'tools.signature': { key: 'KeyS', mod, alt },
+    };
+    for (const [id, shortcut] of Object.entries(keys)) {
+      expect(commandById(id).shortcuts, id).toContainEqual(shortcut);
+    }
+    expect(commandById('color.swap').shortcuts).toEqual([{ key: 'x' }, { key: 'x', mod, shift }]);
+  });
+
   it('No two commands share an id', () => {
     const ids = COMMANDS.map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);

@@ -212,6 +212,7 @@ Beyond the lines marked [WEB] in the spec:
 - **Text is laid out by our own rules** for line heights and line breaks, so that every browser gives the same box. The reference leaves it to AppKit.
 - **Saving finishes an open text box**, like every command on the whole picture. The reference saves around it and leaves it open.
 - **A text too long for a document** is refused as it is typed or pasted. The reference keeps the box open with text it cannot save.
+- **A WebP or AVIF saved in Firefox** also opens in a new tab. The browser does that with every download of a kind it can show, and no page can stop it.
 
 ## Not ported
 

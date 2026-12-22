@@ -113,7 +113,7 @@ test('A file that is no picture is refused in plain words, and the work stays', 
   expect(await app.pixel(500, 300)).toEqual(BLACK);
   for (const [name, bytes, words] of [
     ['notes.txt', Buffer.from('Only words in here.'), 'This browser cannot open that kind of file'],
-    ['locked.pdf', await fixture('locked.pdf'), 'That PDF has a password'],
+    ['locked.pdf', await fixture('locked.pdf'), 'This PDF is locked or protected'],
     ['torn.png', (await fixture('rgb.png')).subarray(0, 60), 'That file could not be read'],
     ['huge.png', hugePng(), 'That picture is too large'],
   ] as const) {
@@ -384,4 +384,44 @@ test('A captured screen becomes the picture', async ({ page, app }) => {
     ),
     'and the browser stops capturing',
   ).toEqual(['ended']);
+});
+
+for (const how of ['drop', 'paste'] as const) {
+  test(`A picture that comes by ${how} and one the browser cannot name`, async ({ app }) => {
+    const bytes = (await fixture('lzw.tiff')).toString('base64');
+    await app.page.evaluate(
+      ({ bytes, how }) => {
+        const raw = Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0));
+        const data = new DataTransfer();
+        // Without a type, as the systems hand over a file they do not know.
+        data.items.add(new File([raw], 'scan.tiff'));
+        const event =
+          how === 'drop'
+            ? new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })
+            : new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+        if (how === 'paste') Object.defineProperty(event, 'clipboardData', { value: data });
+        document.querySelector('.canvas')!.dispatchEvent(event);
+      },
+      { bytes, how },
+    );
+    if (how === 'drop') {
+      // Not a picture to lay on this one: a file to open.
+      await expect(app.page).toHaveTitle(/scan/);
+    } else {
+      await expect(app.page.getByTestId('region')).toHaveText(/ × /);
+    }
+    await expect(app.page.getByRole('alert')).toBeEmpty();
+  });
+}
+
+test('Work that is not wanted back is forgotten', async ({ app, context }) => {
+  await app.click({ x: 500, y: 300 });
+  await keepNow(app);
+  await app.page.close();
+  const { AppPage: Page } = await import('./app.ts');
+  const again = new Page(await context.newPage());
+  await again.open();
+  const offer = again.page.getByRole('dialog', { name: 'Restore your last picture?' });
+  await offer.getByRole('button', { name: /Discard|Delete|No/ }).click();
+  await expect.poll(() => drafts(again)).toBe(0);
 });
