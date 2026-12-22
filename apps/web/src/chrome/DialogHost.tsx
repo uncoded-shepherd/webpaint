@@ -7,6 +7,7 @@ import type { DialogState, Message, Question } from './dialogs.ts';
 import { AboutDialog, ShortcutsDialog } from './HelpDialogs.tsx';
 import { ImageSizeDialog } from './ImageSizeDialog.tsx';
 import { Modal } from './Modal.tsx';
+import { NewDialog } from './NewDialog.tsx';
 import { SaveDialog } from './SaveDialog.tsx';
 import { SignatureDialog } from './SignatureDialog.tsx';
 import { RotateDialog } from './RotateDialog.tsx';
@@ -29,6 +30,8 @@ export function DialogHost() {
   };
   const panel = ((): ReactNode => {
     switch (open) {
+      case 'newPicture':
+        return <NewDialog onClose={close} />;
       case 'imageSize':
         return <ImageSizeDialog onClose={close} />;
       case 'rotate':

@@ -57,6 +57,10 @@ export const KIND_INFO: Readonly<Record<SaveKind, KindInfo>> = {
   ico: picture('ico', 'ICO', 'A square icon, 256 px at most'),
 };
 
+/** Whether such a file, at full size, gives back the very same pixels. */
+export const keepsEveryPixel = (kind: SaveKind, isOpaque: boolean): boolean =>
+  kind === 'png' || kind === 'tiff' || (kind === 'bmp' && isOpaque);
+
 /** The ones most people need, always in sight. */
 export const MAIN_KINDS: readonly SaveKind[] = ['png', 'jpeg', 'pdf', 'project'];
 export const MORE_KINDS: readonly SaveKind[] = EXPORT_FORMATS.filter(

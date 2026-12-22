@@ -140,6 +140,14 @@ export class AppPage {
     }
   }
 
+  /** From the menu, as the dialog starts out. With unsaved work the app asks first. */
+  async newPicture(isClear?: boolean): Promise<void> {
+    await this.menu('File', 'New…');
+    const dialog = this.page.getByRole('dialog', { name: 'New picture' });
+    if (isClear !== undefined) await dialog.getByRole('checkbox').setChecked(isClear);
+    await dialog.getByRole('button', { name: 'Create' }).click();
+  }
+
   /** Through the picker. With unsaved work the app asks first, and `answer` is the button. */
   async openFile(
     file: { name: string; mimeType: string; buffer: Buffer },

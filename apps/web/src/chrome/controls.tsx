@@ -168,19 +168,57 @@ export function Choice<T extends string>({
   );
 }
 
+export const TOO_LARGE = 'Too large. A picture has about 33 million pixels at most.';
+/** 0 for anything that is not a number of pixels. */
+export const wholeNumber = (text: string): number =>
+  /^\d{1,5}$/.test(text.trim()) ? Number(text) : 0;
+
+/** A side of the picture, typed. */
+export function PixelField({
+  label,
+  value,
+  isFirst,
+  onChange,
+}: {
+  readonly label: string;
+  readonly value: string;
+  /** Has the keyboard when the dialog opens. */
+  readonly isFirst?: boolean;
+  onChange(value: string): void;
+}) {
+  return (
+    <label>
+      {label}
+      <input
+        type="text"
+        inputMode="numeric"
+        value={value}
+        data-first={isFirst}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+      />
+    </label>
+  );
+}
+
 export function Toggle({
   label,
   isOn,
+  describedBy,
   onChange,
 }: {
   readonly label: string;
   readonly isOn: boolean;
+  /** The id of the line that says what it means. */
+  readonly describedBy?: string;
   onChange(isOn: boolean): void;
 }) {
   return (
     <label className="toggle">
       <input
         type="checkbox"
+        aria-describedby={describedBy}
         checked={isOn}
         onChange={(event) => {
           onChange(event.target.checked);

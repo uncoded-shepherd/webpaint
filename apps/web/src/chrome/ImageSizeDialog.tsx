@@ -5,12 +5,10 @@ import { resizeCanvas, resizeImage } from '../commands/image.ts';
 import { useEditor } from '../editor.ts';
 import { scaledSize } from '../io/files.ts';
 import { useAppState } from '../state/storeContext.ts';
-import { Choice, Toggle } from './controls.tsx';
+import { Choice, PixelField, TOO_LARGE, Toggle, wholeNumber } from './controls.tsx';
 import { Modal } from './Modal.tsx';
 
 type Mode = 'image' | 'canvas';
-
-const wholeNumber = (text: string): number => (/^\d{1,5}$/.test(text.trim()) ? Number(text) : 0);
 
 export function ImageSizeDialog({ onClose }: { onClose(): void }) {
   const hasText = useAppState((state) => state.hasText);
@@ -65,41 +63,33 @@ export function ImageSizeDialog({ onClose }: { onClose(): void }) {
             : 'Changes the room round the picture. New space gets Color 2.'}
         </p>
         <div className="numbers">
-          <label>
-            Width
-            <input
-              type="text"
-              inputMode="numeric"
-              value={width}
-              data-first
-              onChange={(event) => {
-                setWidth(event.target.value);
-                if (isLinked && wholeNumber(event.target.value) > 0) {
-                  setHeight(follow(event.target.value, current.width, current.height));
-                }
-              }}
-            />
-          </label>
+          <PixelField
+            label="Width"
+            value={width}
+            isFirst
+            onChange={(value) => {
+              setWidth(value);
+              if (isLinked && wholeNumber(value) > 0) {
+                setHeight(follow(value, current.width, current.height));
+              }
+            }}
+          />
           <span aria-hidden="true">×</span>
-          <label>
-            Height
-            <input
-              type="text"
-              inputMode="numeric"
-              value={height}
-              onChange={(event) => {
-                setHeight(event.target.value);
-                if (isLinked && wholeNumber(event.target.value) > 0) {
-                  setWidth(follow(event.target.value, current.height, current.width));
-                }
-              }}
-            />
-          </label>
+          <PixelField
+            label="Height"
+            value={height}
+            onChange={(value) => {
+              setHeight(value);
+              if (isLinked && wholeNumber(value) > 0) {
+                setWidth(follow(value, current.height, current.width));
+              }
+            }}
+          />
           <span>px</span>
         </div>
         {isTooLarge && (
           <p className="problem" role="alert">
-            Too large. A picture has about 33 million pixels at most.
+            {TOO_LARGE}
           </p>
         )}
         {mode === 'image' && (

@@ -148,7 +148,7 @@ Selections and floating content:
 - [x] Arrives floating, at most 40% of the canvas, inset from the lower right, never growing the canvas (floating)
 - [x] The ink takes Colour 1; a light Colour 1 falls back to black (e2e/select)
 - [x] A nearly blank or nearly dark image is reported, not keyed (inkExtractor, e2e/select)
-- [x] Signatures the user asks to keep stay in this browser and can be deleted; off until turned on (e2e/select, e2e/kept)
+- [x] Signatures the user asks to keep stay in this browser and can be deleted; off until turned on; one still being written is waited for (e2e/select, e2e/kept)
 
 ## 11. Files
 
@@ -175,6 +175,9 @@ Selections and floating content:
 - [x] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo (codecs/pdf, e2e/files)
 - [x] Crash recovery in this browser, offered on the next visit for seven days, cleared by discarding, by closing a saved page or by another document (e2e/files, e2e/kept)
 - [x] Leaving with unsaved changes asks first (e2e/chrome)
+- [x] A file that keeps every pixel of a picture without text counts as saved: PNG and TIFF, BMP with no clear parts (web/saveKinds, e2e/save)
+- [x] New asks for the size and offers a clear background, which is remembered; the eraser then clears (e2e/save)
+- [x] Beyond the reference: About links to this program's own code; nothing goes out until the link is clicked (tools/rules, e2e/details)
 - [x] After a copy the header, a message and the question say what it does not keep (web/editorStore, e2e/firstuse, e2e/save)
 - [x] Nothing in the build can write to the file system (rules, build)
 

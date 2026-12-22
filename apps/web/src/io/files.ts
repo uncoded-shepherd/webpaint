@@ -1,6 +1,15 @@
 import type { PdfSource } from '@app/codecs';
 import { CodecError, resampledPdf } from '@app/codecs';
-import { Bitmap, WHITE, fromImageData, scaled, toImageData } from '@app/engine';
+import type { PaintColour } from '@app/engine';
+import {
+  Bitmap,
+  CLEAR,
+  WHITE,
+  coloursEqual,
+  fromImageData,
+  scaled,
+  toImageData,
+} from '@app/engine';
 import { APP_NAME, DOCUMENT_EXTENSION } from '../brand.ts';
 import type { Dialogs } from '../chrome/dialogs.ts';
 import type { FileActions, SaveRequest } from '../commands/actions.ts';
@@ -9,10 +18,10 @@ import { codecs } from './codecs.ts';
 import { download, safeFileName } from './download.ts';
 import type { Opened } from './open.ts';
 import { baseName, missingPicturesNote, openingProblem, pickFile, readFile } from './open.ts';
+import type { NewPicture } from './newPicture.ts';
 import type { SaveKind } from './saveKinds.ts';
-import { KIND_INFO, savedName } from './saveKinds.ts';
+import { KIND_INFO, keepsEveryPixel, savedName } from './saveKinds.ts';
 
-export const NEW_CANVAS = { width: 1280, height: 800 } as const;
 const UNTITLED = 'Untitled';
 /** How long a captured screen gets to show its first frame. */
 const FIRST_FRAME_WITHIN = 5000;
@@ -50,16 +59,16 @@ export class Files implements FileActions {
   private hasToldOfText = false;
   /** The page being turned to. */
   private nextPage: number | null = null;
+  /** Color 2 as it was before a picture with a clear background made it clear. */
+  private solidColour: PaintColour | null = null;
 
   constructor(private readonly options: FilesOptions) {}
 
-  newDocument(): void {
-    void this.replace(() =>
-      Promise.resolve({
-        opened: { kind: 'image', canvas: new Bitmap(NEW_CANVAS.width, NEW_CANVAS.height, WHITE) },
-        name: UNTITLED,
-      }),
-    );
+  newDocument({ width, height, isClear }: NewPicture): void {
+    void this.replace(() => {
+      const canvas = new Bitmap(width, height, isClear ? CLEAR : WHITE);
+      return Promise.resolve({ opened: { kind: 'image', canvas }, name: UNTITLED, isClear });
+    });
   }
 
   open(): void {
@@ -86,6 +95,7 @@ export class Files implements FileActions {
     const { store } = this.options;
     const { engine } = store;
     this.pdf = pdf;
+    this.bringColourBack();
     if (opened.kind === 'document') {
       const { canvas, textObjects, metadata } = opened.document;
       store.noteChange(engine.reset(canvas, textObjects));
@@ -112,6 +122,26 @@ export class Files implements FileActions {
     this.options.onReplaced();
   }
 
+  /** The eraser paints Color 2, and must not leave white marks where there is no paper. */
+  private clearColour2(): void {
+    const { store } = this.options;
+    const { background } = store.engine.colours;
+    this.solidColour = background;
+    store.setColours({ ...store.engine.colours, background: { ...background, alpha: 0 } });
+  }
+  /** Nobody chose it, so it does not go on to the next picture. */
+  private bringColourBack(): void {
+    const { solidColour } = this;
+    if (!solidColour) return;
+    this.solidColour = null;
+    const { store } = this.options;
+    const back = (colour: PaintColour): PaintColour =>
+      coloursEqual(colour, { ...solidColour, alpha: 0 }) ? solidColour : colour;
+    const { foreground, background } = store.engine.colours;
+    // They may have been swapped.
+    store.setColours({ foreground: back(foreground), background: back(background) });
+  }
+
   /** The kind of file this document went out as last, or what suits it. */
   get kind(): SaveKind {
     return this.lastKind;
@@ -130,6 +160,7 @@ export class Files implements FileActions {
       // Copies: the encoder runs on while the next stroke is drawn.
       const picture = engine.renderedCanvas();
       const { textObjects } = engine;
+      const isOpaque = picture.isOpaque(picture.bounds);
       let blob: Blob;
       if (kind === 'project') {
         const { foreground, background } = engine.colours;
@@ -166,10 +197,13 @@ export class Files implements FileActions {
       this.lastKind = kind;
       store.setDocumentName(baseName(fileName));
       if (store.revision !== before) return;
-      // Any other kind may have lost the text boxes, the clear parts, the full size or
-      // the other pages.
+      // Any other file may have lost the text boxes, the clear parts, exact colors, the
+      // full size or the other pages.
       const isWhole = scale === 1 && (paper?.fits ?? true);
-      if (kind === (pdf ? 'pdf' : 'project') && isWhole) store.markSaved();
+      const keepsAll = pdf
+        ? kind === 'pdf'
+        : kind === 'project' || (textObjects.length === 0 && keepsEveryPixel(kind, isOpaque));
+      if (isWhole && keepsAll) store.markSaved();
       else if (store.getState().isUnsaved) store.markExported();
     });
   }
@@ -179,7 +213,7 @@ export class Files implements FileActions {
     if (this.pdf) return 'Only saving as PDF puts the page back.';
     return this.options.store.getState().hasText
       ? ONLY_PROJECT
-      : `Only the project (${DOCUMENT_EXTENSION}) keeps new text editable.`;
+      : `Only a PNG at full size or the project (${DOCUMENT_EXTENSION}) keeps everything.`;
   }
 
   /** Puts the picture alone on the page the browser prints. */
@@ -305,7 +339,7 @@ export class Files implements FileActions {
 
   /** Any other document in place of this one, after asking about unsaved work. */
   private async replace(
-    read: () => Promise<{ opened: Opened; name: string }>,
+    read: () => Promise<{ opened: Opened; name: string; isClear?: boolean }>,
     problem: (error: unknown) => [message: string, recovery: string] = openingProblem,
   ): Promise<void> {
     const { store, dialogs } = this.options;
@@ -325,8 +359,9 @@ export class Files implements FileActions {
     }
     try {
       dialogs.setBusy('Opening');
-      const { opened, name } = await read();
+      const { opened, name, isClear } = await read();
       this.show(opened, name);
+      if (isClear) this.clearColour2();
       if (opened.kind === 'document') this.lastKind = 'project';
       if (opened.kind === 'pdf' && opened.missingPictures > 0) {
         dialogs.report(...missingPicturesNote(opened.missingPictures));

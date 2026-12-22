@@ -1,4 +1,5 @@
 import type { PdfPaper } from '@app/codecs';
+import type { NewPicture } from '../io/newPicture.ts';
 import type { SaveKind } from '../io/saveKinds.ts';
 
 // What a command may ask for beyond the engine and the store. Each interface is
@@ -7,7 +8,7 @@ import type { SaveKind } from '../io/saveKinds.ts';
 
 /** io/ : opening and saving. */
 export interface FileActions {
-  newDocument(): void;
+  newDocument(picture: NewPicture): void;
   open(): void;
   /** Downloads the document, as the kind of file that was chosen. */
   save(request: SaveRequest): Promise<void>;
@@ -54,6 +55,7 @@ export interface TextActions {
 }
 
 export type DialogName =
+  | 'newPicture'
   | 'imageSize'
   | 'rotate'
   | 'save'

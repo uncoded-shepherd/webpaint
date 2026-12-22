@@ -6,13 +6,13 @@ const canCapture = typeof navigator.mediaDevices?.getDisplayMedia === 'function'
 export const fileCommands: readonly Command[] = [
   {
     id: 'file.new',
-    label: 'New',
+    label: 'New…',
     group: 'file',
     section: 1,
     shortcuts: [{ key: 'KeyN', alt: true }],
     isEnabled: () => true,
     run: ({ actions }) => {
-      actions.files.newDocument();
+      actions.dialogs.show('newPicture');
     },
   },
   {

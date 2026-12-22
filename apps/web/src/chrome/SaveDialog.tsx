@@ -11,7 +11,7 @@ import { SAME_PAGE, lastPage, paperOf, rememberPage } from '../io/paper.ts';
 import type { SaveKind } from '../io/saveKinds.ts';
 import { KIND_INFO, MAIN_KINDS, MORE_KINDS, splitName } from '../io/saveKinds.ts';
 import { useAppState } from '../state/storeContext.ts';
-import { Choice, Slider } from './controls.tsx';
+import { Choice, Slider, TOO_LARGE, wholeNumber } from './controls.tsx';
 import { Modal } from './Modal.tsx';
 import { PageOptions } from './PageOptions.tsx';
 
@@ -107,7 +107,7 @@ export function SaveDialog({
   const { width, height } = scaledSize(size, format ? scale : 1);
   const side = iconSide({ width, height });
   const isTooLarge = !Bitmap.isSizeSupported(width, height);
-  const typedPixels = typedSide ? pixelsOf(typedSide.text) : 1;
+  const typedPixels = typedSide ? wholeNumber(typedSide.text) : 1;
   const pixelsPerPoint = source?.renderScale ?? PDF_RENDER_SCALE;
   const { size: paperSize } = pageChoice;
   const paper =
@@ -130,7 +130,7 @@ export function SaveDialog({
         value={typedSide?.name === name ? typedSide.text : name === 'width' ? width : height}
         onChange={(event) => {
           const text = event.target.value;
-          const pixels = pixelsOf(text);
+          const pixels = wholeNumber(text);
           setTypedSide({ name, text });
           if (pixels > 0) setScale(pixels / size[name]);
         }}
@@ -286,7 +286,7 @@ export function SaveDialog({
         )}
         {isTooLarge && (
           <p className="problem" role="alert">
-            Too large. A picture has about 33 million pixels at most.
+            {TOO_LARGE}
           </p>
         )}
         <footer>
@@ -309,8 +309,6 @@ export function SaveDialog({
     </Modal>
   );
 }
-
-const pixelsOf = (text: string): number => (/^\d{1,5}$/.test(text.trim()) ? Number(text) : 0);
 
 const colourWords = (hex: string): string => {
   const name = { FFFFFF: 'white', '000000': 'black' }[hex.toUpperCase()];

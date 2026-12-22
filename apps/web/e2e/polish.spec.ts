@@ -133,7 +133,10 @@ test.describe('The other dialogs have names and enough contrast', () => {
       await expect(page.getByRole('alert')).toContainText('nothing to trim');
       await scan('a message');
       await app.click({ x: 100, y: 100 });
-      await app.menu('File', 'New');
+      await app.menu('File', 'New…');
+      await expect(page.getByRole('dialog', { name: 'New picture' })).toBeVisible();
+      await scan('New picture');
+      await app.press('Enter');
       await expect(page.getByRole('dialog', { name: 'Discard your changes?' })).toBeVisible();
       await scan('a question');
     });

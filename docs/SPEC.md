@@ -45,6 +45,9 @@ modes, brush engines, accounts, cloud storage, telemetry.
   size). A right-button **drag** paints with Colour 2 instead. `Ctrl`-click always
   opens the menu.
 - Transparency shows over a checkerboard.
+- New asks for the width and height, 1280 × 800 at first, and offers a **clear
+  background** **[WEB]**, off until chosen and then remembered. Color 2 is clear in such a
+  picture, so that the eraser leaves no white, and is itself again in the next one.
 - Light and dark themes follow `prefers-color-scheme`. Respect
   `prefers-reduced-motion`.
 
@@ -291,9 +294,10 @@ signature is kept only when the user turns that on. The page title is the app
 name and the unsaved mark, never the file name.
 
 **Unsaved-changes guard:** `beforeunload` prompts if there are changes since the
-last save that kept everything. That is the project, or for an opened PDF the PDF at
-100% that lost no edges. Any other kind is a copy: the header then says "Copy saved" in place of "Not
-saved", and the app says what the copy does not keep (editable text, for one) when
+last save that kept everything. That is the project; a PNG, a TIFF or (with no clear
+parts) a BMP at full size of a picture without editable text; or for an opened PDF the
+PDF at 100% that lost no edges. Any other file is a copy: the header then says "Copy
+saved" in place of "Not saved", and the app says what the copy does not keep (editable text, for one) when
 another document is about to replace this one. The words of
 the browser's own question cannot be chosen.
 

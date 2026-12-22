@@ -103,7 +103,7 @@ test('After a flattened copy the words say what only a project keeps', async ({ 
   });
   await expect.poll(() => asked).toBe('beforeunload');
 
-  await app.menu('File', 'New');
+  await app.newPicture();
   const question = page.getByRole('dialog');
   await expect(question).toContainText(
     'A copy of "Untitled" was saved. Only the project (.webpaint)',

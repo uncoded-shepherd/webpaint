@@ -100,7 +100,7 @@ test('The kind used last for this picture is chosen, and each new one starts ane
   await app.openFile({ name: 'contract.pdf', mimeType: '', buffer: pdfOfThree().bytes });
   await expect(app.page.locator('.document-title')).toHaveText('contract');
   await expectKind(app, 'PDF');
-  await app.menu('File', 'New');
+  await app.newPicture();
   await expectKind(app, 'PNG');
 });
 
@@ -164,6 +164,150 @@ test('What a flat copy does to text is said once for each picture', async ({ app
   await write(app, 'He');
   await app.save('PNG');
   await expect(message(app)).toContainText(only);
+});
+
+async function draw(app: AppPage, y: number): Promise<void> {
+  await app.press('p');
+  await app.drag([
+    { x: 20, y },
+    { x: 60, y },
+  ]);
+  await expect(mark(app)).toHaveText('Not saved');
+}
+
+test('A picture that loses nothing in the file counts as saved', async ({ app }) => {
+  const everything = 'Only a PNG at full size or the project (.webpaint) keeps everything.';
+  await openHouse(app);
+  let y = 10;
+  for (const kind of ['PNG', 'TIFF', 'BMP'] as const) {
+    await draw(app, (y += 10));
+    await app.save(kind, '50%');
+    await expect(mark(app), `${kind}, smaller`).toHaveText('Copy saved');
+    await expect(mark(app)).toHaveAttribute('title', everything);
+    await app.save(kind);
+    await expect(mark(app), kind).toHaveCount(0);
+  }
+});
+
+test('A picture that loses something in the file is a copy', async ({ app }) => {
+  await openHouse(app);
+  let y = 10;
+  for (const kind of ['JPEG', 'GIF', 'AVIF', 'ICO', 'PDF'] as const) {
+    await draw(app, (y += 10));
+    await app.save(kind);
+    await expect(mark(app), kind).toHaveText('Copy saved');
+  }
+});
+
+test('After a save that lost nothing there is no question', async ({ app }) => {
+  const { page } = app;
+  let questions = 0;
+  page.on('dialog', (question) => {
+    questions += 1;
+    void question.accept();
+  });
+  await openHouse(app);
+  await draw(app, 20);
+  await app.save('PNG');
+  await expect(mark(app)).toHaveCount(0);
+  await openHouse(app, 'shed');
+  expect(await page.getByRole('dialog').count(), 'another one opens unasked').toBe(0);
+  await draw(app, 20);
+  await app.save('PNG');
+  await expect(mark(app)).toHaveCount(0);
+  await app.open();
+  expect(questions, 'and so does closing').toBe(0);
+
+  // A BMP has no clear parts.
+  await app.newPicture(true);
+  await app.press('p');
+  await app.drag([
+    { x: 20, y: 20 },
+    { x: 60, y: 20 },
+  ]);
+  await app.save('BMP');
+  await expect(mark(app)).toHaveText('Copy saved');
+  await app.save('PNG');
+  await expect(mark(app)).toHaveCount(0);
+});
+
+test('A new picture has the size that is typed, and is clear when asked', async ({ app }) => {
+  test.slow();
+  const { page } = app;
+  const dialog = page.getByRole('dialog', { name: 'New picture' });
+  const clear = dialog.getByRole('checkbox', { name: 'Clear background' });
+  const wide = dialog.getByRole('textbox', { name: 'Width' });
+  const create = dialog.getByRole('button', { name: 'Create' });
+  const Color2 = page.getByRole('button', { name: /^Color 2/ });
+  const before = await Color2.getAttribute('aria-label');
+  await app.menu('File', 'New…');
+  await expect(wide).toBeFocused();
+  await expect(clear, 'off at first').not.toBeChecked();
+  await expect(clear).toHaveAccessibleDescription(/shows through/);
+  for (const [text, isGiven] of [
+    ['', true],
+    ['0', true],
+    ['99999', false],
+  ] as const) {
+    await wide.fill(text);
+    await expect(create).toBeDisabled();
+    await expect(dialog.getByRole('alert')).toHaveCount(isGiven ? 0 : 1);
+  }
+  await wide.fill('300');
+  await dialog.getByRole('textbox', { name: 'Height' }).fill('200');
+  await clear.check();
+  await app.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await app.menu('File', 'New…');
+  await expect(clear, 'nothing was made').not.toBeChecked();
+  await wide.fill('300');
+  await dialog.getByRole('textbox', { name: 'Height' }).fill('200');
+  await clear.check();
+  await create.click();
+  await expect.poll(() => app.size()).toEqual({ width: 300, height: 200 });
+  expect(await app.pixel(10, 10)).toEqual([0, 0, 0, 0]);
+
+  await app.press('ControlOrMeta+0');
+  await app.press('p');
+  await app.drag([
+    { x: 20, y: 100 },
+    { x: 200, y: 100 },
+  ]);
+  expect((await app.pixel(100, 100))![3]).toBe(255);
+  await app.press('e');
+  await app.drag([
+    { x: 80, y: 100 },
+    { x: 120, y: 100 },
+  ]);
+  expect(await app.pixel(100, 100), 'the eraser leaves nothing behind').toEqual([0, 0, 0, 0]);
+  await app.press('ControlOrMeta+s');
+  await expect(
+    chosen(app).getByRole('radio', { name: 'Picture (PNG)', exact: true }),
+  ).toBeChecked();
+  await pickKind(dialogOf(app), 'JPEG');
+  await expect(dialogOf(app)).toContainText('The clear parts will be filled with Color 2 (white).');
+  await pickKind(dialogOf(app), 'PNG');
+  const { bytes } = await app.download(() => app.press('Enter'));
+  const points = [
+    [10, 10],
+    [30, 100],
+  ] as const;
+  const { pixels } = await decoded(page, bytes, 'image/png', points);
+  expect(pixels).toEqual([
+    [0, 0, 0, 0],
+    [0, 0, 0, 255],
+  ]);
+
+  await app.open();
+  await app.menu('File', 'New…');
+  await expect(clear, 'as it was left').toBeChecked();
+  await create.click();
+  await expect.poll(async () => (await app.pixel(10, 10))![3]).toBe(0);
+  await app.newPicture(false);
+  await expect.poll(async () => (await app.pixel(10, 10))![3]).toBe(255);
+  expect(await Color2.getAttribute('aria-label'), 'as it was').toBe(before);
+  await app.menu('File', 'New…');
+  await expect(clear).not.toBeChecked();
 });
 
 test('With a PDF open, only its own page put back at full size counts as saved', async ({

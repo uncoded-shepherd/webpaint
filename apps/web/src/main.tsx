@@ -3,7 +3,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { Editor, EditorContext } from './editor.ts';
-import { NEW_CANVAS } from './io/files.ts';
+import { NEW_CANVAS } from './io/newPicture.ts';
 import { startOffline } from './pwa/index.ts';
 import { keepPreferences, loadPreferences } from './state/preferences.ts';
 import { createEditorStore } from './state/editorStore.ts';
