@@ -1,5 +1,6 @@
 import { Bitmap, rgba8 } from '@app/engine';
 import { describe, expect, it } from 'vitest';
+import { decodeFax } from '../src/fax.ts';
 import { decodeTiff, encodeTiff } from '../src/tiff.ts';
 import * as p from './patterns.ts';
 
@@ -142,6 +143,18 @@ describe('hostile TIFF', () => {
       );
     expect(await refuse(long(4))).toBe('no failure');
     expect(await refuse(long((1 << 20) + 1))).toBe('unreadable');
+  });
+
+  it('refuses a fax row of runs that go nowhere', async () => {
+    // A white run of nothing, then a black run of nothing, a million times, and only
+    // then the eight white dots of the row.
+    const bits = `${'00110101' + '0000110111'}`.repeat(1_000_000) + '10011';
+    const data = new Uint8Array(Math.ceil(bits.length / 8) + 2);
+    for (let i = 0; i < bits.length; i++) if (bits[i] === '1') data[i >> 3]! |= 128 >> (i & 7);
+    const options = { compression: 2, twoDimensional: false } as const;
+    expect(await p.failure(() => decodeFax(data, 8, 1, options))).toBe('unreadable');
+    const honest = Uint8Array.of(0b10011000, 0, 0);
+    expect(await p.failure(() => decodeFax(honest, 8, 1, options))).toBe('no failure');
   });
 
   it('refuses thousands of strips that all read the same bytes', async () => {

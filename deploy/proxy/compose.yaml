@@ -1,0 +1,47 @@
+# The app behind a proxy, with no way out for the server:
+#
+#   docker compose -f deploy/proxy/compose.yaml up --build
+#
+# The server sits on an internal network: no route to the internet, to your
+# other machines or to a cloud metadata address, and no port on the host. The
+# proxy is the only way in. Put your certificate in ./tls and your host name in
+# nginx.conf first, and pin the proxy image to a digest.
+services:
+  proxy:
+    image: ${PROXY_IMAGE:-nginx:stable}
+    ports:
+      - '443:443'
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./upstream-compose.conf:/etc/nginx/conf.d/upstream.conf:ro
+      - ./tls:/etc/nginx/tls:ro
+    networks:
+      inside:
+      outside:
+    depends_on: [app]
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+  app:
+    build: ../..
+    image: ${APP_IMAGE:-paint-local}
+    networks: [inside]
+    restart: unless-stopped
+    # The server needs none of what is taken away here. Do not add a volume.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    pids_limit: 100
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 1
+    logging: *logging
+
+networks:
+  outside:
+  inside:
+    internal: true

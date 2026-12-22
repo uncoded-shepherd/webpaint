@@ -137,6 +137,21 @@ describe('hostile PNG', () => {
     expect(picture.pixelAt(0, 0)).toBe(rgba8(0, 0, 0));
   });
 
+  it('refuses data cut into more pieces than any writer makes, and skips empty ones', async () => {
+    const row = deflateSync(Uint8Array.of(0, 9, 9, 9));
+    const empty = chunk('IDAT', []);
+    const times = (piece: Uint8Array, count: number) => {
+      const all = new Uint8Array(piece.length * count);
+      for (let i = 0; i < count; i++) all.set(piece, i * piece.length);
+      return all;
+    };
+    const padded = png(header(1, 1, 8, 2), times(empty, 300_000), chunk('IDAT', row));
+    expect(decodePng(padded).pixelAt(0, 0)).toBe(rgba8(9, 9, 9));
+    const one = chunk('IDAT', [0]);
+    const split = png(header(1, 1, 8, 2), chunk('IDAT', row), times(one, 300_000));
+    expect(await p.failure(() => decodePng(split))).toBe('unreadable');
+  });
+
   it('refuses a damaged checksum, a palette index out of range and a missing palette', async () => {
     const damaged = p.fixture('rgb.png').slice();
     damaged[60]! ^= 1;

@@ -5,7 +5,7 @@ export type CodecErrorCode =
   | 'unsupported'
   /** Over the canvas limit, or a decompression bomb. */
   | 'tooLarge'
-  /** A password-protected PDF. */
+  /** An encrypted PDF, with a password or without one. */
   | 'locked'
   /** A PDF with no pages. */
   | 'empty'

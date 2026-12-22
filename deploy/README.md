@@ -41,12 +41,14 @@ Leave it running and open <http://localhost:8080> on the computer you are at.
 ## Run it for real
 
 Put HTTPS in front: a load balancer, an ingress or a reverse proxy. The server
-speaks plain HTTP/1.1 on port 8080 and answers `/healthz`.
+speaks plain HTTP/1.1 on port 8080. It answers `/healthz` there, and on port
+8081, which serves nothing else.
 
 ```bash
 docker run -d --name app \
   --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-  --pids-limit=100 --memory=128m --memory-swap=128m \
+  --pids-limit=100 --memory=128m --memory-swap=128m --cpus 1 \
+  --log-opt max-size=10m --log-opt max-file=3 \
   -p 127.0.0.1:8080:8080 <image>@sha256:<digest>
 ```
 
@@ -55,11 +57,66 @@ docker run -d --name app \
   whose subdomains all have HTTPS.
 - Do not let the proxy change the files or the headers. Turn off anything that
   injects scripts, such as analytics; the security policy would block it.
-- The server holds at most 512 connections and a small send buffer for each, to
-  stay inside its memory limit. Rate limits belong in the proxy.
-- `-addr` changes the port. The image's health check asks port 8080, so give it
-  the same flag if you do.
+- The log options matter: the server writes one line per request, and without a
+  cap a flood of requests fills the host's disk.
+- `-addr` changes the port. `-health-addr` changes the health port; the image's
+  health check asks port 8081, so give it the same flag if you do.
+- Point health probes at port 8081 and do not publish it. It keeps answering
+  when every place on port 8080 is taken, so a flood cannot make the server
+  look dead and get it restarted.
+- The third-party license notices are served at `/notices.txt`.
 - `k8s/` has samples for Kubernetes.
+
+### The proxy must limit each address
+
+The server holds at most 256 connections, with small buffers for each, to stay
+inside its memory limit. It cannot tell one visitor from another: behind a
+proxy every connection comes from the proxy. So one client that opens 256
+connections and keeps them busy locks everyone else out, and only the proxy
+can stop that. **Limit the connections and the request rate of each client
+address in the proxy.** A deployment without that limit can be taken offline by
+one laptop.
+
+`proxy/nginx.conf` does both with what nginx ships (`proxy/upstream.conf` goes
+with it):
+
+```nginx
+limit_conn_zone $binary_remote_addr zone=per_address:10m;
+limit_req_zone $binary_remote_addr zone=request_rate:10m rate=50r/s;
+
+server {
+    limit_conn per_address 64;
+    limit_req zone=request_rate burst=300 nodelay;
+    ...
+}
+```
+
+`proxy/Caddyfile` limits the request rate. Caddy has no such limit built in: the
+sample needs a Caddy built with the `github.com/mholt/caddy-ratelimit` plugin,
+and Caddy cannot limit open connections per address at all, so add a firewall
+rule for that on the host:
+
+```bash
+iptables -A INPUT -p tcp --syn --dport 443 -m connlimit \
+  --connlimit-above 64 --connlimit-mask 32 -j REJECT --reject-with tcp-reset
+```
+
+A page load fetches about 200 small files, the first time, for offline use. A
+limit much lower than the samples' breaks that.
+
+### Outgoing connections
+
+The server never opens a connection, except to itself for the health check.
+Nothing in a container stops a process from trying, though, so block it where
+you can: then even a taken-over server reaches no other machine, no cloud
+metadata address and not the host.
+
+- Kubernetes: `k8s/app.yaml` has a NetworkPolicy that allows none.
+- Docker: `proxy/compose.yaml` puts the server on an internal network, which has
+  no route out, with the proxy as the only way in. Nothing of the server is
+  published on the host.
+- Otherwise, a host firewall rule that drops new connections coming from the
+  container's network.
 
 ## Files here
 
@@ -67,10 +124,12 @@ docker run -d --name app \
 | --- | --- |
 | `headers.json` | The only place headers, cache rules and file types are defined |
 | `generate.mjs` | Writes every copy of them. `--check` fails if one is out of date |
-| `package-dist.mjs` | Checks a build, compresses it and writes its manifest |
+| `package-dist.mjs` | Checks a build, adds the license notices, compresses it and writes its manifest |
 | `verify.sh` | Compares a running deployment with that manifest |
 | `container-test.sh` | Proves what is promised about the image. Run it on the Docker host |
 | `smoke.mjs` | Draws and saves in a real browser |
+| `load-test.mjs` | Floods the server the way one hostile client can. `container-test.sh` runs it |
+| `proxy/` | Samples: nginx and Caddy with a limit for each address, and a compose file with no way out for the server |
 | `check-licenses.mjs` | Fails on a license that is not permissive |
 | `cloudflare/`, `cloudfront/` | Upload scripts, and the CloudFront stack |
 | `deploy.test.mjs` | `node --test deploy/*.test.mjs` |

@@ -29,18 +29,37 @@ var embedded embed.FS
 var headersJSON []byte
 
 const (
-	defaultAddr = ":8080"
+	defaultAddr       = ":8080"
+	defaultHealthAddr = ":8081"
 
-	// maxConns and sendBuffer bound memory together. Left alone, the kernel
-	// grows the send buffer of each connection to megabytes and charges it to
-	// the container, so 150 clients that ask for a large file and never read
-	// it are enough to get the process killed at 128 MB.
-	maxConns   = 512
-	sendBuffer = 64 << 10
+	// maxConns, sendBuffer and receiveBuffer bound memory together. Left
+	// alone, the kernel grows both buffers of each connection to megabytes
+	// and charges them to the container: 150 clients that ask for a large
+	// file and never read it, or that keep sending and are never read, are
+	// enough to get the process killed at 128 MB.
+	//
+	// The kernel keeps twice the size asked for, so the worst case is
+	// 256 x 2 x (64 + 16) KB = 40 MB of sockets. The process itself adds
+	// about 50 KB per connection (stack, net/http's buffers, one chunk) and
+	// no copy of the app, which is served from the binary's own pages.
+	maxConns      = 256
+	sendBuffer    = 64 << 10
+	receiveBuffer = 16 << 10
+
+	// healthConns is the health port's own allowance. Nothing but a probe has
+	// a reason to be there, and an answer takes a moment.
+	healthConns = 8
 
 	// memoryLimit makes the garbage collector work harder before the
-	// container limit is reached. It is a target, not a hard cap.
-	memoryLimit = 96 << 20
+	// container limit is reached. It is a target, not a hard cap. With the
+	// sockets at their worst it leaves 24 MB of the 128.
+	memoryLimit = 64 << 20
+
+	// writeTimeout is the longest one answer may take. stallTimeout is the
+	// longest a download may go without the client taking anything, so a
+	// place held by someone who never reads comes free well before that.
+	writeTimeout = 30 * time.Second
+	stallTimeout = 5 * time.Second
 
 	// shutdownGrace stays under the 10 seconds "docker stop" waits.
 	shutdownGrace = 8 * time.Second
@@ -54,6 +73,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("server", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	addr := flags.String("addr", defaultAddr, "address to listen on")
+	healthAddr := flags.String("health-addr", defaultHealthAddr, "address that answers /healthz and nothing else")
 	healthcheck := flags.Bool("healthcheck", false, "ask the running server if it is healthy, then exit 0 or 1")
 	if err := flags.Parse(args); err != nil {
 		return 2
@@ -64,7 +84,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *healthcheck {
-		if err := checkHealth(*addr); err != nil {
+		if err := checkHealth(*healthAddr); err != nil {
 			io.WriteString(stderr, "unhealthy: "+err.Error()+"\n")
 			return 1
 		}
@@ -85,8 +105,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	listener, err := net.Listen("tcp", *addr)
+	listener, err := listen(*addr)
 	if err != nil {
+		log.Error("cannot listen", "error", err.Error())
+		return 1
+	}
+	healthListener, err := listen(*healthAddr)
+	if err != nil {
+		listener.Close()
 		log.Error("cannot listen", "error", err.Error())
 		return 1
 	}
@@ -94,8 +120,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 
-	log.Info("listening", "addr", listener.Addr().String(), "files", len(site.files))
-	if err := serve(ctx, listener, newServer(site, log)); err != nil {
+	log.Info("listening", "addr", listener.Addr().String(), "health", healthListener.Addr().String(), "files", len(site.files))
+	err = serve(ctx,
+		endpoint{listener, newServer(site, log), maxConns},
+		endpoint{healthListener, newHealthServer(site, log), healthConns},
+	)
+	if err != nil {
 		log.Error("server failed", "error", err.Error())
 		return 1
 	}
@@ -113,8 +143,8 @@ func newServer(site *site, log *slog.Logger) *http.Server {
 		Handler:           logRequests(log, site),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       15 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 		Protocols:         protocols,
 		// Otherwise net/http answers "OPTIONS *" itself with a 200, before
@@ -124,25 +154,63 @@ func newServer(site *site, log *slog.Logger) *http.Server {
 	}
 }
 
-// serve runs until ctx ends, then lets requests in progress finish.
-func serve(ctx context.Context, listener net.Listener, server *http.Server) error {
-	failed := make(chan error, 1)
-	go func() { failed <- server.Serve(limitConns(listener, maxConns)) }()
+// newHealthServer answers /healthz on a port of its own. On the main port a
+// probe has to queue with everyone else, so one client that holds every place
+// there would also make the server look dead and get it restarted or taken out
+// of rotation. This port is not published, which leaves nobody to fill it.
+//
+// Probes are not logged: they say nothing, every few seconds.
+func newHealthServer(site *site, log *slog.Logger) *http.Server {
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
 
+	server := &http.Server{
+		Handler:                      http.HandlerFunc(site.serveHealth),
+		ReadHeaderTimeout:            2 * time.Second,
+		ReadTimeout:                  2 * time.Second,
+		WriteTimeout:                 2 * time.Second,
+		MaxHeaderBytes:               4 << 10,
+		Protocols:                    protocols,
+		DisableGeneralOptionsHandler: true,
+		ErrorLog:                     slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	// One question, one answer, and the place is free again.
+	server.SetKeepAlivesEnabled(false)
+	return server
+}
+
+// endpoint is one port: what answers on it, and how many connections it holds.
+type endpoint struct {
+	listener net.Listener
+	server   *http.Server
+	maxConns int
+}
+
+// serve runs until ctx ends or a port fails, then lets requests in progress
+// finish.
+func serve(ctx context.Context, endpoints ...endpoint) error {
+	failed := make(chan error, len(endpoints))
+	for _, e := range endpoints {
+		go func() { failed <- e.server.Serve(limitConns(e.listener, e.maxConns)) }()
+	}
+
+	var result error
 	select {
-	case err := <-failed:
-		return err
+	case result = <-failed:
 	case <-ctx.Done():
 	}
 
 	grace, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
-	if err := server.Shutdown(grace); err != nil {
+	for _, e := range endpoints {
+		err := e.server.Shutdown(grace)
 		// Slow downloads outlived the grace period. That is still a clean stop.
 		if errors.Is(err, context.DeadlineExceeded) {
-			return server.Close()
+			err = e.server.Close()
 		}
-		return err
+		if result == nil {
+			result = err
+		}
 	}
-	return nil
+	return result
 }
