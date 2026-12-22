@@ -1,0 +1,69 @@
+package main
+
+import (
+	"net"
+	"sync"
+)
+
+// limitedListener caps what clients can make the process hold: the number of
+// connections, and the unsent bytes on each. Connections past the limit wait
+// in the kernel's queue, which costs this process nothing.
+type limitedListener struct {
+	net.Listener
+	slots  chan struct{}
+	closed chan struct{}
+	once   sync.Once
+}
+
+func limitConns(l net.Listener, max int) net.Listener {
+	return &limitedListener{
+		Listener: l,
+		slots:    make(chan struct{}, max),
+		closed:   make(chan struct{}),
+	}
+}
+
+func (l *limitedListener) Accept() (net.Conn, error) {
+	select {
+	case l.slots <- struct{}{}:
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		<-l.slots
+		return nil, err
+	}
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		tcp.SetWriteBuffer(sendBuffer)
+	}
+	return &limitedConn{Conn: conn, release: func() { <-l.slots }}, nil
+}
+
+func (l *limitedListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return l.Listener.Close()
+}
+
+type limitedConn struct {
+	net.Conn
+	once    sync.Once
+	release func()
+}
+
+func (c *limitedConn) Close() error {
+	err := c.Conn.Close()
+	// net/http may close a connection twice. The slot is given back once.
+	c.once.Do(c.release)
+	return err
+}
+
+// CloseWrite keeps net/http's half-close working through the wrapper. It uses
+// that to deliver an error response before dropping a client that is still
+// sending.
+func (c *limitedConn) CloseWrite() error {
+	if half, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return half.CloseWrite()
+	}
+	return nil
+}

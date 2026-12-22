@@ -1,0 +1,2 @@
+The built app is copied into this folder before the server is compiled.
+This file only lets the package compile without it. It is never served.
