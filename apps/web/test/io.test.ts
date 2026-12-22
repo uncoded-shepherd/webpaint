@@ -107,6 +107,7 @@ describe('Turning a page', () => {
     const files: Files = new Files({
       store,
       dialogs,
+      isBusy: () => false,
       land: () => true,
       keepWork: async () => {
         await Promise.resolve();

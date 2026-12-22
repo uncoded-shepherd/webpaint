@@ -25,6 +25,8 @@ export interface FilesOptions {
   readonly dialogs: Dialogs;
   /** Finish text, shapes and floating content. False when that is not possible. */
   land(): boolean;
+  /** A stroke is being drawn. */
+  isBusy(): boolean;
   /** A new picture is in: forget the old view of it. */
   onReplaced(): void;
   /** Write the copy of unsaved work now, and come back when it is written. */
@@ -272,6 +274,8 @@ export class Files implements FileActions {
           ? await codecs.writePdf([store.engine.renderedCanvas(), pdf])
           : pdf.data;
       const { bitmap, source, missingPictures } = await codecs.openPdf([data, index]);
+      // A stroke that was begun meanwhile is not cut short.
+      while (this.options.isBusy()) await new Promise((resolve) => setTimeout(resolve, 50));
       // Another document has come in meanwhile, and stays.
       if (this.pdf !== pdf) return;
       isMore = true;

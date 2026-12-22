@@ -90,6 +90,7 @@ export class Editor implements CommandContext {
         this.view.refreshPicture();
       },
       keepWork,
+      isBusy: () => this.view.isBusy,
       onNewDocument: () => {
         this.recovery.letGo();
       },

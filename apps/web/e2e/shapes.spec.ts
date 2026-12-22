@@ -17,6 +17,8 @@ const option = (app: AppPage, name: string) =>
 const at = (app: AppPage, { x, y }: At) => app.pixel(x, y);
 
 test('Every shape draws, and is one step', async ({ app }) => {
+  // Some hundred moves of the pointer, which take WebKit half a minute on a busy machine.
+  test.slow();
   for (const kind of SHAPE_KINDS) {
     await pick(app, SHAPE_NAMES[kind]);
     if (kind === 'polygon') {

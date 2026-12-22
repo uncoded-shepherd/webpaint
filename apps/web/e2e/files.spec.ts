@@ -268,17 +268,20 @@ test('A PDF: two taps turn one page, and what is drawn while it turns is kept', 
   await app.press('p');
   await pages.getByRole('button', { name: 'Next page' }).dblclick();
   await expect(app.page.locator('body')).toHaveAttribute('data-opening', '2');
-  await app.drag([
-    { x: 200, y: 150 },
-    { x: 300, y: 150 },
-  ]);
+  await app.move({ x: 200, y: 150 });
+  await app.page.mouse.down();
+  await app.move({ x: 250, y: 150 });
+  await app.page.waitForTimeout(1500);
+  await expect(pages, 'the stroke is not cut short').toContainText('Page 1 of 3');
+  await app.move({ x: 300, y: 150 });
+  await app.page.mouse.up();
   await expect(pages).toContainText('Page 2 of 3');
   expect((await app.pixel(250, 150))![1], 'nothing on the new page').toBeGreaterThan(200);
   await app.page.waitForTimeout(1200);
   await expect(pages, 'and it stays').toContainText('Page 2 of 3');
   await pages.getByRole('button', { name: 'Previous page' }).click();
   await expect(pages).toContainText('Page 1 of 3');
-  expect((await app.pixel(250, 150))![0], 'the line is on the page').toBeLessThan(60);
+  expect((await app.pixel(290, 150))![0], 'the line is on the page').toBeLessThan(60);
 });
 
 test('A PDF: sign page 2, and pages 1 and 3 come out as they were', async ({ app }) => {
