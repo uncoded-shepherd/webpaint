@@ -174,7 +174,12 @@ export class PointerInput {
     }
     if (event.button === 1) {
       this.beginPan(event);
-    } else if (event.button === 2 || (event.ctrlKey && event.button === 0)) {
+    } else if (
+      event.button === 2 ||
+      (event.ctrlKey &&
+        event.button === 0 &&
+        !this.view.textLayer?.takesCtrlDrag(this.pixel(event)))
+    ) {
       this.mode = { kind: 'rightPress', event };
     } else {
       this.begin(event, 'primary', clicks);
@@ -409,6 +414,7 @@ export class PointerInput {
   private beginPinch(): void {
     // The first finger had begun to draw. It meant this.
     if (this.mode.kind === 'stroke') this.view.commit(this.view.store.engine.cancelStroke());
+    if (this.mode.kind === 'text') this.view.textLayer?.cancel();
     this.stopSpraying();
     this.activePointer = -1;
     this.mode = { kind: 'pinch', ...this.pinch() };

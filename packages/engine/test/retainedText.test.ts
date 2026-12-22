@@ -40,6 +40,92 @@ const flattened = (engine: PaintEngine): Bitmap => {
 };
 
 describe('Retained text', () => {
+  it('Retained text renders without mutating the base bitmap', () => {
+    const engine = engineOver({}, []);
+    const text = object();
+    expect(engine.upsertTextObject(text)).toEqual(text.frame);
+    expect(isBlank(engine.canvas)).toBe(true);
+    expect(isBlank(engine.renderedCanvas())).toBe(false);
+    expect(engine.textObjects).toEqual([text]);
+    expect(isBlank(engine.renderedCanvas(text.id))).toBe(true);
+  });
+
+  it('A live text session is one reversible edit', () => {
+    const engine = engineOver({}, []);
+    const before = engine.textObjects;
+    const text = object();
+    engine.upsertTextObject(object('E', undefined, text.id), false);
+    engine.upsertTextObject(text, false);
+    expect(engine.canUndo).toBe(false);
+    expect(engine.recordTextEdit(before)).toEqual(text.frame);
+    expect(engine.undoStack.undoActionName).toBe('Text');
+
+    expect(engine.undo()).toEqual(text.frame);
+    expect(engine.textObjects).toEqual([]);
+    engine.redo();
+    expect(engine.textObjects).toEqual([text]);
+  });
+
+  it('Text that did not change is no step and repaints nothing', () => {
+    const engine = engineOver({}, [object(), object('B', pixelRect(150, 60, 40, 30))]);
+    const text = engine.textObjects;
+    expect(engine.upsertTextObject(object())).toBeNull();
+    expect(engine.removeTextObject('nobody')).toBeNull();
+    expect(engine.restoreTextObjects([...text])).toBeNull();
+    expect(engine.recordTextEdit([...text])).toBeNull();
+    expect(engine.upsertTextObject({ ...object(), runs: [] })).toBeNull();
+    expect(engine.canUndo).toBe(false);
+    // Only the box that changed is repainted, and only the part on the canvas.
+    const moved = object('B', pixelRect(200, 60, 40, 30));
+    expect(engine.upsertTextObject(moved)).toEqual(pixelRect(150, 60, 70, 30));
+    expect(engine.removeTextObject(moved.id)).toEqual(pixelRect(200, 60, 20, 30));
+    engine.undo();
+    engine.undo();
+    expect(engine.textObjects).toEqual(text);
+  });
+
+  it('Escape puts the objects a session started with back, with no step', () => {
+    const engine = engineOver();
+    const text = engine.textObjects;
+    engine.upsertTextObject(object('Changed', undefined, 'Edit me'), false);
+    engine.upsertTextObject(object('New', pixelRect(150, 60, 40, 30)), false);
+    expect(engine.restoreTextObjects(text)).toEqual(pixelRect(8, 8, 182, 82));
+    expect(engine.textObjects).toBe(text);
+    expect(engine.canUndo).toBe(false);
+  });
+
+  it('Text history accounts for run payload', () => {
+    const engine = engineOver({}, []);
+    engine.upsertTextObject(object('x'.repeat(8192)));
+    expect(engine.undoStack.byteCount).toBeGreaterThanOrEqual(8192);
+  });
+
+  it('Adding text while a chord is pending keeps the new box', () => {
+    const engine = engineOver({ tool: 'shape', shapeKind: 'curve' }, [object('A')]);
+    sweep(engine, point(150, 10), point(190, 70));
+    const added = object('B', pixelRect(140, 40, 50, 30));
+    engine.upsertTextObject(added, false);
+    engine.commitPendingShape();
+    expect(engine.textObjects).toEqual([object('A'), added]);
+  });
+
+  it('The eyedropper picks up the colour of text it is over', () => {
+    const engine = engineOver({ tool: 'eyedropper' });
+    click(engine, point(12, 20));
+    expect(engine.colours.foreground).toEqual(COLOUR_BLACK);
+  });
+
+  it('Text drawn straight into the picture is one step', () => {
+    const engine = engineOver({}, []);
+    const box = pixelRect(180, 10, 60, 30);
+    expect(engine.drawText('Hi', box, DEFAULT_TEXT_STYLE)).toEqual(pixelRect(180, 10, 40, 30));
+    expect(engine.textObjects).toEqual([]);
+    expect(isBlank(engine.canvas)).toBe(false);
+    engine.undo();
+    expect(isBlank(engine.canvas)).toBe(true);
+    expect(engine.drawText('', box, DEFAULT_TEXT_STYLE)).toBeNull();
+  });
+
   it('A raster edit bakes text and undo restores it', () => {
     const engine = engineOver();
     const text = engine.textObjects;

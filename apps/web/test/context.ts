@@ -25,7 +25,7 @@ export function newContext(store = newStore()): CommandContext {
     },
     clipboard: { copy: done(), cut: done(), copyWholeImage: done(), paste: done() },
     view: { zoomIn: vi.fn(), zoomOut: vi.fn(), zoomToActualSize: vi.fn(), zoomToFit: vi.fn() },
-    text: { finishEditing: vi.fn(() => true) },
+    text: { finishEditing: vi.fn(() => true), stepTyping: vi.fn(() => false) },
     dialogs: { show: vi.fn(), report: vi.fn() },
   };
   return { store, actions };
