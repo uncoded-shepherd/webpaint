@@ -133,6 +133,9 @@ test('With reduced motion nothing on the page moves or fades', async ({ app }) =
     await expect(page.getByRole('region', { name: 'Text options' })).toBeVisible();
   };
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await app.press('p');
+  await expect(page.locator('.tool-note')).toHaveText('Pencil');
+  expect(await moving(), 'the name of the tool').toEqual([]);
   await typeSomething();
   expect(await moving()).toEqual([]);
   expect(await running(), 'the caret does not blink').toBe(0);

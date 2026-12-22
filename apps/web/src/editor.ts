@@ -7,6 +7,7 @@ import type { Command, CommandContext } from './commands/command.ts';
 import { COMMANDS } from './commands/commands.ts';
 import { REMOVE_KEPT } from './commands/help.ts';
 import { land } from './commands/land.ts';
+import { nameOfArmed } from './commands/tools.ts';
 import type { Platform } from './commands/shortcuts.ts';
 import { Clipboard, imageIn } from './io/clipboard.ts';
 import { Files } from './io/files.ts';
@@ -151,6 +152,15 @@ export class Editor implements CommandContext {
     if (command.isEnabled(this.store.getState())) void command.run(this);
   };
 
+  /** A key that arms another tool changes only a button at the edge, so the canvas names it. */
+  private runFromKey(command: Command): void {
+    const { engine } = this.store;
+    const before = nameOfArmed(engine.settings);
+    this.run(command);
+    const after = nameOfArmed(engine.settings);
+    if (after !== before) this.dialogs.nameTool(after);
+  }
+
   /** Escape gets out of everything that is half done, and lets go of the selection. */
   cancel(): void {
     const { store, view, dialogs } = this;
@@ -175,7 +185,9 @@ export class Editor implements CommandContext {
       actions: this.actions,
       commands: COMMANDS,
       platform: this.platform,
-      run: this.run,
+      run: (command) => {
+        this.runFromKey(command);
+      },
       cancel: () => {
         this.cancel();
       },

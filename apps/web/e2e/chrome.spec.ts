@@ -25,7 +25,9 @@ test('Every command is in the menu bar', async ({ app }) => {
   }
   // Where the browser cannot do these they are left out, and Node cannot do them.
   for (const optional of ['file.capture', 'file.share']) found.delete(optional);
-  expect([...found].sort()).toEqual(COMMANDS.map(({ id }) => id).sort());
+  // The Shapes entry is a submenu with every shape, in the place of the command.
+  const inMenus = COMMANDS.map(({ id }) => id).filter((id) => id !== 'tools.shape');
+  expect([...found].sort()).toEqual(inMenus.sort());
 });
 
 test('The menus work by keyboard alone', async ({ app }) => {
@@ -45,8 +47,8 @@ test('The menus work by keyboard alone', async ({ app }) => {
 
   await page.getByRole('menuitem', { name: 'Tools', exact: true }).focus();
   await app.press('ArrowDown');
-  await app.press('End');
-  await app.press('ArrowUp');
+  // The tools in the order of the rail: Shapes is the eighth.
+  for (let i = 0; i < 7; i++) await app.press('ArrowDown');
   await app.press('ArrowRight');
   await expect(page.getByRole('menuitemcheckbox', { name: /^Line/ })).toBeFocused();
   await app.press('ArrowLeft');
@@ -90,11 +92,12 @@ test('The options are those of the tool and stay next to the canvas', async ({ a
   await expect(options.getByRole('slider', { name: 'Flow' })).toBeHidden();
   await app.press('b');
   await expect(options.getByRole('slider', { name: 'Flow' })).toBeHidden();
-  await options.getByRole('radio', { name: 'Spray' }).check();
+  await app.press('y');
   await expect(
     options.getByRole('slider', { name: 'Flow' }),
-    'only spray has a flow',
+    'only the spray can has a flow',
   ).toBeVisible();
+  await app.press('b');
   await app.click({ x: 900, y: 600 });
   await expect(options, 'in sight while drawing').toBeVisible();
   const brush = page.getByRole('button', { name: 'Brush', exact: true });
@@ -281,7 +284,7 @@ test.describe('Every control has a name and enough contrast', () => {
         ).toEqual([]);
       };
       await scan('first screen');
-      for (const key of ['b', 'h', 'c', 'u', 'n', 'k', 'm', 'r', 's']) {
+      for (const key of ['p', 'b', 'y', 'h', 'c', 'u', 'n', 'k', 'm', 'r', 's']) {
         await app.press(key);
         await scan(`options of ${key}`);
       }

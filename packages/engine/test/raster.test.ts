@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { PixelPoint, PixelRect, Rgba8, StrokeDash } from '../src/index.ts';
 import {
   BLACK,
-  BRUSH_SHAPES,
   Bitmap,
   Brush,
   CLEAR,
@@ -42,7 +41,7 @@ const RED = rgba8(255, 0, 0);
 
 describe('Brush coverage', () => {
   it('A size-1 brush covers exactly one pixel, whatever its shape', () => {
-    for (const shape of BRUSH_SHAPES) {
+    for (const shape of ['round', 'square', 'soft'] as const) {
       const brush = new Brush(shape, 1);
       expect(brush.coverage(0, 0)).toBe(255);
       expect(brush.coverage(1, 0)).toBe(0);

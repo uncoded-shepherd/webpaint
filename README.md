@@ -10,8 +10,9 @@ The name is a placeholder and will change.
 
 ## What it can do
 
-- **Draw:** pencil, brush (round, square, soft, spray), highlighter, eraser,
-  fill, 15 shapes, step badges, and text that stays editable.
+- **Draw:** pencil and brush with round, square and calligraphy tips, a spray
+  can, highlighter, eraser, fill, 15 shapes, step badges, and text that stays
+  editable.
 - **Fix up a picture:** clone and soften, pixelate, spotlight, crop, trim,
   resize, rotate, flip, remove a plain background.
 - **Select:** box, ellipse, lasso, or everything of one color. Move it, resize

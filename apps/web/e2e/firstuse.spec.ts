@@ -27,6 +27,10 @@ test('Sizes suit the picture that is opened, until one is picked', async ({ app 
   await expect(size(app)).toHaveValue('2');
   await openSquare(app, 3600, 2400);
   await expect(size(app)).toHaveValue('6');
+  await app.press('y');
+  await expect(size(app)).toHaveValue('51');
+  await app.press('p');
+  await expect(size(app), 'the pencil is for single pixels').toHaveValue('1');
   await app.press('t');
   await expect(size(app)).toHaveValue('108');
   await openSquare(app, 1200, 800);
@@ -184,7 +188,7 @@ test('On a phone the options open folded, and leave the picture in view', async 
   await app.open();
   const options = page.locator('.options');
   const more = options.getByRole('button', { name: 'More' });
-  for (const key of ['b', 'h', 'c', 'u', 't', 'n', 'k', 'm', 'r', 's']) {
+  for (const key of ['p', 'b', 'y', 'h', 'c', 'u', 't', 'n', 'k', 'm', 'r', 's']) {
     await app.press(key);
     await expect(options).toBeVisible();
     const canvas = (await app.canvas.boundingBox())!;

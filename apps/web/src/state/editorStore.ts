@@ -1,4 +1,4 @@
-import type { ColourPair, DirtyRect, PaintEngine, Palette } from '@app/engine';
+import type { ColourPair, DirtyRect, PaintEngine, Palette, ShapeKind } from '@app/engine';
 import {
   DEFAULT_TOOL_SETTINGS,
   STANDARD_PALETTE,
@@ -36,7 +36,9 @@ export function createEditorStore(
   let sizeBeforeHighlighter: number | null = null;
   /** Until a size is chosen it follows the picture, as it was when it was opened. */
   let hasChosenSize = engine.settings.brushSize !== DEFAULT_TOOL_SETTINGS.brushSize;
+  let hasChosenSpraySize = engine.settings.spraySize !== DEFAULT_TOOL_SETTINGS.spraySize;
   let hasChosenTextSize = false;
+  let lastShape: ShapeKind = DEFAULT_TOOL_SETTINGS.shapeKind;
   let picture = { width: engine.canvas.width, height: engine.canvas.height };
   let state = snapshot();
 
@@ -108,6 +110,9 @@ export function createEditorStore(
     get revision() {
       return revision;
     },
+    get lastShape() {
+      return lastShape;
+    },
     getState: () => state,
     subscribe(listener) {
       listeners.add(listener);
@@ -152,6 +157,8 @@ export function createEditorStore(
         sizeBeforeHighlighter = null;
         hasChosenSize = true;
       }
+      if (patch.spraySize !== undefined) hasChosenSpraySize = true;
+      if (patch.shapeKind && patch.shapeKind !== 'arrow') lastShape = patch.shapeKind;
       const { pointSize } = engine.settings.textStyle;
       if (patch.textStyle && patch.textStyle.pointSize !== pointSize) hasChosenTextSize = true;
       engine.updateSettings(patch);
@@ -164,9 +171,10 @@ export function createEditorStore(
     followPicture() {
       const { canvas, settings } = engine;
       picture = { width: canvas.width, height: canvas.height };
-      const { brushSize, pointSize } = startingSizes(settings.tool, picture);
+      const { brushSize, spraySize, pointSize } = startingSizes(settings.tool, picture);
       engine.updateSettings({
         ...(!hasChosenSize && { brushSize }),
+        ...(!hasChosenSpraySize && { spraySize }),
         ...(!hasChosenTextSize && { textStyle: { ...settings.textStyle, pointSize } }),
       });
       sync();
