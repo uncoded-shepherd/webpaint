@@ -79,13 +79,17 @@ test.describe('Typing', () => {
     }
   });
 
-  test('Escape takes it all back, with nothing to undo', async ({ app }) => {
+  test('Escape takes it all back, and undo has it still', async ({ app }) => {
     await armText(app);
     const blank = await fingerprint(app);
     await app.click({ x: 400, y: 300 });
     await type(app, 'Never mind');
     await app.press('Escape');
     await expect(field(app)).toHaveCount(0);
+    expect(await fingerprint(app)).toBe(blank);
+    await app.press('ControlOrMeta+z');
+    expect(await textOf(app)).toEqual(['Never mind']);
+    await app.press('ControlOrMeta+z');
     expect(await fingerprint(app)).toBe(blank);
     expect(await app.undoDepth()).toBe(0);
   });
@@ -420,7 +424,8 @@ test.describe('The box', () => {
     await app.press('Escape');
     expect(await objects(app)).toEqual(before);
     expect(await fingerprint(app)).toBe(landed);
-    expect(await app.undoDepth()).toBe(1);
+    // What it threw away, and throwing it away.
+    expect(await app.undoDepth()).toBe(3);
 
     await app.click({ x: 402, y: 320 });
     await type(app, 'The ');
@@ -428,7 +433,7 @@ test.describe('The box', () => {
     await app.click({ x: 402, y: 600 });
     await expect(field(app)).toHaveCount(0);
     expect(await textOf(app)).toEqual(['The First']);
-    expect(await app.undoDepth()).toBe(2);
+    expect(await app.undoDepth()).toBe(4);
     await app.press('ControlOrMeta+z');
     expect(await textOf(app)).toEqual(['First']);
   });

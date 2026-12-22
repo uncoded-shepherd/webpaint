@@ -194,8 +194,9 @@ describe('writing a page back', () => {
 });
 
 describe('a page of its own', () => {
-  it('is a point per pixel', async () => {
-    expect(await sizes(await writePdf(new Bitmap(300, 200)))).toEqual([[300, 200]]);
+  it('is half a point per pixel, so that it opens at its own size', async () => {
+    expect(await sizes(await writePdf(new Bitmap(300, 201)))).toEqual([[150, 100.5]]);
+    expect(await sizes(await writePdf(new Bitmap(300, 1))), 'a point at least').toEqual([[150, 1]]);
   });
 
   it('keeps see-through pixels see-through', async () => {

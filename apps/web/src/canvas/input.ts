@@ -359,6 +359,7 @@ export class PointerInput {
   private extend(event: PointerEvent, at: PixelPoint): void {
     const { view } = this;
     const { engine } = view.store;
+    const wasFloating = engine.floating !== null;
     let dirty = null;
     // The browser joins fast moves into one event; a smooth stroke wants them all.
     const between = event.getCoalescedEvents?.() ?? [];
@@ -368,6 +369,7 @@ export class PointerInput {
     dirty = unionDirty(dirty, engine.continueStroke(at, event.shiftKey));
     if (engine.settings.tool === 'select' && !engine.isMovingContent) view.commitVisual(dirty);
     else view.commit(dirty);
+    if (engine.isMovingContent && !wasFloating) this.options.onLift();
     if (engine.isMovingContent || engine.resizingHandle) this.showCursor();
   }
 

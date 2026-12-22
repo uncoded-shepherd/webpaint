@@ -361,7 +361,7 @@ class FilterFactory {
 /**
  * Write the artwork as a PDF. With a source, that page is replaced at its original
  * size and every other page is copied through unchanged; without one the result is
- * a single page at one point per pixel.
+ * a single page at half a point per pixel, so that it opens again at its own size.
  */
 export async function writePdf(bitmap: Bitmap, source?: PdfSource): Promise<Uint8Array> {
   if (source) {

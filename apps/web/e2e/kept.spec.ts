@@ -130,7 +130,7 @@ test('An export is not a save: the mark and the copy both stay', async ({ app })
   await app.export('PNG');
   await app.export('PDF');
   await expect(app.page).toHaveTitle(`• ${APP_NAME}`);
-  await expect(app.page.getByText('Not saved')).toBeVisible();
+  await expect(app.page.locator('.unsaved')).toHaveText('Exported');
   expect(await names(app)).toEqual(['plan']);
 });
 

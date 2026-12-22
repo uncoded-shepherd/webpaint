@@ -64,7 +64,8 @@ export function TextOptions() {
         label="Size"
         value={style.pointSize}
         min={SMALLEST}
-        max={LARGEST}
+        // A large picture starts with letters past the usual end.
+        max={Math.max(LARGEST, style.pointSize)}
         show={() => `${Math.round(style.pointSize * 10) / 10} px`}
         onChange={(pointSize) => {
           update({ pointSize });

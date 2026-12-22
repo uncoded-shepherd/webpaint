@@ -34,6 +34,8 @@ modes, brush engines, accounts, cloud storage, telemetry.
   toggled with `Mod+Alt+T` and remembered in localStorage), the active tool's
   options panel expanding from its rail button, and a status line showing size,
   zoom and pointer position.
+- **[WEB]** In a narrow window the options lie over the picture, so they open
+  folded to the first control. **More** shows the rest.
 - **[WEB]** A compact **menu bar** across the top (File, Edit, View, Image, Tools,
   Text, Help) replaces the macOS menu bar. Every command is reachable from it.
   A command is enabled only when it can actually run.
@@ -67,10 +69,15 @@ modes, brush engines, accounts, cloud storage, telemetry.
 | `R` | Pixelate | Mosaic with block size 4–48. Label it as obscuring, not redaction. |
 | `S` | Spotlight | Drag a box and the outside dims by 10–90% (default 45%). Corner radius 10px. It **scales colour channels instead of compositing black**, so alpha survives. Drags under 8px in either dimension do nothing. |
 
+**[WEB]** Until the user picks one, the size of the brush, highlighter, eraser,
+outline, badge and text follows the picture that is opened or made: 2px and 36pt
+up to about 1200px on the long side, and as many times more as the picture is
+longer, so that a mark looks the same with all of it in view.
+
 Selections and floating content:
 
 - **Dragging inside an existing marquee lifts it** and moves it. Lifted content
-  backfills with Colour 2.
+  backfills with Colour 2, and the status line says so the first time.
 - While content floats: drag to move, arrow keys nudge 1px, corner and edge
   handles resize (`Shift` keeps proportions), `Enter` lands it, `Escape` discards
   it. Floating content keeps its original pixels and re-renders on resize, so
@@ -121,7 +128,7 @@ Speech bubble · Polygon.
   colour, bold, italic and underline per range.
 - Handles resize and rewrap the box. `Mod`-drag or dragging the outer edge moves it.
   `Mod+Enter` finishes. `Escape` reverts the changes since the box was opened or
-  last saved.
+  last saved. **[WEB]** One undo brings back what it threw away.
 - Raster edits that touch a box bake it into pixels, and undo restores the
   editable original. Image exports flatten all text.
 - **[WEB]** Fonts: a bundled set of open-licensed fonts (self-hosted woff2), plus
@@ -142,7 +149,8 @@ Speech bubble · Polygon.
 - The footprint ring shows exactly which pixels the next stroke covers. Above 4×,
   the pixel under the pointer is outlined.
 - **Escape** abandons the stroke, pending shape, text box, floating paste,
-  selection or open panel, whichever is in flight.
+  selection or open panel, whichever is in flight. Only typed text leaves a step
+  in the history, since it can be a lot of work.
 
 ## 8. Image commands
 
@@ -166,6 +174,8 @@ transparent), trim borders (`Mod+Shift+T`, tolerance 6/255 by default).
   `Mod+Shift+V` **pastes and fits**, growing the canvas instead of cropping.
   **[WEB]** The `paste` event does not report Shift, so track modifier state from
   `keydown`.
+- **[WEB]** A paste that would cover the same picture exactly lands a little beside
+  it, and each further one a little further, always inside the picture.
 - Read pasted images from `ClipboardEvent.clipboardData` (works in every
   browser). Prefer `image/png` and files over HTML.
 - Dropping an image file lands it at the pointer, growing the canvas if needed
@@ -236,7 +246,8 @@ bytes in memory. Saving writes
 the edited page back at its original size in points, and copies untouched pages
 through unchanged with pdf-lib. Multi-page documents get a page control.
 Changing pages folds the current page back in and clears undo. A canvas that
-didn't come from a PDF exports as one page at one point per pixel.
+didn't come from a PDF exports as one page at half a point per pixel, which
+opens again at the size of the canvas **[WEB]**.
 
 **[WEB] Crash recovery:** the current document autosaves to IndexedDB in the
 user's own browser every few seconds while it has unsaved changes, and is
@@ -250,7 +261,10 @@ signature is kept only when the user turns that on. The page title is the app
 name and the unsaved mark, never the file name.
 
 **Unsaved-changes guard:** `beforeunload` prompts if there are changes since the
-last download.
+last save. An export is not one: the header then says "Exported" in place of "Not
+saved", and the app says what only a save keeps (editable text, for one), after the
+first export and when another document is about to replace this one. The words of
+the browser's own question cannot be chosen.
 
 ## 12. Keyboard
 

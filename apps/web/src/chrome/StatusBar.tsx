@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ViewReadout } from '../canvas/canvasView.ts';
 import { useEditor } from '../editor.ts';
 import { OfflineNote } from '../pwa/OfflineNote.tsx';
@@ -117,10 +117,11 @@ function Readout({
   return <span ref={ref} className={className} data-testid={testId} />;
 }
 
-/** Only for work that takes long enough to wonder about. */
+/** Work that takes long enough to wonder about, and things to know in passing. */
 function Busy() {
   const { dialogs } = useEditor();
   const [text, setText] = useState('');
+  const hint = useSyncExternalStore(dialogs.subscribe, () => dialogs.getState().hint);
   useEffect(() => {
     let timer = 0;
     const stop = dialogs.subscribe(() => {
@@ -140,8 +141,8 @@ function Busy() {
     };
   }, [dialogs]);
   return (
-    <span className="busy" role="status">
-      {text}
+    <span className="busy" role="status" data-hint={(!text && hint) || undefined}>
+      {text || hint}
     </span>
   );
 }

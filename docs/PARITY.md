@@ -29,8 +29,12 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 - [x] Transparency shows over a checkerboard (e2e/polish)
 - [x] Light and dark follow the system; reduced motion is respected (e2e/chrome, e2e/polish)
 
+- [x] In a narrow window the options open folded to the first control (e2e/firstuse)
+
 ## 3. Tools
 
+- [x] The first part that is moved says that Colour 2 fills its place (e2e/firstuse)
+- [x] Sizes nobody picked follow the picture; a picked one stays (tools, web/editorStore, e2e/firstuse)
 - [x] Pencil: a hard 1 px nib by Bresenham that ignores size and Edges (paintEngine, tools, stroke)
 - [x] Brush: sizes 1 to 96, stops 2/6/14/28 (tools)
 - [x] Brush tips: round, square and soft; Edges for all but soft and spray (raster, stroke, e2e/effects)
@@ -92,7 +96,7 @@ Selections and floating content:
 - [x] Text stays editable; reopen by clicking with Text or double-clicking with Select (e2e/text, retainedText)
 - [x] Font, size, color, bold, italic and underline per range (e2e/text, textSession)
 - [x] Handles resize and rewrap; `Mod`-drag or the outer edge moves the box (e2e/text)
-- [x] `Mod+Enter` finishes, `Escape` reverts (e2e/text)
+- [x] `Mod+Enter` finishes, `Escape` reverts and one undo brings the text back (e2e/text, e2e/firstuse)
 - [x] Raster edits that touch a box bake it, and undo brings the editable box back
 - [x] Exports flatten all text (e2e/text)
 - [x] Bundled fonts, system stacks and installed fonts where the browser offers them (e2e/text, web/fonts)
@@ -123,6 +127,7 @@ Selections and floating content:
 ## 9. Clipboard, drag and drop
 
 - [x] `Mod+V` pastes floating, centered or at the selection (e2e/files, e2e/select)
+- [x] The same picture pasted again lands beside the last one, inside the picture (floating, e2e/firstuse)
 - [x] `Mod+Shift+V` pastes and grows the canvas (e2e/files)
 - [x] A dropped image lands at the pointer, growing the canvas, never wholly off it (e2e/files, e2e/select)
 - [x] Copy and Cut write PNG; `Mod+Alt+C` copies the whole image (e2e/files, e2e/select)
@@ -152,12 +157,13 @@ Selections and floating content:
 - [x] Exports TIFF (codecs/images, e2e/files)
 - [x] Exports BMP, flattened onto Colour 2 (codecs/images, e2e/files, e2e/details)
 - [x] Exports ICO, 16 to 256 (codecs/bmpIco, e2e/files)
-- [x] Exports PDF (codecs/pdf, e2e/files)
+- [x] Exports PDF, which opens again at the size of the picture (codecs/pdf, e2e/files, e2e/firstuse)
 - [x] Only formats this browser can encode are offered (codecs/images, e2e/files)
 - [x] `.webpaint` is a zip of `canvas.png`, `base.png` and `document.json` (codecs/document, codecs/images)
 - [x] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo (codecs/pdf, e2e/files)
 - [x] Crash recovery in this browser, offered on the next visit for seven days, cleared by discarding, by closing a saved page or by another document (e2e/files, e2e/kept)
 - [x] Leaving with unsaved changes asks first (e2e/chrome)
+- [x] After an export the header, a message and the question say what only a save keeps (web/editorStore, e2e/firstuse)
 - [x] Nothing in the build can write to the file system (rules, build)
 
 ## 12. Keyboard
@@ -209,6 +215,7 @@ Beyond the lines marked [WEB] in the spec:
 - **Text is baked by the edit that changes it**, or by one that changes a box overlapping it. The reference goes by the edit's bounding box, so a frame drawn round a text box bakes it untouched.
 - **A click inside a marquee** leaves it alone. The reference lifts the pixels at the press, which puts a "Cut" in the history. They are lifted here when the pointer moves.
 - **`Escape` during a drag with Select** goes back to the press: the old marquee returns, a lifted selection is put back, and floating content goes back to where it was.
+- **`Escape` while typing** keeps what was typed one undo away. The reference drops it for good.
 - **Crop and Trim keep text editable** when no box lies across the new edge. The reference always turns it into pixels.
 - **Pasted content that grows the canvas** turns the text it lands on into pixels, as it does on a canvas that stays the same size. The reference leaves that text on top.
 - **Rotating by an angle and skewing** keep the transparent parts of the picture transparent. The reference shows the fill color through them.

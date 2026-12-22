@@ -930,17 +930,17 @@ test('a picture exported as PDF opens as the same picture', async ({ codecs }) =
     [b64(new Uint8Array(p.rgb.words.buffer)), p.WIDTH, p.HEIGHT] as const,
   );
   const { bitmap, pageSize } = await open(codecs, written);
-  expect(pageSize).toEqual({ width: p.WIDTH, height: p.HEIGHT });
+  expect(pageSize).toEqual({ width: p.WIDTH / 2, height: p.HEIGHT / 2 });
+  expect([bitmap.width, bitmap.height], 'its own size').toEqual([p.WIDTH, p.HEIGHT]);
   expect([viaImage.width, viaImage.height]).toEqual([bitmap.width, bitmap.height]);
-  // The middle of each 2 x 2 block is the pixel it came from.
   for (const [x, y] of [
     [3, 3],
     [10, 7],
     [20, 12],
   ] as const) {
-    const [got, want] = [bitmap.pixelAt(x * 2, y * 2)!, p.rgb.pixelAt(x, y)!];
+    const [got, want] = [bitmap.pixelAt(x, y)!, p.rgb.pixelAt(x, y)!];
     for (const shift of [0, 8, 16])
-      expect(Math.abs(((got >> shift) & 255) - ((want >> shift) & 255))).toBeLessThan(40);
+      expect(Math.abs(((got >> shift) & 255) - ((want >> shift) & 255))).toBeLessThan(3);
   }
 });
 

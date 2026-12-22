@@ -82,6 +82,7 @@ export class Files implements FileActions {
       store.noteChange(engine.reset(opened.canvas));
       if (opened.kind === 'pdf') this.pdf = opened.source;
     }
+    store.followPicture();
     this.pageRevision = store.revision;
     this.notePage();
     store.setDocumentName(name);
@@ -122,6 +123,7 @@ export class Files implements FileActions {
     const { store, dialogs } = this.options;
     if (!this.options.land()) return;
     const picture = store.engine.renderedCanvas();
+    const before = store.revision;
     const { extension, mimeType } = FORMAT_INFO[format];
     const name = `${safeFileName(store.getState().documentName)}.${extension}`;
     await this.attempt('Exporting', 'The picture could not be exported.', async () => {
@@ -147,7 +149,19 @@ export class Files implements FileActions {
       // Not saved by this: an export has no text boxes, and may have lost the
       // clear parts, the full size or the other pages.
       download(blob, name);
+      const { isUnsaved, isExported } = store.getState();
+      if (!isUnsaved || store.revision !== before) return;
+      if (!isExported) dialogs.report('Exported, not saved.', this.whySave());
+      store.markExported();
     });
+  }
+
+  /** What Save does that the export just made did not. */
+  whySave(): string {
+    if (this.pdf) return 'Save puts the page back into the PDF.';
+    return this.options.store.getState().hasText
+      ? `Only Save (${DOCUMENT_EXTENSION}) keeps the text editable.`
+      : `Save (${DOCUMENT_EXTENSION}) keeps every pixel, and new text editable.`;
   }
 
   /** Puts the picture alone on the page the browser prints. */
@@ -237,6 +251,7 @@ export class Files implements FileActions {
       const { bitmap, source, missingPictures } = await codecs.openPdf([data, index]);
       this.pdf = source;
       store.noteChange(store.engine.reset(bitmap));
+      store.followPicture();
       if (!wasUnsaved) store.markSaved();
       this.pageRevision = store.revision;
       this.notePage();
@@ -252,10 +267,13 @@ export class Files implements FileActions {
   ): Promise<void> {
     const { store, dialogs } = this.options;
     if (!this.options.land()) return;
-    if (store.getState().isUnsaved) {
+    const { isUnsaved, isExported, documentName } = store.getState();
+    if (isUnsaved) {
       const isSure = await dialogs.confirm({
         title: 'Discard your changes?',
-        text: `"${store.getState().documentName}" has changes that were not saved.`,
+        text: isExported
+          ? `"${documentName}" was exported, but not saved. ${this.whySave()}`
+          : `"${documentName}" has changes that were not saved.`,
         yes: 'Discard',
         no: 'Keep editing',
         danger: 'yes',

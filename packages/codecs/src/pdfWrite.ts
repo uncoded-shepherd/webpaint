@@ -15,6 +15,7 @@ import type { Bytes } from './bytes.ts';
 import { ascii, concatBytes, deflate } from './bytes.ts';
 import { CodecError } from './errors.ts';
 import type { PdfSource } from './pdf.ts';
+import { PDF_RENDER_SCALE } from './pdf.ts';
 import { MAXIMUM_PDF_PAGES } from './pdfGuard.ts';
 import { filteredRows } from './png.ts';
 
@@ -30,14 +31,12 @@ export async function buildPdf(bitmap: Bitmap, source: PdfSource | undefined): P
     await replacePage(document, bitmap, source);
   } else {
     document = await PDFDocument.create({ updateMetadata: false });
-    const { width, height } = bitmap;
-    const { ref, node } = document.addPage([width, height]);
-    const page = await picturePage(
-      document.context,
-      bitmap,
-      { width, height },
-      node.get(name('Parent')),
-    );
+    // Opened again it is drawn at this scale, and has to come out at its own size. A
+    // page under one point is not a page, so there a single pixel comes back as two.
+    const points = (side: number): number => Math.max(1, side / PDF_RENDER_SCALE);
+    const size = { width: points(bitmap.width), height: points(bitmap.height) };
+    const { ref, node } = document.addPage([size.width, size.height]);
+    const page = await picturePage(document.context, bitmap, size, node.get(name('Parent')));
     document.context.assign(ref, page);
   }
   dropUnreachable(document.context);

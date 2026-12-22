@@ -24,6 +24,7 @@ import {
   rectContains,
   rectFromCorners,
   resizeTextBox,
+  textObjectsEqual,
   textStylesEqual,
 } from '@app/engine';
 import type { CanvasView, TextLayer } from '../canvas/canvasView.ts';
@@ -88,6 +89,7 @@ interface OpenBox {
   /** All text as it was before, for Escape and for the one undo step. */
   readonly before: readonly TextObject[];
   readonly wasUnsaved: boolean;
+  readonly wasExported: boolean;
   readonly session: TextSession;
   readonly field: HTMLTextAreaElement;
   readonly overlay: TextOverlay;
@@ -103,6 +105,8 @@ export interface TextEditorOptions {
   readonly isMac: boolean;
   /** Something did not work, and what to do about it. */
   report(message: string, recovery?: string): void;
+  /** Something to know in passing, true until the next change. */
+  mention(text: string): void;
 }
 
 /** Text objects are named the way documents name them. `randomUUID` needs HTTPS; this does not. */
@@ -173,6 +177,7 @@ export class TextEditor implements TextLayer, TextActions {
       isNew: object === null,
       before: engine.textObjects,
       wasUnsaved: store.getState().isUnsaved,
+      wasExported: store.getState().isExported,
       session,
       field,
       overlay: new TextOverlay(host),
@@ -221,14 +226,29 @@ export class TextEditor implements TextLayer, TextActions {
     return true;
   }
 
-  /** Escape: back to how it was, with nothing to undo. */
+  /**
+   * Escape: back to how it was. What was typed is work, so it goes into the history
+   * first and one Undo brings it back. An empty box, or one that did not change,
+   * leaves nothing.
+   */
   private abandon(): void {
-    const { open } = this;
-    if (!open || !this.view) return;
+    const { open, view } = this;
+    if (!open || !view) return;
+    const { store, mention } = this.options;
+    const { engine } = store;
+    const { before } = open;
+    open.session.endComposition();
     this.close(open);
-    const { store } = this.options;
-    this.view.commit(store.engine.restoreTextObjects(open.before));
+    const typed = engine.textObjects;
+    const isWork = open.session.text.trim() !== '' && !textObjectsEqual(before, typed);
+    if (isWork) view.commit(engine.recordTextEdit(before, open.isNew ? 'Text' : 'Edit text'));
+    view.commit(engine.restoreTextObjects(before));
+    if (isWork) {
+      view.commit(engine.recordTextEdit(typed, 'Discard text'));
+      mention('Undo brings the text back.');
+    }
     if (!open.wasUnsaved) store.markSaved();
+    else if (open.wasExported) store.markExported();
   }
 
   private close(open: OpenBox): void {
@@ -343,7 +363,7 @@ export class TextEditor implements TextLayer, TextActions {
     this.shownStyle = style;
     // A new object would redraw the options at every letter.
     if (!textStylesEqual(style, store.engine.settings.textStyle)) {
-      store.updateSettings({ textStyle: style });
+      store.showTextStyle(style);
     }
     const { colours } = store.engine;
     if (!coloursEqual(colours.foreground, style.colour)) {

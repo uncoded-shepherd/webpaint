@@ -17,6 +17,7 @@ import {
   sizeRange,
   sizeStops,
 } from '@app/engine';
+import { useState } from 'react';
 import { commandById } from '../commands/commands.ts';
 import { useEditor } from '../editor.ts';
 import { useAppState, useStore } from '../state/storeContext.ts';
@@ -37,15 +38,37 @@ function useSettings(): [ToolSettings, (patch: Partial<ToolSettings>) => void] {
 
 /** What the armed tool can be told. Opens from its rail button. */
 export function ToolOptions() {
-  const store = useStore();
   const tool = useAppState((state) => state.settings.tool);
   const isOpen = useAppState((state) => state.isOptionsOpen);
-  if (!isOpen) return null;
+  return isOpen ? <Sheet key={tool} tool={tool} /> : null;
+}
+
+/**
+ * Over the picture in a narrow window, and so folded there to the first control and
+ * the hints until more is asked for. Next to it all of it shows.
+ */
+function Sheet({ tool }: { readonly tool: ToolKind }) {
+  const store = useStore();
+  const [isFolded, setFolded] = useState(true);
   const { displayName } = TOOL_INFO[tool];
   return (
-    <section className="options" aria-label={`${displayName} options`}>
+    <section
+      className="options"
+      aria-label={`${displayName} options`}
+      data-folded={isFolded || undefined}
+    >
       <header>
         <h2>{displayName}</h2>
+        <button
+          type="button"
+          className="fold"
+          aria-expanded={!isFolded}
+          onClick={() => {
+            setFolded(!isFolded);
+          }}
+        >
+          {isFolded ? 'More' : 'Less'}
+        </button>
         <IconButton
           icon="close"
           label="Close options"

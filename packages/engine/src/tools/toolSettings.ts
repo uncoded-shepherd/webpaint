@@ -2,6 +2,7 @@ import type { PaintColour } from '../colour/paintColour.ts';
 import { colourFromHex } from '../colour/paintColour.ts';
 import type { BrushShape } from '../pixels/brush.ts';
 import { Brush } from '../pixels/brush.ts';
+import type { PixelSize } from '../pixels/geometry.ts';
 import { clamp, clampInt } from '../pixels/numbers.ts';
 import type { StrokeDash } from '../pixels/raster.ts';
 import type { TextStyle } from '../text/textModel.ts';
@@ -123,6 +124,35 @@ export const sizeRange = (tool: ToolKind): { readonly min: number; readonly max:
 export const sizeStops = (tool: ToolKind): number[] => [
   ...new Set(SIZE_STOPS.map((stop) => Math.max(stop, sizeRange(tool).min))),
 ];
+
+/** The default sizes were chosen on a picture this long, seen whole and at 100%. */
+const USUAL_LENGTH = 1200;
+/** A longer strip than 3 to 1 is worked on zoomed in: from there its width decides. */
+const LONGEST_STRIP = 3;
+
+/**
+ * How much larger than usual a mark has to be on this picture to look the same
+ * with all of it in view. In quarters, and 1 for everything up to the usual size.
+ */
+export function pictureScale({ width, height }: PixelSize): number {
+  const length = Math.min(Math.max(width, height), Math.min(width, height) * LONGEST_STRIP);
+  return Math.max(1, Math.round((length / USUAL_LENGTH) * 4) / 4);
+}
+
+/** The sizes a tool starts with on a picture, until the user picks some. */
+export function startingSizes(
+  tool: ToolKind,
+  picture: PixelSize,
+): { readonly brushSize: number; readonly pointSize: number } {
+  const scale = pictureScale(picture);
+  const { brushSize, textStyle } = DEFAULT_TOOL_SETTINGS;
+  // A badge is three sizes wide and never under 18 pixels, so 6 is where it starts to grow.
+  const usual = tool === 'badge' && scale > 1 ? 6 : Math.max(brushSize, sizeRange(tool).min);
+  return {
+    brushSize: Math.min(MAXIMUM_BRUSH_SIZE, Math.round(usual * scale)),
+    pointSize: Math.round(textStyle.pointSize * scale),
+  };
+}
 
 /** The next size for `[` and `]`: proportional, so one press shows at 2px and at 64px. */
 export function steppedBrushSize(size: number, up: boolean, tool: ToolKind): number {

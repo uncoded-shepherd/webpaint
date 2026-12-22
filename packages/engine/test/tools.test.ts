@@ -10,6 +10,8 @@ import {
   USEFUL_TOLERANCE,
   createToolSettings,
   isClosedShape,
+  pictureScale,
+  startingSizes,
   isSpraying,
   nibOf,
   sizeRange,
@@ -164,5 +166,29 @@ describe('Badge numbering', () => {
     expect(engine.nextBadgeNumber).toBe(1);
     engine.setNextBadgeNumber(given);
     expect(engine.nextBadgeNumber).toBe(expected);
+  });
+});
+
+describe('Sizes a tool starts with', () => {
+  it('are the usual ones up to the usual size of a picture', () => {
+    for (const [width, height] of [
+      [1200, 800],
+      [1280, 800],
+      [32, 32],
+    ] as const) {
+      expect(startingSizes('brush', { width, height })).toEqual({ brushSize: 2, pointSize: 36 });
+      expect(startingSizes('highlighter', { width, height }).brushSize).toBe(4);
+      expect(startingSizes('badge', { width, height }).brushSize).toBe(2);
+    }
+  });
+
+  it('grow with the picture, on either side, and not with a thin strip', () => {
+    expect(pictureScale({ width: 3600, height: 2400 })).toBe(3);
+    expect(pictureScale({ width: 2400, height: 3600 })).toBe(3);
+    expect(pictureScale({ width: 1900, height: 1000 })).toBe(1.5);
+    expect(pictureScale({ width: 400, height: 9000 })).toBe(1);
+    // The largest picture there is still gets a size the slider has.
+    expect(startingSizes('highlighter', { width: 32768, height: 1024 }).brushSize).toBe(10);
+    expect(startingSizes('badge', { width: 5792, height: 5792 }).brushSize).toBeLessThanOrEqual(96);
   });
 });

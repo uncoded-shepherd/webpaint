@@ -86,6 +86,7 @@ import {
   brushOf,
   isSpraying,
   nibOf,
+  pictureScale,
   updateToolSettings,
 } from './toolSettings.ts';
 
@@ -201,6 +202,19 @@ interface PendingPolygon {
   dirty: PixelRect;
 }
 
+/** Where the same picture was copied or pasted last, so that the next one is not put on top. */
+interface PasteTrail {
+  readonly content: string;
+  /** The place the row of pastes starts from. */
+  readonly from: PixelPoint;
+  /** Steps away from there; `null` for a copy that was not pasted yet. */
+  readonly steps: number | null;
+  /** The one that was pasted last, to know it again when it is discarded. */
+  readonly pasted?: Bitmap;
+}
+/** From one paste to the next, on a picture of the usual size. */
+const PASTE_STEP = 16;
+
 const IDLE: Gesture = Object.freeze({ kind: 'idle' });
 
 /** How far the marching ants reach outside the box they run round. */
@@ -231,6 +245,7 @@ export class PaintEngine {
   private marquee: Selection | null = null;
   private float: FloatingSelection | null = null;
   private landedFrame: PixelRect | null = null;
+  private trail: PasteTrail | null = null;
   /** Already on the canvas, but not in the history. At most one of the two is set. */
   private pendingCurve: PendingCurve | null = null;
   private pendingPolygon: PendingPolygon | null = null;
@@ -618,6 +633,16 @@ export class PaintEngine {
     if (this.float) return settledFloating(this.float).bitmap.clone();
     return this.marquee && extractSelection(this.visible(), this.marquee);
   }
+  /** The same for a copy that leaves it where it is: a paste then lands beside it. */
+  copySelection(): Bitmap | null {
+    const picture = this.selectedContent();
+    const at = this.float?.frame ?? this.marquee?.bounds;
+    if (picture && at) {
+      const steps = this.float ? 0 : null;
+      this.trail = { content: contentKey(picture), from: point(at.x, at.y), steps };
+    }
+    return picture;
+  }
   /** Lift the selection off the canvas and float it, backfilling with Colour 2. */
   cutSelection(): DirtyRect {
     const landed = this.land();
@@ -630,6 +655,8 @@ export class PaintEngine {
   /** Fill the selection with Colour 2, or drop floating content. */
   deleteSelection(): DirtyRect {
     const landed = this.land();
+    // What was copied from here is gone, and a paste may take its place again.
+    if (this.trail?.steps === null) this.trail = null;
     return unionDirty(
       landed,
       this.float
@@ -669,8 +696,10 @@ export class PaintEngine {
 
   /**
    * Float a picture: at the selection's origin, or centred, or centred on a point
-   * (a drop). The engine keeps the bitmap; it is not copied. A picture larger
-   * than the canvas grows it, unless that is turned off.
+   * (a drop). Where it would cover the same picture exactly it lands a little
+   * beside it, and each further one a little further. The engine keeps the bitmap;
+   * it is not copied. A picture larger than the canvas grows it, unless that is
+   * turned off.
    */
   paste(bitmap: Bitmap, { centredOn }: { readonly centredOn?: PixelPoint } = {}): DirtyRect {
     let dirty = this.landAll();
@@ -686,9 +715,34 @@ export class PaintEngine {
     const { live } = this;
     const origin = centredOn
       ? point(centredOn.x - (width >> 1), centredOn.y - (height >> 1))
-      : (corner ??
-        point(Math.max(0, (live.width - width) >> 1), Math.max(0, (live.height - height) >> 1)));
+      : this.besideTheLast(
+          bitmap,
+          corner,
+          point(Math.max(0, (live.width - width) >> 1), Math.max(0, (live.height - height) >> 1)),
+        );
     return unionDirty(dirty, this.floatContent(floatingAt(bitmap, origin)));
+  }
+  /** Where a paste goes, given the corner of the selection and the place without one. */
+  private besideTheLast(
+    bitmap: Bitmap,
+    corner: PixelPoint | undefined,
+    middle: PixelPoint,
+  ): PixelPoint {
+    const content = contentKey(bitmap);
+    const last = this.trail?.content === content ? this.trail : null;
+    const from = corner
+      ? point(corner.x, corner.y)
+      : last && last.steps !== null
+        ? last.from
+        : middle;
+    const steps = last && pointsEqual(last.from, from) ? (last.steps ?? 0) + 1 : 0;
+    this.trail = { content, from, steps, pasted: bitmap };
+    const { live } = this;
+    const by = steps * Math.round(PASTE_STEP * pictureScale(live));
+    return point(
+      steppedInside(from.x, by, live.width - bitmap.width),
+      steppedInside(from.y, by, live.height - bitmap.height),
+    );
   }
   /** Float a signature: shrunk to a share of the canvas, inset from the lower right. */
   stamp(bitmap: Bitmap, coveringAtMost = 0.4): DirtyRect {
@@ -748,6 +802,12 @@ export class PaintEngine {
   discardFloating(): DirtyRect {
     const { kind } = this.gesture;
     const dirty = kind === 'move' || kind === 'resize' ? this.cancelStroke() : null;
+    // Its place is free again.
+    const { trail } = this;
+    if (trail && trail.steps !== null && trail.pasted && trail.pasted === this.float?.original) {
+      const { content, from, steps } = trail;
+      this.trail = steps > 0 ? { content, from, steps: steps - 1 } : null;
+    }
     return unionDirty(dirty, this.refloat(null));
   }
   nudgeFloating(dx: number, dy: number): DirtyRect {
@@ -927,6 +987,7 @@ export class PaintEngine {
     this.marquee = null;
     this.float = null;
     this.landedFrame = null;
+    this.trail = null;
     this.setCloneSource(null);
     this.objects = textObjects.filter(isValidTextObject);
     this.undoStack.removeAll();
@@ -994,6 +1055,7 @@ export class PaintEngine {
       // These name coordinates that no longer mean what they did.
       this.setCloneSource(null);
       this.marquee = null;
+      this.trail = null;
     }
     this.live = canvas;
     this.settled = null;
@@ -1511,6 +1573,22 @@ function combined(
   if (operation === 'replace') return found;
   if (!current || !found) return operation === 'add' ? (current ?? found) : current;
   return operation === 'add' ? addSelections(current, found) : subtractSelection(current, found);
+}
+
+/** Enough to know the same picture again when it comes back from the clipboard. */
+function contentKey({ width, height, words }: Bitmap): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < words.length; i++) hash = Math.imul(hash ^ words[i]!, 0x01000193);
+  return `${width} ${height} ${hash >>> 0}`;
+}
+
+/** `by` further along, toward the side with more room, turning round at 0 and `room`. */
+function steppedInside(from: number, by: number, room: number): number {
+  if (by === 0 || room <= 0) return from;
+  const start = clampInt(from, 0, room);
+  const turn = 2 * room;
+  const along = (((start + (start * 2 <= room ? by : -by)) % turn) + turn) % turn;
+  return along <= room ? along : turn - along;
 }
 
 const movedText = (objects: readonly TextObject[], { x, y }: PixelPoint): readonly TextObject[] =>
