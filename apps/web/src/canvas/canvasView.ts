@@ -26,6 +26,8 @@ export interface TextLayer {
   cursorAt(at: PixelPoint): string | null;
   /** Called once a frame, after the picture. */
   drawOver?(viewport: Viewport): void;
+  /** Ctrl and a press, which elsewhere opens the menu, moves the box here. */
+  takesCtrlDrag(at: PixelPoint): boolean;
   readonly draftBox: PixelRect | null;
   readonly editingId: string | undefined;
 }

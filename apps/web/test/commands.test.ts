@@ -82,6 +82,20 @@ describe('Undo and redo', () => {
     expect(redo.isEnabled(ctx.store.getState())).toBe(false);
   });
 
+  it('Belong to an open text box, also with no step to take in the picture', () => {
+    const ctx = newContext();
+    const undo = commandById('edit.undo');
+    dot(ctx);
+    ctx.store.setEditingText(true);
+    vi.mocked(ctx.actions.text.stepTyping).mockReturnValue(true);
+    undo.run(ctx);
+    commandById('edit.redo').run(ctx);
+    expect(vi.mocked(ctx.actions.text.stepTyping).mock.calls).toEqual([['undo'], ['redo']]);
+    expect(ctx.actions.text.finishEditing).not.toHaveBeenCalled();
+    expect(ctx.store.getState().undoName).toBe('Pencil');
+    expect(commandById('edit.redo').isEnabled(ctx.store.getState())).toBe(true);
+  });
+
   it('Wait for a text session that cannot finish', () => {
     const ctx = newContext();
     dot(ctx);
@@ -117,6 +131,24 @@ describe('Tools', () => {
       background: foreground,
     });
     expect(ctx.store.getState().undoName).toBeNull();
+  });
+});
+
+describe('Text', () => {
+  it('The menu sets the style, and only with the text tool', () => {
+    const ctx = newContext();
+    const bold = commandById('text.bold');
+    expect(bold.isEnabled(ctx.store.getState())).toBe(false);
+    ctx.store.selectTool('text');
+    expect(bold.isEnabled(ctx.store.getState())).toBe(true);
+    bold.run(ctx);
+    commandById('text.alignRight').run(ctx);
+    const state = ctx.store.getState();
+    expect(state.settings.textStyle).toMatchObject({ isBold: true, alignment: 'right' });
+    expect(bold.isChecked?.(state)).toBe(true);
+    expect(commandById('text.alignLeft').isChecked?.(state)).toBe(false);
+    bold.run(ctx);
+    expect(ctx.store.getState().settings.textStyle.isBold).toBe(false);
   });
 });
 

@@ -20,6 +20,7 @@ import {
 import { commandById } from '../commands/commands.ts';
 import { useEditor } from '../editor.ts';
 import { useAppState, useStore } from '../state/storeContext.ts';
+import { TextOptions } from '../text/TextOptions.tsx';
 import { Choice, Field, IconButton, Slider } from './controls.tsx';
 import type { IconName } from './icons.tsx';
 import { Icon } from './icons.tsx';
@@ -89,7 +90,7 @@ function Panel({ tool }: { readonly tool: ToolKind }) {
     case 'spotlight':
       return <SpotlightOptions />;
     case 'text':
-      return null;
+      return <TextOptions />;
   }
 }
 

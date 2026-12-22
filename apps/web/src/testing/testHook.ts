@@ -1,5 +1,15 @@
-import type { Rgba8 } from '@app/engine';
+import type { PixelSize, Rgba8, TextObject, TextRun } from '@app/engine';
 import type { EditorStore } from '../state/store.ts';
+
+/** The pixels a text box put down, and where. Edges are -1 when there are none. */
+export interface DrawnText {
+  readonly pixels: number;
+  /** How many of them each row has. */
+  readonly rows: readonly number[];
+  readonly left: number;
+  readonly right: number;
+  readonly cutPixels: number;
+}
 
 /**
  * Read-only eyes on the engine for the end-to-end tests: they assert pixels, not
@@ -12,6 +22,13 @@ export interface TestHook {
   size(): { readonly width: number; readonly height: number };
   undoDepth(): number;
   revision(): number;
+  /** The editable text, as the document would hold it. */
+  textObjects(): readonly TextObject[];
+  /** The whole visible artwork as a number: equal for equal pixels. */
+  fingerprint(): string;
+  /** What one box draws, for the tests of the font drawing. */
+  drawRuns(runs: readonly TextRun[], width: number, height: number): DrawnText;
+  measureRuns(runs: readonly TextRun[], maxWidth: number): PixelSize;
 }
 
 declare global {
@@ -31,5 +48,30 @@ export function installTestHook(store: EditorStore, straight: (pixel: Rgba8) => 
     size: () => ({ width: store.engine.canvas.width, height: store.engine.canvas.height }),
     undoDepth: () => store.engine.undoStack.undoCount,
     revision: () => store.revision,
+    textObjects: () => store.engine.textObjects,
+    fingerprint() {
+      const { width, height, words } = store.engine.renderedCanvas();
+      let hash = 2166136261;
+      for (const word of words) hash = Math.imul(hash ^ word, 16777619);
+      return `${width}x${height}:${hash >>> 0}`;
+    },
+    drawRuns(runs: readonly TextRun[], width: number, height: number) {
+      const { ink, cut } = store.engine.textRasterizer!.rasterize(runs, width, height);
+      const rows = Array.from({ length: height }, () => 0);
+      let left = -1;
+      let right = -1;
+      ink.words.forEach((pixel, i) => {
+        if (pixel >>> 24 < 128) return;
+        const x = i % width;
+        rows[(i - x) / width]! += 1;
+        left = left < 0 ? x : Math.min(left, x);
+        right = Math.max(right, x);
+      });
+      const pixels = rows.reduce((sum, count) => sum + count, 0);
+      const cutPixels = cut?.reduce((sum, share) => sum + (share >= 128 ? 1 : 0), 0) ?? 0;
+      return { pixels, rows, left, right, cutPixels };
+    },
+    measureRuns: (runs: readonly TextRun[], maxWidth: number) =>
+      store.engine.textRasterizer!.measure(runs, maxWidth),
   });
 }

@@ -6,6 +6,7 @@ import { helpCommands } from './help.ts';
 import { imageCommands } from './image.ts';
 import { selectionCommands } from './selection.ts';
 import { shapeCommands } from './shape.ts';
+import { textCommands } from './text.ts';
 import { toolCommands } from './tools.ts';
 import { viewCommands } from './view.ts';
 
@@ -21,6 +22,7 @@ export const COMMANDS: readonly Command[] = [
   ...imageCommands,
   ...toolCommands,
   ...shapeCommands,
+  ...textCommands,
   ...colorCommands,
   ...helpCommands,
 ];
