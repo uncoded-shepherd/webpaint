@@ -1,0 +1,200 @@
+# Parity checklist
+
+Every line of `docs/SPEC.md` that can be shown to work. **Tick a line only when a
+test covers all of it**, and name the test file behind it. A line that is partly
+done stays open and says what is missing. Add nothing here that the spec does not
+say.
+
+Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
+`web/commands` is `apps/web/test/commands.test.ts`, `e2e/smoke` is
+`apps/web/e2e/smoke.spec.ts`.
+
+## 1. Principles
+
+- [ ] All 13 tools, both loaded colors and the palette are on screen at all times
+- [x] The rail never has more than 14 buttons and no group more than 5 (web/commands)
+- [ ] Nearest-neighbor display above 100%, a live footprint ring
+- [x] Integer coordinates, Bresenham for the pencil (raster)
+- [ ] Pixelate is described as a mosaic, not as redaction
+- [ ] Escape gets out of everything
+
+## 2. Window layout
+
+- [ ] Full-window editor: canvas area, tool rail, options panel from the rail button, status line with size, zoom and pointer position
+- [ ] The rail moves between left and bottom with `Mod+Alt+T`, and stays there on the next visit
+- [ ] Menu bar: File, Edit, View, Image, Tools, Text, Help; every command is in it
+- [ ] A command is enabled only when it can run (the table is tested in web/commands; the menu is missing)
+- [ ] Right-click opens the context menu; a right-button drag paints with Colour 2; `Ctrl`-click always opens the menu
+- [ ] Transparency shows over a checkerboard
+- [ ] Light and dark follow the system; reduced motion is respected
+
+## 3. Tools
+
+- [x] Pencil: a hard 1 px nib by Bresenham that ignores size and Edges (paintEngine, tools)
+- [x] Brush: sizes 1 to 96, stops 2/6/14/28 (tools)
+- [x] Brush tips: round, square and soft (raster)
+- [x] Spray: scattered inside the nib, seeded, keeps building while held, flow 0.02 to 1 (paintEngine, tools)
+- [ ] Spray keeps going while the pointer holds still (the engine takes the repeated point; the view does not send it yet)
+- [ ] Flow shows only for spray
+- [x] Highlighter: arming raises a smaller size to 4 and gives it back on leaving (web/editorStore)
+- [ ] Highlighter: overlapping passes within one stroke never darken; opacity 0.05 to 1; preset inks
+- [ ] Clone: click sets the source, drag paints; the offset is aligned across strokes
+- [ ] Clone: reads the canvas from before the stroke, skips sources off the canvas, honors the selection, opacity 0.1 to 1
+- [ ] Soften: second mode of the Clone cell; holding still changes nothing more; strength 0.15 to 0.85
+- [x] Eraser: paints Colour 2, and Colour 1 with the right button (paintEngine)
+- [ ] Shape: `U` arms it, `A` arms it with Arrow, `Alt+1` to `Alt+9` pick the first nine
+- [ ] Text: see section 6
+- [ ] Step badge: 1, 2, 3 in Colour 1 with a contrasting numeral, sized by the brush size
+- [ ] Step badge: the options set the next number and restart at 1
+- [x] Fill: iterative scanline fill; the UI tolerance stops at 32; a fill with the color already there does nothing (raster, tools, paintEngine)
+- [x] Eyedropper: Colour 1, or Colour 2 with the right button; never an undo step (paintEngine)
+- [ ] Hold `Alt` with any tool to sample without switching
+- [ ] Select: rectangle, ellipse and lasso
+- [ ] Select: Instant Alpha with a tolerance; `Shift` adds, `Alt` subtracts; Make transparent applies it
+- [ ] The marching ants follow the pixel mask
+- [ ] Pixelate: block size 4 to 48
+- [ ] Spotlight: dims the outside 10 to 90% (default 45%), 10 px corner radius, keeps alpha, ignores drags under 8 px
+- [x] Every tool has its own key and is armed by it (tools, web/commands)
+
+Selections and floating content:
+
+- [ ] Dragging inside a marquee lifts it and moves it, backfilled with Colour 2
+- [ ] Floating: drag moves, arrows nudge 1 px, handles resize, `Shift` keeps proportions
+- [ ] Floating: `Enter` lands it, `Escape` discards it
+- [ ] Floating content keeps its original pixels, so shrinking and growing back loses nothing
+- [ ] Snap to grid (`Mod+Shift+'`) at 8/16/32/64, off by default
+
+## 4. Shapes
+
+- [ ] All 15: line, curve, arrow, rectangle, rounded rectangle, ellipse, triangle, right triangle, diamond, pentagon, hexagon, five-point star, six-point star, speech bubble, polygon
+- [ ] Curve: chord, then a bend that lies on the curve (raster has the curve; the tool is missing)
+- [ ] Polygon: a corner per click, closes on the first corner or `Enter`; under 3 corners leaves nothing
+- [ ] Pending shapes: no undo step until finished, then exactly one; `Escape` leaves no trace; any other action commits
+- [ ] The speech bubble's outline is open where the tail joins
+- [ ] Regular shapes stretch with the drag rect
+- [ ] Options: weight, solid/dashed/dotted, outline/fill/both, corner radius, Edges
+- [ ] Colors: outline, fill and both use the pair as in the spec; right-drag swaps it
+- [ ] `Shift`: 45-degree lines, squares, circles
+
+## 5. Color
+
+- [ ] Colour 1 and 2 overlap in the rail
+- [x] `X` swaps the colors (web/commands)
+- [x] The palette is the reference's 28 swatches (colour)
+- [ ] The bottom bar shows 28 swatches, the side rail 14; click sets Colour 1, right-click Colour 2
+- [ ] Recent colors in the color popover (`Mod+Shift+C`), with hex
+- [ ] Own HSB and hex picker with alpha; "Pick from screen" where the browser has it
+
+## 6. Text
+
+- [ ] Drag a box and type in place at the size and font it lands at; a click makes a one-line box inside the canvas
+- [ ] Text stays editable; reopen by clicking with Text or double-clicking with Select
+- [ ] Font, size, color, bold, italic and underline per range
+- [ ] Handles resize and rewrap; `Mod`-drag or the outer edge moves the box
+- [ ] `Mod+Enter` finishes, `Escape` reverts
+- [ ] Raster edits that touch a box bake it, and undo brings the editable box back
+- [ ] Exports flatten all text
+- [ ] Bundled fonts, system stacks and installed fonts where the browser offers them
+- [ ] IME, dead keys and emoji
+
+## 7. Canvas and view
+
+- [ ] Zoom 25% to 1600%: `Mod+=`, `Mod+-`, `Mod+0`, `Mod+9`, pinch and `Mod`-scroll at the pointer; never the page zoom
+- [ ] Pan by `Space`-drag and by scrolling
+- [ ] Nearest neighbor above 100%
+- [ ] Pixel grid (`Mod+'`) from 4x
+- [ ] The footprint ring shows the pixels the next stroke covers; above 4x the pixel under the pointer is outlined
+- [ ] `Escape` abandons whatever is in flight (strokes are tested in paintEngine; the rest is missing)
+
+## 8. Image commands
+
+- [ ] Flip both ways, rotate 90 degrees either way and 180
+- [ ] Invert colors, honoring the selection (without a selection: paintEngine)
+- [x] Clear image (paintEngine)
+- [ ] Image size
+- [ ] Crop to selection (`Mod+K`), to the shape of a lasso
+- [ ] Trim borders (`Mod+Shift+T`), tolerance 6
+- [ ] Remove Background: from the corners, tolerance 24, declines with an explanation
+- [x] A size change is one undo step and the steps before it survive (paintEngine)
+- [x] A canvas holds at most 33,554,432 pixels (pixels)
+- [ ] Larger images are refused with a clear message
+
+## 9. Clipboard, drag and drop
+
+- [ ] `Mod+V` pastes floating, centered or at the selection
+- [ ] `Mod+Shift+V` pastes and grows the canvas
+- [ ] A dropped image lands at the pointer, growing the canvas, never wholly off it
+- [ ] Copy and Cut write PNG; `Mod+Alt+C` copies the whole image
+- [ ] Share where the browser can, hidden where it cannot
+
+## 10. Signature
+
+- [ ] Opens from the header, the Tools menu and `Ctrl+Mod+S`
+- [ ] Sign in a pad or import a photo or scan
+- [ ] Ink is keyed as the reference's `InkExtractor` does it
+- [ ] Arrives floating, at most 40% of the canvas, inset from the lower right, never growing the canvas
+- [ ] The ink takes Colour 1; a light Colour 1 falls back to black
+- [ ] A nearly blank or nearly dark image is reported, not keyed
+- [ ] Saved signatures stay in this browser and can be deleted
+
+## 11. Files
+
+- [ ] Open by picker, drop or paste, decoded in the browser
+- [ ] Opens PNG, JPEG, GIF, WebP, AVIF, BMP, TIFF, ICO, PDF, `.webpaint`, and HEIC where the browser can
+- [ ] Save (`Mod+S`) downloads `<name>.webpaint`
+- [ ] Export (`Mod+Shift+E`): format, scale and quality, then a download
+- [ ] Exports PNG
+- [ ] Exports JPEG, flattened onto Colour 2
+- [ ] Exports WebP only where the browser really does
+- [ ] Exports AVIF
+- [ ] Exports GIF
+- [ ] Exports TIFF
+- [ ] Exports BMP, flattened onto Colour 2
+- [ ] Exports ICO, 16 to 256
+- [ ] Exports PDF
+- [ ] Only formats this browser can encode are offered
+- [ ] `.webpaint` is a zip of `canvas.png`, `base.png` and `document.json`
+- [ ] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo
+- [ ] Crash recovery in this browser, offered on the next visit, cleared by saving or discarding
+- [ ] Leaving with unsaved changes asks first
+- [x] Nothing in the build can write to the file system (rules, build)
+
+## 12. Keyboard
+
+- [ ] The reference's shortcuts with `Mod`, remapped where the browser reserves the key
+- [ ] Every shortcut runs its command in all three browsers
+- [ ] Tool keys do nothing while typing in a field
+
+Shortcuts remapped after a browser test: none yet.
+
+## 13. Web versions of native features
+
+- [ ] Capture Screen
+- [ ] Print (`Mod+P`) prints just the picture
+
+## 14. Platforms
+
+- [ ] Chrome and Edge, Safari and Firefox pass the end-to-end suite (all three run it; the suite is still small)
+- [ ] Installs as a web app and works offline after the first load
+- [ ] Touch and pen paint
+- [ ] Every control by keyboard with a visible focus ring, labeled, at WCAG AA contrast
+- [x] The app loads nothing but its own files (rules, build, e2e fixture on every test)
+
+## Where we differ from the reference
+
+Beyond the lines marked [WEB] in the spec:
+
+- **The end of a right-button stroke** keeps the button's color. The reference draws its last gap in Colour 1.
+- **The last gap of a brush stroke** is drawn once, on release. The reference draws it again, which darkens the end of a translucent stroke.
+- **A press while a stroke is open** (the release was lost) lands that stroke where it was. The reference also draws a line to the new press.
+- **Settings are read at the press.** Changing them during a stroke affects the next one.
+- **The undo budget** follows the canvas like the reference's (12 canvases, 32 to 256 MB). A step that replaces the whole canvas holds one canvas and not two.
+
+## Not ported
+
+Reference tests with nothing to test here:
+
+- `PerformanceTests`, "A small Core Graphics mark does not copy the whole canvas": there is no Core Graphics.
+
+Tests that wait for the feature they cover are not listed: the open lines above
+stand for them.

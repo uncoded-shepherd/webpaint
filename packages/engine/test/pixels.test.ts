@@ -69,6 +69,8 @@ describe('RGBA8 compositing', () => {
     expect(withCoverage(full, 0)).toBe(CLEAR);
     expect(alphaOf(withCoverage(full, 128))).toBe(128);
     expect(redOf(withCoverage(full, 128))).toBe(100);
+    // 129 * 130 / 255 is 65.76: rounded on every channel, never cut off.
+    expect(withCoverage(rgba8(129, 129, 129, 129), 130)).toBe(rgba8(66, 66, 66, 66));
   });
 
   it('Unpremultiply round-trips an opaque colour', () => {

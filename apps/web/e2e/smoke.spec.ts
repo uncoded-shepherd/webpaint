@@ -29,14 +29,15 @@ test('The page opens on a blank white canvas', async ({ page }) => {
 });
 
 test.describe('The no-network check', () => {
-  // These must fail, or the check above it proves nothing.
+  // These must fail, or the fixture proves nothing. (Not a port the browsers
+  // block by themselves: Firefox never sends those.)
   test.fail();
 
   test('Catches a request to another origin', async ({ page }) => {
     await page.goto('/');
     await page.evaluate(() => {
       const image = new Image();
-      image.src = 'http://127.0.0.1:9/planted.png';
+      image.src = 'http://127.0.0.1:4999/planted.png';
       return new Promise((resolve) => (image.onerror = resolve));
     });
   });

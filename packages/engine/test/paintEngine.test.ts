@@ -54,6 +54,17 @@ describe('Undo stack', () => {
     expect(engine.canRedo).toBe(false);
   });
 
+  it('A dropped redo branch gives its bytes back', () => {
+    const engine = engineWith({ tool: 'pencil' });
+    drag(engine, [at(1, 1)]);
+    const one = engine.undoStack.byteCount;
+    drag(engine, [at(2, 2), at(20, 20)]);
+    engine.undo();
+    engine.undo();
+    drag(engine, [at(3, 3)]);
+    expect(engine.undoStack.byteCount).toBe(one);
+  });
+
   it('Ten strokes undo back to a pristine canvas', () => {
     const engine = engineWith({ tool: 'pencil' }, 40);
     const pristine = engine.canvas.clone();
@@ -252,6 +263,16 @@ describe('Engine gestures', () => {
     drag(engine, [at(20, 1), at(1, 20)]);
     engine.undo();
     expect(engine.canvas.equals(first)).toBe(true);
+  });
+
+  it('Escape after an undo does not bring the undone stroke back', () => {
+    const engine = engineWith({ tool: 'pencil' });
+    drag(engine, [at(5, 5), at(9, 5)]);
+    engine.undo();
+    engine.beginStroke(at(5, 5));
+    engine.continueStroke(at(9, 5));
+    engine.cancelStroke();
+    expect(engine.canvas.words.every((p) => p === WHITE)).toBe(true);
   });
 
   it('Undo during a stroke abandons it first', () => {
@@ -490,6 +511,20 @@ describe('Painting with a transparent colour', () => {
     expect(canvas.pixelAt(8, 8)).toBe(CLEAR);
     expect(canvas.pixelAt(0, 0)).toBe(RED);
   });
+
+  it.each(FREEHAND)(
+    'Every freehand tool erases along a whole drag when its colour is transparent: %s',
+    (tool) => {
+      const engine = engineWith({ tool, brushSize: 6 }, 64, 32, BLACK);
+      // The eraser paints Colour 2, everything else Colour 1.
+      engine.colours = { foreground: COLOUR_CLEAR, background: COLOUR_CLEAR };
+      drag(engine, [at(8, 16), at(32, 16), at(56, 16)]);
+      // The middle of the drag is what a press and release cannot see.
+      for (const x of [8, 32, 56]) {
+        expect(alphaOf(engine.canvas.pixelAt(x, 16)!), `paint left at x ${x}`).toBe(0);
+      }
+    },
+  );
 
   it('A soft brush erases by the same coverage it would have painted by', () => {
     const painted = new Bitmap(16, 16, RED);

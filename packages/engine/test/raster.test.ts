@@ -266,6 +266,14 @@ describe('Flood fill', () => {
     expect(loose.pixelAt(4, 4)).toBe(RED);
   });
 
+  it('A fill tells black from transparent, which differ in alpha alone', () => {
+    const bmp = new Bitmap(8, 8, CLEAR);
+    bmp.setPixel(4, 4, BLACK);
+    floodFill(bmp, point(0, 0), RED, { tolerance: 32 });
+    expect(bmp.pixelAt(0, 0)).toBe(RED);
+    expect(bmp.pixelAt(4, 4)).toBe(BLACK);
+  });
+
   it('Non-contiguous fill reaches isolated regions', () => {
     const bmp = canvasWithBox();
     floodFill(bmp, point(0, 0), RED, { contiguous: false });
