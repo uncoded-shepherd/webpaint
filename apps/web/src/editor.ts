@@ -54,6 +54,12 @@ export class Editor implements CommandContext {
       },
       (text) => {
         dialogs.mention(text);
+        const { revision } = store;
+        const stop = store.subscribe(() => {
+          if (store.revision === revision) return;
+          stop();
+          dialogs.unsay(text);
+        });
       },
     );
     const text = this.text.editor;

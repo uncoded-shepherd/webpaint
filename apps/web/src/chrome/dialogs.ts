@@ -105,6 +105,11 @@ export class Dialogs implements DialogActions {
     this.update({ hint });
   }
 
+  /** For a hint that is no longer true. */
+  unsay(hint: string): void {
+    if (this.state.hint === hint) this.update({ hint: null });
+  }
+
   setBusy(busy: string | null): void {
     this.update({ busy });
   }

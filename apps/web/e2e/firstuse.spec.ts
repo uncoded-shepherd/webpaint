@@ -52,7 +52,7 @@ test('One undo brings back the text that Escape threw away', async ({ app }) => 
   await expect(status(app)).toHaveText('Undo brings the text back.');
   await app.press('ControlOrMeta+z');
   expect(await textOf(app)).toEqual(['Half a letter']);
-  await app.press('ControlOrMeta+Enter');
+  await expect(status(app), 'it is back').toHaveText('');
 
   // The same for what was added to a box that was there.
   await app.click({ x: 405, y: 310 });

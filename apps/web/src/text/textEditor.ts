@@ -105,7 +105,7 @@ export interface TextEditorOptions {
   readonly isMac: boolean;
   /** Something did not work, and what to do about it. */
   report(message: string, recovery?: string): void;
-  /** Something to know in passing. */
+  /** Something to know in passing, true until the next change. */
   mention(text: string): void;
 }
 
