@@ -1,4 +1,4 @@
-import type { Bitmap, PixelRect } from '@app/engine';
+import type { Bitmap, PixelPoint, PixelRect, PixelSize } from '@app/engine';
 import { intersectRects, isEmptyRect, toImageData, unionRects } from '@app/engine';
 import type { EditorStore } from '../state/store.ts';
 import type { Viewport } from './viewport.ts';
@@ -15,20 +15,29 @@ class ImageCanvas {
   private readonly ctx = context(this.element);
 
   upload(bitmap: Bitmap, rect: PixelRect): void {
-    const { width, height } = bitmap;
-    const isNew = this.element.width !== width || this.element.height !== height;
-    if (isNew) {
-      this.element.width = width;
-      this.element.height = height;
+    const clipped = this.fit(bitmap, rect);
+    if (!isEmptyRect(clipped)) this.put(bitmap, clipped, clipped);
+  }
+  /** The same for a picture that is made one part at a time. */
+  uploadPart(size: PixelSize, rect: PixelRect, part: (rect: PixelRect) => Bitmap | null): void {
+    const clipped = this.fit(size, rect);
+    const bitmap = part(clipped);
+    if (bitmap) this.put(bitmap, bitmap.bounds, clipped);
+  }
+
+  /** Take the size of the picture, and say which part of it has to be drawn. */
+  private fit({ width, height }: PixelSize, rect: PixelRect): PixelRect {
+    const all = { x: 0, y: 0, width, height };
+    if (this.element.width === width && this.element.height === height) {
+      return intersectRects(rect, all);
     }
-    const clipped = isNew ? bitmap.bounds : intersectRects(rect, bitmap.bounds);
-    if (isEmptyRect(clipped)) return;
-    const image = toImageData(bitmap, clipped);
-    this.ctx.putImageData(
-      new ImageData(image.data, image.width, image.height),
-      clipped.x,
-      clipped.y,
-    );
+    this.element.width = width;
+    this.element.height = height;
+    return all;
+  }
+  private put(bitmap: Bitmap, from: PixelRect, to: PixelPoint): void {
+    const { data, width, height } = toImageData(bitmap, from);
+    this.ctx.putImageData(new ImageData(data, width, height), to.x, to.y);
   }
 }
 
@@ -75,9 +84,13 @@ export class Renderer {
       const { engine } = this.store;
       const { width, height } = this.image.element;
       if (engine.canvas.width !== width || engine.canvas.height !== height) this.redrawAll = true;
-      const visible =
-        engine.textObjects.length > 0 ? engine.renderedCanvas(this.hiddenTextId) : engine.canvas;
-      this.image.upload(visible, dirty);
+      if (engine.textObjects.length > 0) {
+        this.image.uploadPart(engine.canvas, dirty, (part) =>
+          engine.renderedPart(part, this.hiddenTextId),
+        );
+      } else {
+        this.image.upload(engine.canvas, dirty);
+      }
       this.dirty = null;
     }
     const whole = { x: 0, y: 0, width: viewport.width, height: viewport.height };

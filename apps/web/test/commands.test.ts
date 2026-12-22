@@ -50,12 +50,7 @@ describe('The command table', () => {
       dot(ctx, 9, 9);
       commandById('edit.undo').run(ctx);
       if (!command.isEnabled(ctx.store.getState())) continue;
-      try {
-        await command.run(ctx);
-      } catch (error) {
-        // Still waiting for its milestone in the engine.
-        if (!(error instanceof Error && error.name === 'NotBuiltError')) throw error;
-      }
+      await command.run(ctx);
     }
   });
 
