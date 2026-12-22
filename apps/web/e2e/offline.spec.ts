@@ -241,7 +241,7 @@ test.describe('After one visit', () => {
     expect(early.filter((path) => /avif|pdf|\.(wasm|bcmap|pfb|ttf)$/.test(path))).toEqual([]);
     const late = paths.slice(worker);
     expect(late).toContain(`/${fileNamed('one', /avif_enc.*wasm$/)}`);
-    expect(late).toContain(`/${fileNamed('one', /pdf\.worker.*mjs$/)}`);
+    expect(late).toContain(`/${fileNamed('one', /pdf\.worker.*js$/)}`);
     expect(site.served.filter(({ status }) => status >= 400)).toEqual([]);
   });
 
