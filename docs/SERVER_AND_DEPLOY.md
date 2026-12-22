@@ -43,7 +43,7 @@ Cross-Origin-Resource-Policy: same-origin
   network APIs in source, and the server/CDN accepts only GET/HEAD for files that
   exist and stores nothing.
 - No `'unsafe-inline'` and no `'unsafe-eval'`. Vite must emit no inline scripts,
-  and pdf.js runs with `isEvalSupported: false`.
+  and pdf.js, which has no eval path since version 6, never needs `unsafe-eval`.
 - If any library needs a looser CSP, that library is wrong for this project.
 
 Caching:
@@ -103,6 +103,8 @@ MIME: `.wasm` → `application/wasm`, `.webmanifest` →
 
 ### Dockerfile (multi-stage)
 
+The shape of the image; `Dockerfile` in the repository root is the real one.
+
 ```dockerfile
 # 1. build the web app
 FROM node:22-bookworm-slim AS web
@@ -159,7 +161,7 @@ could read or write anything.
 
 ### Cloudflare Pages
 
-- `pnpm build` also writes `dist/_headers`, generated from `headers.json`.
+- `deploy/package-dist.mjs` writes `dist/_headers`, generated from `headers.json`.
 - Deploy with `wrangler pages deploy apps/web/dist --project-name webpaint` from CI,
   using a scoped API token stored as a CI secret.
 - Pages Functions stay disabled (there is no `functions/` directory, and CI

@@ -1,5 +1,20 @@
-import type { PixelPoint, PointerButton, Rgba8, ToolSettings } from '../src/index.ts';
-import { Bitmap, PaintEngine, WHITE, colourFromHex, point } from '../src/index.ts';
+import type {
+  PixelPoint,
+  PointerButton,
+  Rgba8,
+  TextRasterizer,
+  ToolSettings,
+} from '../src/index.ts';
+import {
+  Bitmap,
+  CLEAR,
+  PaintEngine,
+  WHITE,
+  colourFromHex,
+  colourToPixel,
+  pixelRect,
+  point,
+} from '../src/index.ts';
 import type { PaintColour } from '../src/index.ts';
 
 export const hex = (value: string): PaintColour => {
@@ -50,3 +65,59 @@ export function sameOutside(
   }
   return true;
 }
+
+/** Press, move and release at one point, as a click does. */
+export const click = (
+  engine: PaintEngine,
+  at: PixelPoint,
+  button: PointerButton = 'primary',
+): void => {
+  engine.beginStroke(at, button);
+  engine.endStroke(at);
+};
+
+/** Press at one point and release at another. */
+export function sweep(
+  engine: PaintEngine,
+  from: PixelPoint,
+  to: PixelPoint,
+  {
+    constrained = false,
+    button = 'primary',
+  }: { constrained?: boolean; button?: PointerButton } = {},
+): void {
+  engine.beginStroke(from, button);
+  engine.endStroke(to, constrained);
+}
+
+/**
+ * Letters as solid blocks: one per character, most of the point size high, where
+ * the alignment puts them. Enough to see that text landed, and the same everywhere.
+ */
+export const blockText: TextRasterizer = {
+  measure(runs) {
+    const size = Math.max(0, ...runs.map((run) => run.style.pointSize));
+    const letters = runs.reduce((n, run) => n + run.text.length, 0);
+    return { width: Math.ceil(letters * size * 0.6), height: Math.ceil(size * 1.2) };
+  },
+  rasterize(runs, width, height) {
+    const ink = new Bitmap(width, height, CLEAR);
+    const wide = this.measure(runs, width).width;
+    const { alignment } = runs[0]!.style;
+    let x = Math.floor(
+      alignment === 'left' ? 0 : (width - wide) / (alignment === 'centre' ? 2 : 1),
+    );
+    for (const { text, style } of runs) {
+      const advance = Math.floor(style.pointSize * 0.6);
+      for (const letter of text) {
+        if (letter !== ' ') {
+          const top = Math.floor(style.pointSize * 0.3);
+          const size = pixelRect(x + 1, top, advance - 2, Math.floor(style.pointSize * 0.7));
+          ink.fill(size, colourToPixel(style.colour));
+        }
+        x += advance;
+      }
+    }
+    return { ink };
+  },
+};

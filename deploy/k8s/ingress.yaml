@@ -1,0 +1,21 @@
+# An example. HTTPS is required: without it browsers turn off the service
+# worker, the clipboard, screen capture and local fonts.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: paint
+  labels: { app.kubernetes.io/name: paint }
+spec:
+  tls:
+    - hosts: [paint.example.com]
+      secretName: paint-tls
+  rules:
+    - host: paint.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: paint
+                port: { name: http }
