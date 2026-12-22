@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import AxeBuilder from '@axe-core/playwright';
 import type { BrowserContext, Download, Page } from '@playwright/test';
 import { expect, test as base } from './fixtures.ts';
 import type { Build } from './offline/site.ts';
@@ -598,6 +599,49 @@ test.describe('A new version', () => {
 });
 
 test.describe('Where it runs', () => {
+  test('What it says can be read, heard and reached by keyboard', async ({ page, site }) => {
+    test.slow();
+    const problems: string[] = [];
+    const scan = async (what: string) => {
+      await expect(note(page)).toHaveText(what);
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        const { violations } = await new AxeBuilder({ page }).include('.status-bar').analyze();
+        for (const { id } of violations) problems.push(`${what}, ${colorScheme}: ${id}`);
+      }
+    };
+    /** By Tab alone, to the note's button. */
+    const reach = async () => {
+      await expect(async () => {
+        await page.keyboard.press('Tab');
+        await expect(note(page).getByRole('button')).toBeFocused({ timeout: 1 });
+      }).toPass({ intervals: [1] });
+      const { outlineStyle } = await note(page)
+        .getByRole('button')
+        .evaluate((button) => ({ outlineStyle: getComputedStyle(button).outlineStyle }));
+      expect(outlineStyle, 'the ring is there').not.toBe('none');
+    };
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'connection', { value: { saveData: true } });
+    });
+    await open(page, site.url);
+    await expect(note(page).getByRole('button')).toBeVisible();
+    await scan((await note(page).textContent())!);
+    await reach();
+    await page.keyboard.press('Enter');
+    await scan('Ready for offline use');
+    await site.serve('next');
+    await open(page, site.url);
+    await scan('Reload to update');
+    await stroke(page);
+    await scan('New version: save, then reload');
+    await save(page);
+    await reach();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.documentElement.dataset.next === '1');
+    expect(problems).toEqual([]);
+  });
+
   test('Over plain HTTP the app is the same, without offline use', async ({ page, site }) => {
     await open(page, site.plainUrl);
     expect(await page.evaluate(() => window.isSecureContext)).toBe(false);

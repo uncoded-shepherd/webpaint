@@ -182,7 +182,7 @@ Remapped, because a browser keeps the reference's key for itself or it means som
 - [x] Chrome and Edge, Safari and Firefox pass the end-to-end suite (the whole suite runs in Chromium, WebKit and Firefox)
 - [x] Installs as a web app and works offline after the first load (e2e/offline, web/sw)
 - [x] Touch and pen paint (e2e/drawing in Chromium, the one browser that lets a test send touches; pen in e2e/details)
-- [ ] Every control by keyboard with a visible focus ring, labeled, at WCAG AA contrast (e2e/details, e2e/chrome, e2e/polish for the first screen, the colors and the dialogs; the scan of every screen is missing)
+- [x] Every control by keyboard with a visible focus ring, labeled, at WCAG AA contrast (e2e/details, e2e/a11y for every screen, menu and tool, desktop and phone, light and dark; e2e/polish for the dialogs; e2e/offline for the notes)
 - [x] The app loads nothing but its own files (rules, build, e2e fixture on every test)
 
 ## Where we differ from the reference
