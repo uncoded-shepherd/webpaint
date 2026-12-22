@@ -13,3 +13,7 @@ minimumReleaseAgeStrict: true
 # browser, so the prebuilt binary stays out of the lockfile.
 overrides:
   'pdfjs-dist>@napi-rs/canvas': '-'
+# Lines that count the memory a PDF takes, where pdf.js offers no other way to see it.
+# See packages/codecs/src/pdfBudget.ts. With another version of pdf.js, make it anew.
+patchedDependencies:
+  pdfjs-dist@6.5.438: packages/codecs/patches/pdfjs-dist@6.5.438.patch

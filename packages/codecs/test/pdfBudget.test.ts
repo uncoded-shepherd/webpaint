@@ -1,18 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { ArrayBudget, PDF_ARRAY_LIMITS, limitArrays } from '../src/pdfBudget.ts';
+import {
+  ArrayBudget,
+  MAXIMUM_STEPS,
+  PDF_ARRAY_LIMITS,
+  limitArrays,
+  limitCollections,
+  limitLists,
+} from '../src/pdfBudget.ts';
 import { MAXIMUM_PICTURE_PIXELS } from '../src/pdfGuard.ts';
 
 const MB = 1024 * 1024;
 
 /** A set of constructors of its own, so the test's real ones stay as they are. */
-function scope(limits = { one: 8 * MB, live: 20 * MB, small: 2 * MB, unpacked: 4 * MB }) {
+function scope(
+  limits = { one: 8 * MB, live: 20 * MB, small: 2 * MB, unpacked: 4 * MB, grown: MB },
+) {
   const refused: string[] = [];
+  const budget = new ArrayBudget(limits, (why) => refused.push(why));
   const names = Object.getOwnPropertyNames(globalThis).filter((name) =>
-    /Array(Buffer)?$|^DecompressionStream$/.test(name),
+    /Array(Buffer)?$|^DecompressionStream$|^(Map|Set)$/.test(name),
   );
   const made = Object.fromEntries(names.map((name) => [name, (globalThis as never)[name]]));
-  limitArrays(made, new ArrayBudget(limits, () => refused.push('refused')));
-  return { ...(made as unknown as typeof globalThis), refused };
+  limitArrays(made, budget);
+  limitCollections(made, budget);
+  // Lists of the worker share one prototype. This one is only for the lists made here.
+  class List extends Array<unknown> {}
+  limitLists(List.prototype, budget);
+  return { ...(made as unknown as typeof globalThis), List, budget, refused };
 }
 
 describe('the memory pdf.js may ask for', () => {
@@ -38,10 +52,10 @@ describe('the memory pdf.js may ask for', () => {
     ]) {
       const s = scope();
       expect(() => make(s), String(make)).toThrow(RangeError);
-      expect(s.refused).toEqual(['refused']);
+      expect(s.refused).toEqual(['tooLarge']);
       // And from then on everything, so that code which catches the error gets no further.
       expect(() => new s.Uint8Array(0)).toThrow(RangeError);
-      expect(s.refused).toEqual(['refused']);
+      expect(s.refused).toEqual(['tooLarge']);
     }
   });
 
@@ -73,7 +87,7 @@ describe('the memory pdf.js may ask for', () => {
     expect(await unpack(s, 3 * MB)).toBe(3 * MB);
     expect(s.refused).toEqual([]);
     await expect(unpack(s, 300 * MB)).rejects.toThrow(RangeError);
-    expect(s.refused).toEqual(['refused']);
+    expect(s.refused).toEqual(['tooLarge']);
     // Many parts that are each allowed still add up.
     const t = scope();
     await expect(
@@ -113,5 +127,104 @@ describe('the memory pdf.js may ask for', () => {
     expect(s.Array.from('ab')).toEqual(['a', 'b']);
     expect(Object.getPrototypeOf(new s.Array(1))).toBe(Array.prototype);
     expect(s.refused).toEqual([]);
+  });
+
+  it('counts what grows one entry at a time, in every way it can grow', () => {
+    type S = ReturnType<typeof scope>;
+    const native = Map.prototype as unknown as Record<string, unknown>;
+    const ways: Record<string, (s: S) => (i: number) => unknown> = {
+      'a list of numbers': (s) => {
+        const list = new s.List();
+        return (i) => list.push(i);
+      },
+      'a list of lists': (s) => {
+        const list = new s.List();
+        return () => list.push([], []);
+      },
+      'a list pushed to from a list': (s) => {
+        const list = new s.List();
+        return () => list.push(...[1, 2, 3, 4]);
+      },
+      'a Map': (s) => {
+        const map = new s.Map();
+        return (i) => map.set(i, i);
+      },
+      'many Maps': (s) => () => new s.Map(),
+      'Maps made from entries': (s) => () => new s.Map([[1, 1]]),
+      'a Set': (s) => {
+        const set = new s.Set();
+        return (i) => set.add(i);
+      },
+      'many Sets': (s) => () => new s.Set([1, 2]),
+      'what pdf.js asks for itself': (s) => () => s.budget.grow(24),
+    };
+    if (native['getOrInsertComputed']) {
+      ways['a Map filled on demand'] = (s) => {
+        const map = new s.Map() as unknown as {
+          getOrInsertComputed(key: number, make: () => number): number;
+        };
+        return (i) => map.getOrInsertComputed(i, () => i);
+      };
+    }
+    for (const [way, make] of Object.entries(ways)) {
+      const s = scope();
+      const add = make(s);
+      let i = 0;
+      expect(() => {
+        for (; i < 200_000; i++) add(i);
+      }, way).toThrow(RangeError);
+      expect(s.refused, way).toEqual(['tooLarge']);
+      expect(i, way).toBeGreaterThan(2_000);
+    }
+  });
+
+  it('counts long copies of lists for as long as they are held', () => {
+    for (const copy of [
+      (list: unknown[]) => list.slice(),
+      (list: unknown[]) => list.concat([1]),
+      (list: unknown[]) => list.map((one) => one),
+      (list: unknown[]) => list.filter(() => true),
+      (list: unknown[]) => list.flat(),
+    ]) {
+      const s = scope();
+      const list = s.List.from({ length: MB / 2 }, () => 1);
+      const held: unknown[][] = [];
+      expect(() => {
+        for (let i = 0; i < 10; i++) held.push(copy(list));
+      }, String(copy)).toThrow(RangeError);
+      expect(held.length, String(copy)).toBeGreaterThan(1);
+    }
+  });
+
+  it('leaves Maps, Sets and lists working as they did', () => {
+    const s = scope();
+    const map = new s.Map([[1, 'a']]).set(2, 'b');
+    expect([...map]).toEqual([
+      [1, 'a'],
+      [2, 'b'],
+    ]);
+    expect(map).toBeInstanceOf(Map);
+    expect(new Map() instanceof s.Map).toBe(true);
+    expect(new Set() instanceof s.Set).toBe(true);
+    expect(new Set() instanceof s.Map).toBe(false);
+    expect([...new s.Set([1, 1, 2]).add(3)]).toEqual([1, 2, 3]);
+    expect(structuredClone(map)).toEqual(new Map(map));
+    const list = new s.List();
+    expect(list.push('a')).toBe(1);
+    expect(list.push()).toBe(1);
+    expect(list.push('b', 'c')).toBe(3);
+    expect(list.push(undefined)).toBe(4);
+    expect([...list.slice(1, 3)]).toEqual(['b', 'c']);
+    expect([...list.splice(0, 2, 'z')]).toEqual(['a', 'b']);
+    expect([...list]).toEqual(['z', 'c', undefined]);
+    expect(Object.keys(list)).toEqual(['0', '1', '2']);
+    expect(s.refused).toEqual([]);
+  });
+
+  it('stops drawings that pdf.js collects, and says that it was their number', () => {
+    const s = scope();
+    for (let i = 0; i < MAXIMUM_STEPS; i++) s.budget.step();
+    expect(() => s.budget.step()).toThrow(RangeError);
+    expect(s.refused).toEqual(['tooManySteps']);
   });
 });

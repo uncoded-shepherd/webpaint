@@ -212,7 +212,12 @@ test('the proxy is told to limit each address, with samples that do', () => {
   assert.notEqual(network('203.0.113.9'), network('203.0.113.10'));
   assert.match(nginx, /^\s+limit_req zone=request_rate /m);
   const caddy = read('proxy/Caddyfile');
-  assert.match(caddy, /rate_limit \{[^}]*key \{remote_host\}/);
+  assert.match(caddy, /rate_limit \{[^}]*key \{client_network\}/);
+  assert.match(caddy, /map \{remote_host\} \{client_network\} \{/);
+  assert.match(caddy, /^\t\tdefault \{remote_host\}$/m);
+  // The same two patterns as in nginx.conf, without their names.
+  const plain = patterns.map(({ source }) => source.replace('?<network>', ''));
+  assert.deepEqual([...caddy.matchAll(/^\t\t~(\S+) "\$\{1\}"$/gm)].map(([, source]) => source), plain);
   assert.match(caddy, /idle 15s/);
   // Caddy cannot limit open connections, so the firewall does: both address
   // families, both protocols, and the chain a published container port uses.

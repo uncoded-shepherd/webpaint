@@ -94,7 +94,7 @@ server {
 `$client_network` is the address for IPv4 and the first 64 bits for IPv6, where
 one customer has that many addresses to pick from.
 
-`proxy/Caddyfile` limits the request rate. Caddy has no such limit built in: the
+`proxy/Caddyfile` limits the request rate, by the same addresses. Caddy has no such limit built in: the
 sample needs a Caddy built with the `github.com/mholt/caddy-ratelimit` plugin,
 and Caddy cannot limit open connections per address at all, so add firewall
 rules for that on the host. `proxy/limit-addresses.sh` adds them: for IPv4 by

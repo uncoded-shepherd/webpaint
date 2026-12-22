@@ -186,6 +186,8 @@ test('A page with unsaved work asks before it is left', async ({ app }) => {
 test.describe('Every control has a name and enough contrast', () => {
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`In ${colorScheme}`, async ({ app }) => {
+      // Some twenty scans, each of the whole page.
+      test.slow();
       const { page } = app;
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       // Afresh, or the scan may see a color halfway through its transition.
