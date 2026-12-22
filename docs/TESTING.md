@@ -14,6 +14,7 @@ the engine suite, which runs in Node in milliseconds.**
 | Codecs | Vitest (browser mode, Chromium) + Playwright | `packages/codecs/test` | encode/decode round trips, the capability probe, `.webpaint`, PDF |
 | App unit | Vitest (jsdom) | `apps/web/test` | commands table, store, input mapping, coordinate maths |
 | End to end | Playwright: Chromium, WebKit, Firefox | `apps/web/e2e` | real input, real canvas, downloads, clipboard, shortcuts, offline, accessibility |
+| Offline | Playwright: Chromium, WebKit, Firefox | `apps/web/e2e/offline.spec.ts`, own configuration in `e2e/offline/` | two production builds in the real server, which is stopped, swapped and broken: offline use, updates, two versions in two tabs, plain HTTP, the way out |
 | Server | `go test` | `server/` | everything in SERVER_AND_DEPLOY §2 |
 | Deploy | `deploy/verify.sh` + Playwright smoke | release pipeline | identical files and headers on the container and the CDN |
 

@@ -180,7 +180,7 @@ Remapped, because a browser keeps the reference's key for itself or it means som
 ## 14. Platforms
 
 - [ ] Chrome and Edge, Safari and Firefox pass the end-to-end suite (all three run it; the suite is still small)
-- [ ] Installs as a web app and works offline after the first load
+- [x] Installs as a web app and works offline after the first load (e2e/offline, web/sw)
 - [ ] Touch and pen paint
 - [ ] Every control by keyboard with a visible focus ring, labeled, at WCAG AA contrast
 - [x] The app loads nothing but its own files (rules, build, e2e fixture on every test)

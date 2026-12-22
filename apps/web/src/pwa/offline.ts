@@ -1,0 +1,215 @@
+import { storageKey } from '../brand.ts';
+import type { Request as Ask, WorkerState } from './protocol.ts';
+import { cachePrefix, pageLock } from './protocol.ts';
+
+export interface OfflineState {
+  /**
+   * - `none`: nothing to say. No offline use here, or not yet.
+   * - `ask`: the rest is still to come, and the connection may cost money.
+   * - `ready`: everything works without a network.
+   */
+  readonly status: 'none' | 'ask' | 'ready';
+  readonly missingBytes: number;
+  /** A newer version waits for a reload. */
+  readonly hasUpdate: boolean;
+}
+
+/** One step of `fill` may bring a few megabytes over a slow line. */
+const FILL_PATIENCE = 5 * 60_000;
+const PATIENCE = 10_000;
+/** When to try again after a cut connection. After the last one, on the next visit. */
+const RETRIES = [15_000, 60_000, 5 * 60_000, 15 * 60_000];
+
+function ask(worker: ServiceWorker, request: Ask, patience = PATIENCE): Promise<unknown> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    const done = (answer: unknown): void => {
+      clearTimeout(timer);
+      port1.close();
+      resolve(answer);
+    };
+    // A worker that is broken, or the one that only removes itself, never answers.
+    const timer = setTimeout(done, patience, null);
+    port1.onmessage = ({ data }) => {
+      done(data);
+    };
+    worker.postMessage(request, [port2]);
+  });
+}
+
+const stateOf = async (worker: ServiceWorker | null): Promise<WorkerState | null> =>
+  worker && ((await ask(worker, 'state')) as WorkerState | null);
+
+/** Only some browsers tell. The others count as free of charge. */
+function mayCostMoney(): boolean {
+  const { connection } = navigator as Navigator & {
+    connection?: { readonly saveData?: boolean; readonly type?: string };
+  };
+  return connection?.saveData === true || connection?.type === 'cellular';
+}
+
+/**
+ * The page's half of offline use: puts the worker in place once the app has
+ * started, has it fetch the rest, and knows about newer versions. It never looks
+ * for one itself (the browser does, on each visit) and never reloads unasked.
+ */
+export class Offline {
+  private state: OfflineState = { status: 'none', missingBytes: 0, hasUpdate: false };
+  private readonly listeners = new Set<() => void>();
+  private registration: ServiceWorkerRegistration | null = null;
+  /** The worker in charge once was the one this page came with. */
+  private wasCurrent = false;
+  private hasConsent = false;
+  private isFilling = false;
+
+  constructor(private readonly build: string | null) {}
+
+  readonly getState = (): OfflineState => this.state;
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  /** Never throws: without a worker the app is the same, only not offline. */
+  async start(): Promise<void> {
+    const { build } = this;
+    // Over plain HTTP the browser has none of these.
+    if (!build || !('serviceWorker' in navigator && 'caches' in window && 'locks' in navigator)) {
+      return;
+    }
+    const { serviceWorker } = navigator;
+    const scope = new URL('./', document.baseURI).href;
+    const cacheName = cachePrefix(storageKey('offline:'), scope) + build;
+    // Keeps this build's files for as long as this page is open.
+    void navigator.locks
+      .request(pageLock(cacheName), { mode: 'shared' }, () => new Promise(() => undefined))
+      .catch(() => undefined);
+    await afterLoad();
+    try {
+      const registration = await serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+      this.registration = registration;
+      const refresh = (): void => void this.refresh();
+      const watch = (): void => {
+        registration.installing?.addEventListener('statechange', refresh);
+      };
+      watch();
+      registration.addEventListener('updatefound', watch);
+      serviceWorker.addEventListener('controllerchange', refresh);
+      window.addEventListener('online', refresh);
+      await this.refresh();
+      if (registration.active) await ask(registration.active, 'tidy');
+    } catch {
+      // Private windows and strict settings refuse. That is their right.
+    }
+  }
+
+  /** The user said yes to the download. */
+  agree(): void {
+    this.hasConsent = true;
+    void this.refresh();
+  }
+
+  /** On the user's click only. Stays where it is when there is work to lose. */
+  async update(isUnsaved: () => boolean): Promise<void> {
+    if (isUnsaved()) return;
+    const waiting = this.registration?.waiting;
+    if (waiting) {
+      const isInCharge = new Promise((resolve) => {
+        navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
+        setTimeout(resolve, PATIENCE);
+      });
+      void ask(waiting, 'activate');
+      await isInCharge;
+    }
+    // A stroke may have been drawn in the meantime.
+    if (!isUnsaved()) location.reload();
+  }
+
+  private async refresh(): Promise<void> {
+    const { registration, build } = this;
+    if (!registration) return;
+    // Which worker is which changes while they answer.
+    const { active: current, waiting: next } = registration;
+    const [active, waiting] = await Promise.all([stateOf(current), stateOf(next)]);
+    if (active?.build === build) this.wasCurrent = true;
+    if (waiting && waiting.build === build) {
+      // This page came straight from the server and is the new version already.
+      // Pages of the old one keep their files.
+      void ask(next!, 'activate');
+      return;
+    }
+    const isMissing = active !== null && active.missingFiles > 0;
+    const mustAsk = isMissing && !this.hasConsent && mayCostMoney();
+    this.set({
+      status: !active ? 'none' : mustAsk ? 'ask' : isMissing ? 'none' : 'ready',
+      missingBytes: active?.missingBytes ?? 0,
+      hasUpdate: waiting !== null || (this.wasCurrent && active !== null && active.build !== build),
+    });
+    if (this.hasConsent || !mayCostMoney()) {
+      if (isMissing) await this.fill(current!);
+      else if (waiting && waiting.missingFiles > 0) await this.fill(next!);
+    }
+  }
+
+  private async fill(worker: ServiceWorker): Promise<void> {
+    if (this.isFilling) return;
+    this.isFilling = true;
+    let isDone = false;
+    try {
+      for (const wait of [0, ...RETRIES]) {
+        if (wait > 0) await sleepOrOnline(wait);
+        isDone = await this.fillUntilStuck(worker);
+        if (isDone) break;
+      }
+    } finally {
+      this.isFilling = false;
+    }
+    if (isDone) await this.refresh();
+  }
+
+  /** Files that are in stay in, so a line that is often cut still gets there. */
+  private async fillUntilStuck(worker: ServiceWorker): Promise<boolean> {
+    let left = Infinity;
+    // One tab at a time. The next one finds the work done.
+    await navigator.locks.request(storageKey('offline:fill'), async () => {
+      while (left > 0) {
+        const state = (await ask(worker, 'fill', FILL_PATIENCE)) as WorkerState | null;
+        if (!state || state.missingFiles >= left) return;
+        left = state.missingFiles;
+      }
+    });
+    return left === 0;
+  }
+
+  private set(state: OfflineState): void {
+    this.state = state;
+    for (const listener of [...this.listeners]) listener();
+  }
+}
+
+function sleepOrOnline(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const wake = (): void => {
+      clearTimeout(timer);
+      window.removeEventListener('online', wake);
+      resolve();
+    };
+    const timer = setTimeout(wake, ms);
+    window.addEventListener('online', wake);
+  });
+}
+
+/** The first screen has the network to itself. */
+async function afterLoad(): Promise<void> {
+  if (document.readyState !== 'complete') {
+    await new Promise((resolve) => {
+      window.addEventListener('load', resolve, { once: true });
+    });
+  }
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+}
+
+const buildOfPage = (): string | null =>
+  document.querySelector<HTMLMetaElement>('meta[name=build]')?.content ?? null;
+
+export const offline = new Offline(import.meta.env.MODE === 'production' ? buildOfPage() : null);

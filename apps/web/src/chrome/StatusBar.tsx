@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ViewReadout } from '../canvas/canvasView.ts';
 import { useEditor } from '../editor.ts';
+import { OfflineNote } from '../pwa/OfflineNote.tsx';
 import { useAppState } from '../state/storeContext.ts';
 import { IconButton } from './controls.tsx';
 
@@ -50,6 +51,7 @@ export function StatusBar() {
         </div>
       )}
       <Busy />
+      <OfflineNote />
       <div className="zoom" role="group" aria-label="Zoom">
         <IconButton
           icon="minus"
