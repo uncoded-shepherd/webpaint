@@ -1,8 +1,8 @@
 import type { PdfSource } from '@app/codecs';
-import { readDocument, writeDocument } from '@app/codecs';
 import { storageKey } from '../brand.ts';
 import type { Dialogs } from '../chrome/dialogs.ts';
 import type { EditorStore } from '../state/store.ts';
+import { codecs } from './codecs.ts';
 import { Table } from './database.ts';
 import type { Files } from './files.ts';
 
@@ -38,6 +38,7 @@ export class Recovery {
   private kept = -1;
   private isWriting = false;
   private hasDraft = false;
+  private hasOffered = false;
 
   constructor(private readonly options: RecoveryOptions) {}
 
@@ -74,6 +75,8 @@ export class Recovery {
   /** On a new visit: what did the last one leave behind? */
   async offer(): Promise<void> {
     const { store, dialogs, files } = this.options;
+    if (this.hasOffered) return;
+    this.hasOffered = true;
     let drafts: Draft[];
     try {
       drafts = await this.orphans();
@@ -93,7 +96,7 @@ export class Recovery {
       if (answer === null) return;
       if (answer) {
         try {
-          const opened = await readDocument(draft.document);
+          const opened = await codecs.readDocument([draft.document]);
           files.show({ kind: 'document', document: opened }, draft.name, draft.pdf);
           store.noteChange(store.engine.canvas.bounds);
           await this.keep();
@@ -118,13 +121,15 @@ export class Recovery {
         id: this.id,
         name: store.getState().documentName,
         savedAt: Date.now(),
-        document: await writeDocument({
-          base: engine.canvas.clone(),
-          rendered: engine.renderedCanvas(),
-          ...engine.colours,
-          palette: store.getState().palette,
-          textObjects: engine.textObjects,
-        }),
+        document: await codecs.writeDocument([
+          {
+            base: engine.canvas.clone(),
+            rendered: engine.renderedCanvas(),
+            ...engine.colours,
+            palette: store.getState().palette,
+            textObjects: engine.textObjects,
+          },
+        ]),
         pdf: files.source,
       });
       this.kept = revision;

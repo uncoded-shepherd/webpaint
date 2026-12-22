@@ -167,6 +167,22 @@ Use one layout engine for everything:
 - Fonts must be **loaded** before measuring (`document.fonts.load`). Measure only
   after `document.fonts.ready`, or wrapping will change after load.
 
+Measured for M5 in Chromium 161, WebKit 27.2 and Firefox 162, with the four
+bundled fonts:
+
+- Text drawn on an `OffscreenCanvas` is byte-identical at device pixel ratio 1
+  and 2, and zoom never reaches it. So the text on screen while editing **is** the
+  committed raster, drawn by the engine at canvas resolution. Only the caret,
+  the selection and the box's frame are drawn on top.
+- With `textRendering = 'geometricPrecision'`, widths scale with the size: over
+  lines of 1,500 to 2,700 px the error is under 0.7 px in Chromium (11 to 25 px
+  without it), 0.1 in WebKit and 1.9 in Firefox.
+- The width of a line agrees between the browsers to 0.02%, except Source Serif 4
+  in WebKit, 0.18% wider: WebKit does not kern across a space.
+- Kerning across spaces moves a word by up to 3.6 px on a 72 px line, so whole
+  pieces of a line are measured and drawn, never single words.
+- Every browser rounds the font's ascent and descent to whole pixels.
+
 ## 8. Workers
 
 Heavy operations (flood fill and Instant Alpha on large canvases, remove
@@ -189,7 +205,10 @@ is answerable" rule).
   `Blob` and a filename and triggers a download through an `<a download>` with a
   revoked object URL. A lint rule bans `showSaveFilePicker`, `FileSystemWritableFileStream`,
   `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and `navigator.sendBeacon`
-  everywhere in `apps/` and `packages/`, with no exceptions.
+  everywhere in `apps/` and `packages/`, with one exception:
+  `packages/codecs/src/pdfAssets.ts` may use the name `fetch`, because pdf.js asks
+  for its bundled fonts and tables through a method of that name. The file maps a
+  closed list of names to our own files, same origin only, and refuses all else.
 - `io/open.ts` reads only `File` objects the user handed over (picker, drop,
   paste).
 - IndexedDB holds only crash-recovery state and saved signatures, in the user's

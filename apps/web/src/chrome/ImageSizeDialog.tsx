@@ -13,6 +13,7 @@ type Mode = 'image' | 'canvas';
 const wholeNumber = (text: string): number => (/^\d{1,5}$/.test(text.trim()) ? Number(text) : 0);
 
 export function ImageSizeDialog({ onClose }: { onClose(): void }) {
+  const hasText = useAppState((state) => state.hasText);
   const editor = useEditor();
   const current = useAppState((state) => state.canvasSize);
   const [mode, setMode] = useState<Mode>('image');
@@ -131,6 +132,9 @@ export function ImageSizeDialog({ onClose }: { onClose(): void }) {
               }}
             />
           </>
+        )}
+        {hasText && (
+          <p className="hint">Text becomes part of the picture. Undo makes it editable again.</p>
         )}
         <footer>
           <button type="button" className="button" onClick={onClose}>

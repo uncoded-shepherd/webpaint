@@ -105,10 +105,9 @@ export const selectionCommands: readonly Command[] = [
     contextMenu: 31,
     isEnabled: (state) => state.hasSelection,
     run: ({ store }) => {
-      const { hasFloating } = store.getState();
-      const dirty = store.engine.deselect();
-      if (hasFloating) store.noteChange(dirty);
-      else store.noteVisualChange(dirty);
+      // Floating content lands, as with a click beside it.
+      if (store.engine.floating) store.noteChange(store.engine.commitFloating());
+      store.noteVisualChange(store.engine.deselect());
     },
   },
   {

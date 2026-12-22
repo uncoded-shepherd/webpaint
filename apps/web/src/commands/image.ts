@@ -112,7 +112,12 @@ export const imageCommands: readonly Command[] = [
       if (!actions.text.finishEditing()) return;
       const { applied, dirty } = store.engine.cropToSelection();
       store.noteChange(dirty);
-      if (!applied) actions.dialogs.report('Select an area to crop to first.');
+      if (!applied) {
+        actions.dialogs.report(
+          'There is nothing to crop away.',
+          'The selection already holds the whole picture.',
+        );
+      }
     },
   },
   {
@@ -131,7 +136,7 @@ export const imageCommands: readonly Command[] = [
       if (!applied) {
         ctx.actions.dialogs.report(
           'There is nothing to trim.',
-          'The edges of the picture are not one plain color.',
+          'Trim needs a plain border with something inside it.',
         );
       }
     },

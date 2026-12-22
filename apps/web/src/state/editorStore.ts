@@ -21,6 +21,7 @@ export function createEditorStore(
   let isUnsaved = false;
   let isEditingText = false;
   let isOptionsOpen = true;
+  let areOptionsDocked = false;
   let page: PageInfo | null = null;
   let { showsPixelGrid, railEdge, recentColours } = preferences;
   /** The size to go back to when the highlighter, which cannot be thin, is put down. */
@@ -43,6 +44,7 @@ export function createEditorStore(
       nextBadgeNumber: engine.nextBadgeNumber,
       hasCloneSource: engine.cloneSource !== null,
       isEditingText,
+      hasText: engine.textObjects.length > 0,
       isOptionsOpen,
       documentName,
       isUnsaved,
@@ -108,7 +110,7 @@ export function createEditorStore(
     selectTool(tool) {
       const { settings } = engine;
       if (settings.tool === tool) {
-        isOptionsOpen = !isOptionsOpen;
+        isOptionsOpen = areOptionsDocked || !isOptionsOpen;
       } else {
         let brushSize = settings.brushSize;
         if (sizeBeforeHighlighter !== null) {
@@ -121,7 +123,8 @@ export function createEditorStore(
           brushSize = floor;
         }
         engine.updateSettings({ tool, brushSize });
-        isOptionsOpen = true;
+        // Docked options that were closed by hand stay closed.
+        isOptionsOpen ||= !areOptionsDocked;
       }
       sync();
     },
@@ -159,6 +162,15 @@ export function createEditorStore(
     },
     setOptionsOpen(isOpen) {
       isOptionsOpen = isOpen;
+      sync();
+    },
+    setOptionsDocked(isDocked) {
+      if (isDocked !== areOptionsDocked) isOptionsOpen = isDocked;
+      areOptionsDocked = isDocked;
+      sync();
+    },
+    tuckOptions() {
+      if (!areOptionsDocked) isOptionsOpen = false;
       sync();
     },
     setPage(next) {

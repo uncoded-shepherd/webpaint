@@ -80,9 +80,7 @@ test('The rail moves to the bottom and is there on the next visit', async ({ app
   expect(await below()).toBe(true);
 });
 
-test('The options are those of the tool, and a press on the canvas puts them away', async ({
-  app,
-}) => {
+test('The options are those of the tool and stay next to the canvas', async ({ app }) => {
   const { page } = app;
   const options = page.locator('.options');
   await page.getByRole('button', { name: 'Eraser' }).click();
@@ -96,10 +94,32 @@ test('The options are those of the tool, and a press on the canvas puts them awa
     'only spray has a flow',
   ).toBeVisible();
   await app.click({ x: 900, y: 600 });
+  await expect(options, 'in sight while drawing').toBeVisible();
+  const brush = page.getByRole('button', { name: 'Brush', exact: true });
+  await brush.click();
   await expect(options).toBeHidden();
-  await page.getByRole('button', { name: 'Brush' }).click();
+  await app.press('e');
+  await expect(options, 'closed stays closed').toBeHidden();
+  await brush.click();
+  await brush.click();
   await expect(options).toBeVisible();
-  await page.getByRole('button', { name: 'Brush' }).click();
+});
+
+test('On a phone the options lie over the canvas until the first stroke', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 390, height: 760 });
+  const options = page.locator('.options');
+  await expect(options).toBeHidden();
+  const eraser = page.getByRole('button', { name: 'Eraser', exact: true });
+  await eraser.click();
+  await expect(options).toBeVisible();
+  await app.click({ x: 300, y: 100 });
+  await expect(options).toBeHidden();
+  await app.click({ x: 400, y: 100 });
+  await expect(options, 'and it stays away for this tool').toBeHidden();
+  expect(await app.undoDepth(), 'the first tap draws as well').toBe(2);
+  await eraser.click();
+  await options.getByRole('button', { name: 'Close options' }).click();
   await expect(options).toBeHidden();
 });
 

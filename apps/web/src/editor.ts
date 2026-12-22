@@ -34,6 +34,13 @@ export class Editor implements CommandContext {
 
   constructor(readonly store: EditorStore) {
     const { dialogs } = this;
+    const wide = matchMedia('(min-width: 721px)');
+    const dock = (): void => {
+      store.setOptionsDocked(wide.matches);
+    };
+    dock();
+    if (!wide.matches) store.setOptionsOpen(false);
+    wide.addEventListener('change', dock);
     const text: TextActions = { finishEditing: () => true };
     const landAll = (): boolean => land(this);
     this.view = new CanvasView({
@@ -89,7 +96,7 @@ export class Editor implements CommandContext {
     store.noteChange(engine.cancelStroke());
     store.noteChange(engine.discardFloating());
     if (engine.selection) store.noteVisualChange(engine.deselect());
-    store.setOptionsOpen(false);
+    store.tuckOptions();
     if (dialogs.getState().open === 'colorPicker') dialogs.close();
     view.focus();
   }
@@ -169,6 +176,7 @@ export class Editor implements CommandContext {
       { signal },
     );
     const stopKeeping = this.recovery.start();
+    void this.recovery.offer();
     return () => {
       stopKeeping();
       stop.abort();

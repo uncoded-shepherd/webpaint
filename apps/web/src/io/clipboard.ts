@@ -1,10 +1,9 @@
-import { encodeImage } from '@app/codecs';
 import type { Bitmap, PixelPoint } from '@app/engine';
-import { resizedCanvas } from '@app/engine';
 import type { CanvasView } from '../canvas/canvasView.ts';
 import type { Dialogs } from '../chrome/dialogs.ts';
 import type { ClipboardActions } from '../commands/actions.ts';
 import type { EditorStore } from '../state/store.ts';
+import { codecs } from './codecs.ts';
 import type { Opened } from './open.ts';
 import { openingProblem, readFile } from './open.ts';
 
@@ -88,21 +87,26 @@ export class Clipboard implements ClipboardActions {
     const { store, view } = this.options;
     if (!this.options.land()) return;
     const { engine } = store;
-    const { width, height } = engine.canvas;
-    if (growToFit && (picture.width > width || picture.height > height)) {
-      const size = {
-        width: Math.max(width, picture.width),
-        height: Math.max(height, picture.height),
-      };
-      const grown = resizedCanvas(engine.renderedCanvas(), size, engine.colours.background);
-      store.noteChange(engine.replaceCanvas(grown, 'Fit to pasted image'));
-    }
     // Handles and arrow keys belong to Select.
     if (engine.settings.tool !== 'select') store.selectTool('select');
-    store.setOptionsOpen(false);
+    store.tuckOptions();
+    // Also for when it lands: what hangs over the edge then is cut off, or makes room.
+    engine.growsToFitFloating = growToFit;
     store.noteChange(engine.paste(picture, centredOn && { centredOn }));
     if (engine.floating) view.reveal(engine.floating.frame);
     view.focus();
+  }
+
+  /** Float a signature. It belongs on the page, and never makes the page larger. */
+  stamp(picture: Bitmap): void {
+    const { store, view } = this.options;
+    if (!this.options.land()) return;
+    const { engine } = store;
+    if (engine.settings.tool !== 'select') store.selectTool('select');
+    store.tuckOptions();
+    engine.growsToFitFloating = false;
+    store.noteChange(engine.stamp(picture));
+    if (engine.floating) view.reveal(engine.floating.frame);
   }
 
   private async write(picture: Bitmap): Promise<boolean> {
@@ -113,7 +117,7 @@ export class Clipboard implements ClipboardActions {
     }
     try {
       // The promise goes in unresolved: Safari only allows a copy inside the key press.
-      const png = encodeImage(picture, 'png', { matte: store.engine.colours.background });
+      const png = codecs.encodeImage([picture, 'png', { matte: store.engine.colours.background }]);
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       return true;
     } catch {

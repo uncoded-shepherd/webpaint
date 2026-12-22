@@ -1,8 +1,24 @@
+import type * as PdfJs from 'pdfjs-dist';
 import type { Bitmap, PixelSize } from '@app/engine';
-import { notBuilt } from './notBuilt.ts';
+import { Bitmap as EngineBitmap, fromImageData } from '@app/engine';
+import { CodecError } from './errors.ts';
+import { asCodecError, requireFileSize, unreadable } from './limits.ts';
+import { createCanvas } from './native.ts';
+import { PdfAssets } from './pdfAssets.ts';
+import { MAXIMUM_PDF_PAGES, checkPdfStreams } from './pdfGuard.ts';
 
 /** 144 dpi: text stays legible and a letter page is under two megapixels. */
 export const PDF_RENDER_SCALE = 2;
+/** Below this a page is a drawing the size of a wall, and its text would be gone. */
+const MINIMUM_RENDER_SCALE = 0.125;
+
+/** A page that takes longer than this is broken, or made to never finish. */
+const DEADLINE_MS = 30_000;
+/**
+ * Drawing steps on one page. Parts can repeat each other, so a small file can ask for
+ * billions, and pdf.js keeps every one in memory.
+ */
+const MAXIMUM_STEPS = 1_000_000;
 
 /** What a document opened from a PDF keeps, so it can be written back as one. */
 export interface PdfSource {
@@ -19,11 +35,195 @@ export interface PdfSource {
 export interface OpenedPdf {
   readonly bitmap: Bitmap;
   readonly source: PdfSource;
+  /** Pictures that could not be drawn and left a gap. The user has to be told. */
+  readonly missingPictures: number;
 }
 
+/**
+ * The same page, about to be written from artwork scaled by `factor`. The extra
+ * pixels become a sharper page, not a larger one.
+ */
+export const resampledPdf = (source: PdfSource, factor: number): PdfSource =>
+  factor > 0 ? { ...source, renderScale: source.renderScale * factor } : source;
+
+/** The largest scale the canvas can hold, halving from 144 dpi, or `null`. */
+export function pdfRenderScale({ width, height }: PixelSize): number | null {
+  for (let scale = PDF_RENDER_SCALE; scale >= MINIMUM_RENDER_SCALE; scale /= 2) {
+    if (EngineBitmap.isSizeSupported(pixels(width * scale), pixels(height * scale))) return scale;
+  }
+  return null;
+}
+
+const pixels = (length: number): number => Math.max(1, Math.round(length));
+
 /** Draw one page onto white. Throws CodecError `locked`, `empty`, `tooLarge` or `unreadable`. */
-export function openPdf(_data: Uint8Array, _pageIndex = 0): Promise<OpenedPdf> {
-  return notBuilt('openPdf');
+export async function openPdf(data: Uint8Array, pageIndex = 0): Promise<OpenedPdf> {
+  requireFileSize(data.length);
+  checkPdfStreams(data);
+
+  const [pdfjs, { default: workerUrl }] = await Promise.all([
+    import('pdfjs-dist'),
+    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+  ]);
+  const port = new Worker(workerUrl, { type: 'module' });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stopped = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new CodecError('unreadable', 'This PDF page takes too long to draw.')),
+      DEADLINE_MS,
+    );
+    let steps = 0;
+    port.addEventListener(
+      'message',
+      ({ data }: MessageEvent<{ chunk?: { fnArray?: unknown[] } }>) => {
+        steps += data.chunk?.fnArray?.length ?? 0;
+        if (steps > MAXIMUM_STEPS) {
+          reject(new CodecError('tooLarge', 'This PDF page has too many parts to draw.'));
+        }
+      },
+    );
+    port.addEventListener('error', () => reject(new Error('The PDF reader did not start.')));
+  });
+
+  try {
+    return await Promise.race([stopped, draw(pdfjs, port, data, pageIndex)]);
+  } catch (error) {
+    if (error instanceof pdfjs.PasswordException) {
+      throw new CodecError(
+        'locked',
+        'This PDF is locked with a password. Save a copy without one, then open that.',
+        { cause: error },
+      );
+    }
+    throw asCodecError(error, 'This PDF is damaged, or it is not a PDF.');
+  } finally {
+    clearTimeout(timer);
+    // pdf.js would first wait for the work in hand, which may never end.
+    port.terminate();
+  }
+}
+
+async function draw(
+  pdfjs: typeof PdfJs,
+  port: Worker,
+  data: Uint8Array,
+  pageIndex: number,
+): Promise<OpenedPdf> {
+  const document = await pdfjs.getDocument({
+    // pdf.js hands its copy to the worker, which leaves the original empty.
+    data: data.slice(),
+    worker: new pdfjs.PDFWorker({ port: port as unknown as null, verbosity: 0 }),
+    verbosity: 0,
+    // Everything a file could use to reach out of its own page is off.
+    enableXfa: false,
+    useSystemFonts: false,
+    // No generated font faces: glyphs are drawn as outlines, as they must be in a worker.
+    disableFontFace: true,
+    disableWorkerRendering: true,
+    // The bundled files come through PdfAssets, never from an address.
+    useWorkerFetch: false,
+    BinaryDataFactory: PdfAssets,
+    CanvasFactory,
+    FilterFactory,
+    // One decoder for every browser.
+    isImageDecoderSupported: false,
+    maxImageSize: EngineBitmap.maximumPixelCount * 2,
+    canvasMaxAreaInBytes: EngineBitmap.maximumPixelCount * 4,
+  }).promise;
+
+  const pageCount = document.numPages;
+  if (pageCount < 1) throw new CodecError('empty', 'This PDF has no pages.');
+  if (pageCount > MAXIMUM_PDF_PAGES) {
+    throw new CodecError('tooLarge', 'This PDF has too many pages to open.');
+  }
+  // A page that is no longer there lands on the last one, not on an error.
+  const index = Math.min(Math.max(Math.trunc(pageIndex) || 0, 0), pageCount - 1);
+  const page = await document.getPage(index + 1);
+  const { width, height } = page.getViewport({ scale: 1 });
+  if (!(width >= 1 && height >= 1)) throw new CodecError('empty', 'This PDF page has no size.');
+  const renderScale = pdfRenderScale({ width, height });
+  if (renderScale === null) {
+    throw new CodecError(
+      'tooLarge',
+      `This PDF page is ${Math.round(width)} x ${Math.round(height)} points, which is too large to open.`,
+    );
+  }
+
+  const { canvas, context } = createCanvas(
+    pixels(width * renderScale),
+    pixels(height * renderScale),
+  );
+  // Paper is white. A page has no background of its own.
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({
+    canvas: null,
+    canvasContext: context as unknown as CanvasRenderingContext2D,
+    viewport: page.getViewport({ scale: renderScale }),
+    background: '#ffffff',
+  }).promise;
+  const image = context.getImageData(0, 0, canvas.width, canvas.height);
+  return {
+    bitmap: fromImageData(image),
+    source: { data, pageIndex: index, pageCount, pageSize: { width, height }, renderScale },
+    missingPictures: countMissing(page.objs) + countMissing(page.commonObjs),
+  };
+}
+
+/** pdf.js draws nothing for a picture it cannot decode, and keeps a null in its place. */
+const countMissing = (objects: Iterable<unknown>): number =>
+  [...(objects as Iterable<[string, unknown]>)].filter(
+    ([id, data]) => id.includes('img_') && data === null,
+  ).length;
+
+interface CanvasAndContext {
+  canvas: OffscreenCanvas | null;
+  context: OffscreenCanvasRenderingContext2D | null;
+}
+
+/** pdf.js makes its helper canvases through this. Its own version needs a page to live in. */
+class CanvasFactory {
+  private require(width: number, height: number): void {
+    if (!(width > 0 && height > 0 && width * height <= EngineBitmap.maximumPixelCount * 2)) {
+      throw unreadable('This PDF page needs a picture that is too large.');
+    }
+  }
+
+  create(width: number, height: number): CanvasAndContext {
+    this.require(width, height);
+    return createCanvas(width, height);
+  }
+
+  reset({ canvas }: CanvasAndContext, width: number, height: number): void {
+    this.require(width, height);
+    if (canvas) Object.assign(canvas, { width, height });
+  }
+
+  destroy(entry: CanvasAndContext): void {
+    // Gives the memory back now instead of whenever it is collected.
+    if (entry.canvas) Object.assign(entry.canvas, { width: 0, height: 0 });
+    entry.canvas = null;
+    entry.context = null;
+  }
+}
+
+/**
+ * pdf.js builds SVG filters in the page for a few effects. There is no page here,
+ * and it does the same sums itself when a filter is "none".
+ */
+class FilterFactory {
+  addFilter = (): string => 'none';
+  addHCMFilter = (): string => 'none';
+  addAlphaFilter = (): string => 'none';
+  addLuminosityFilter = (): string => 'none';
+  addKnockoutFilter = (): string => 'none';
+  addHighlightHCMFilter = (): string => 'none';
+  addSelectionHCMFilter = (): string => 'none';
+  addSelectionFilter = (): string => 'none';
+  createSelectionStyle = (): null => null;
+  destroy(): void {
+    // Nothing was made.
+  }
 }
 
 /**
@@ -31,6 +231,18 @@ export function openPdf(_data: Uint8Array, _pageIndex = 0): Promise<OpenedPdf> {
  * size and every other page is copied through unchanged; without one the result is
  * a single page at one point per pixel.
  */
-export function writePdf(_bitmap: Bitmap, _source?: PdfSource): Promise<Uint8Array> {
-  return notBuilt('writePdf');
+export async function writePdf(bitmap: Bitmap, source?: PdfSource): Promise<Uint8Array> {
+  if (source) {
+    requireFileSize(source.data.length);
+    checkPdfStreams(source.data);
+  }
+  const { buildPdf } = await import('./pdfWrite.ts');
+  try {
+    return await buildPdf(bitmap, source);
+  } catch (error) {
+    if (error instanceof CodecError) throw error;
+    throw new CodecError('encodeFailed', 'The page could not be written as PDF. Try PNG.', {
+      cause: error,
+    });
+  }
 }

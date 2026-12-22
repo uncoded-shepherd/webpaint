@@ -1,13 +1,14 @@
 import type { PdfSource } from '@app/codecs';
-import { FORMAT_INFO, encodeImage, openPdf, writeDocument, writePdf } from '@app/codecs';
+import { FORMAT_INFO, resampledPdf } from '@app/codecs';
 import { Bitmap, WHITE, fromImageData, scaled, toImageData } from '@app/engine';
 import { APP_NAME, DOCUMENT_EXTENSION, DOCUMENT_MIME_TYPE } from '../brand.ts';
 import type { Dialogs } from '../chrome/dialogs.ts';
 import type { ExportRequest, FileActions } from '../commands/actions.ts';
 import type { EditorStore } from '../state/store.ts';
+import { codecs } from './codecs.ts';
 import { download, safeFileName } from './download.ts';
 import type { Opened } from './open.ts';
-import { baseName, openingProblem, pickFile, readFile } from './open.ts';
+import { baseName, missingPicturesNote, openingProblem, pickFile, readFile } from './open.ts';
 
 export const NEW_CANVAS = { width: 1280, height: 800 } as const;
 const UNTITLED = 'Untitled';
@@ -84,19 +85,21 @@ export class Files implements FileActions {
     const before = store.revision;
     await this.attempt('Saving', 'The file could not be saved.', async () => {
       if (this.pdf) {
-        const bytes = await writePdf(store.engine.renderedCanvas(), this.pdf);
+        const bytes = await codecs.writePdf([store.engine.renderedCanvas(), this.pdf]);
         download(blobOf(bytes, FORMAT_INFO.pdf.mimeType), `${name}.pdf`);
       } else {
         const { foreground, background } = store.engine.colours;
-        const bytes = await writeDocument({
-          // Copies: the encoder runs on while the next stroke is drawn.
-          base: store.engine.canvas.clone(),
-          rendered: store.engine.renderedCanvas(),
-          foreground,
-          background,
-          palette: store.getState().palette,
-          textObjects: store.engine.textObjects,
-        });
+        const bytes = await codecs.writeDocument([
+          {
+            // Copies: the encoder runs on while the next stroke is drawn.
+            base: store.engine.canvas.clone(),
+            rendered: store.engine.renderedCanvas(),
+            foreground,
+            background,
+            palette: store.getState().palette,
+            textObjects: store.engine.textObjects,
+          },
+        ]);
         download(blobOf(bytes, DOCUMENT_MIME_TYPE), name + DOCUMENT_EXTENSION);
       }
       if (store.revision === before) store.markSaved();
@@ -119,13 +122,17 @@ export class Files implements FileActions {
       const blob =
         format === 'pdf'
           ? blobOf(
-              await writePdf(image, scale === 1 ? (this.pdf ?? undefined) : undefined),
+              await codecs.writePdf([
+                image,
+                ...(this.pdf ? [resampledPdf(this.pdf, scale)] : []),
+              ] as [Bitmap, PdfSource?]),
               mimeType,
             )
-          : await encodeImage(image, format, {
-              quality,
-              matte: store.engine.colours.background,
-            });
+          : await codecs.encodeImage([
+              image,
+              format,
+              { quality, matte: store.engine.colours.background },
+            ]);
       download(blob, name);
       if (store.revision === before) store.markSaved();
     });
@@ -149,9 +156,11 @@ export class Files implements FileActions {
     if (!this.options.land()) return;
     const { store, dialogs } = this.options;
     await this.attempt('Sharing', 'The picture could not be shared.', async () => {
-      const blob = await encodeImage(store.engine.renderedCanvas(), 'png', {
-        matte: store.engine.colours.background,
-      });
+      const blob = await codecs.encodeImage([
+        store.engine.renderedCanvas(),
+        'png',
+        { matte: store.engine.colours.background },
+      ]);
       const name = `${safeFileName(store.getState().documentName)}.png`;
       const files = [new File([blob], name, { type: blob.type })];
       if (!navigator.canShare({ files })) {
@@ -196,14 +205,17 @@ export class Files implements FileActions {
     const isEdited = store.revision !== this.pageRevision;
     const wasUnsaved = store.getState().isUnsaved;
     await this.attempt('Turning the page', 'That page could not be opened.', async () => {
-      const data = isEdited ? await writePdf(store.engine.renderedCanvas(), pdf) : pdf.data;
-      const { bitmap, source } = await openPdf(data, index);
+      const data = isEdited
+        ? await codecs.writePdf([store.engine.renderedCanvas(), pdf])
+        : pdf.data;
+      const { bitmap, source, missingPictures } = await codecs.openPdf([data, index]);
       this.pdf = source;
       store.noteChange(store.engine.reset(bitmap));
       if (!wasUnsaved) store.markSaved();
       this.pageRevision = store.revision;
       this.notePage();
       this.options.onReplaced();
+      if (missingPictures > 0) this.options.dialogs.report(...missingPicturesNote(missingPictures));
     });
   }
 
@@ -225,6 +237,9 @@ export class Files implements FileActions {
       dialogs.setBusy('Opening');
       const { opened, name } = await read();
       this.show(opened, name);
+      if (opened.kind === 'pdf' && opened.missingPictures > 0) {
+        dialogs.report(...missingPicturesNote(opened.missingPictures));
+      }
     } catch (error) {
       if (!isRefusal(error)) dialogs.report(...openingProblem(error));
     } finally {

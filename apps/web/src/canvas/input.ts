@@ -252,7 +252,7 @@ export class PointerInput {
       view.textLayer?.release(at, event);
       view.refreshOverlay();
     } else if (mode.kind === 'stroke') {
-      view.commit(view.store.engine.endStroke(at, event.shiftKey));
+      this.endStroke(at, event.shiftKey);
     }
     if (event.pointerType === 'touch') view.setPointer(null);
     this.showCursor();
@@ -266,10 +266,20 @@ export class PointerInput {
     this.activePointer = -1;
     this.mode = IDLE;
     this.stopSpraying();
-    if (mode.kind === 'stroke') view.commit(view.store.engine.endStroke());
+    if (mode.kind === 'stroke') this.endStroke();
     if (mode.kind === 'text') view.textLayer?.cancel();
     this.showCursor();
   };
+
+  private endStroke(at?: PixelPoint, isConstrained = false): void {
+    const { view } = this;
+    const { engine } = view.store;
+    // A finished marquee is no change to the picture.
+    const isEdit = engine.settings.tool !== 'select' || engine.isMovingContent;
+    const dirty = engine.endStroke(at, isConstrained);
+    if (isEdit) view.commit(dirty);
+    else view.commitVisual(dirty);
+  }
 
   private isStroking(): boolean {
     return this.mode.kind === 'stroke';
@@ -299,7 +309,8 @@ export class PointerInput {
     }
     if (!options.text.finishEditing()) return;
     view.focus();
-    store.setOptionsOpen(tool === 'text');
+    if (tool === 'text') store.setOptionsOpen(true);
+    else store.tuckOptions();
     view.setPointer(at);
 
     // Alt samples with any tool. Instant Alpha has its own use for it.
@@ -319,8 +330,13 @@ export class PointerInput {
           ? 'subtract'
           : 'replace';
     this.isShiftHeld = event.shiftKey;
+    // A lifted selection may be dragged past the edge; only a paste decides otherwise.
+    if (!engine.floating) engine.growsToFitFloating = true;
+    const wasFloating = engine.floating !== null;
     const dirty = engine.beginStroke(at, button, operation);
-    if (tool === 'select') view.commitVisual(dirty);
+    // A press beside floating content lands it, and that is an edit. A marquee is not.
+    const hasLanded = wasFloating && engine.floating === null;
+    if (tool === 'select' && !hasLanded) view.commitVisual(dirty);
     else view.commit(dirty);
     if (tool === 'eyedropper') store.rememberColour(button);
     if (tool === 'shape' && shapeKind === 'polygon' && clicks > 1) {

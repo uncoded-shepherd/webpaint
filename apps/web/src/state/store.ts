@@ -40,6 +40,8 @@ export interface AppState {
   readonly nextBadgeNumber: number;
   readonly hasCloneSource: boolean;
   readonly isEditingText: boolean;
+  /** There is text that can still be edited. */
+  readonly hasText: boolean;
   /** The active tool's options panel. */
   readonly isOptionsOpen: boolean;
   /** Without an extension. */
@@ -93,6 +95,10 @@ export interface EditorStore {
   setEditingText(isEditing: boolean): void;
   setDocumentName(name: string): void;
   setOptionsOpen(isOpen: boolean): void;
+  /** Wide windows have room for the options next to the canvas, narrow ones lay them over it. */
+  setOptionsDocked(isDocked: boolean): void;
+  /** Out of the way of the picture, where they lie over it. */
+  tuckOptions(): void;
   setPage(page: PageInfo | null): void;
   setShowsPixelGrid(isShown: boolean): void;
   setRailEdge(edge: RailEdge): void;

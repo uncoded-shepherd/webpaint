@@ -7,7 +7,8 @@ say.
 
 Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 `web/commands` is `apps/web/test/commands.test.ts`, `e2e/smoke` is
-`apps/web/e2e/smoke.spec.ts`.
+`apps/web/e2e/smoke.spec.ts`. `codecs/images` and `codecs/pdf` are the browser tests in
+`packages/codecs/e2e/`; `codecs/document` is in `packages/codecs/test/`.
 
 ## 1. Principles
 
@@ -37,43 +38,43 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 - [x] Spray keeps going while the pointer holds still (e2e/drawing)
 - [x] Flow shows only for spray (e2e/chrome)
 - [x] Highlighter: arming raises a smaller size to 4 and gives it back on leaving (web/editorStore)
-- [ ] Highlighter: overlapping passes within one stroke never darken; opacity 0.05 to 1; preset inks
-- [ ] Clone: click sets the source, drag paints; the offset is aligned across strokes
-- [ ] Clone: reads the canvas from before the stroke, skips sources off the canvas, honors the selection, opacity 0.1 to 1
-- [ ] Soften: second mode of the Clone cell; holding still changes nothing more; strength 0.15 to 0.85
+- [ ] Highlighter: overlapping passes within one stroke never darken; opacity 0.05 to 1 (effects); preset inks are missing
+- [x] Clone: click sets the source, drag paints; the offset is aligned across strokes (effects)
+- [x] Clone: reads the canvas from before the stroke, skips sources off the canvas, honors the selection, opacity 0.1 to 1 (effects, selection)
+- [x] Soften: second mode of the Clone cell; holding still changes nothing more; strength 0.15 to 0.85 (effects)
 - [x] Eraser: paints Colour 2, and Colour 1 with the right button (paintEngine)
 - [ ] Shape: `U` arms it, `A` arms it with Arrow, `Alt+1` to `Alt+9` pick the first nine
 - [ ] Text: see section 6
-- [ ] Step badge: 1, 2, 3 in Colour 1 with a contrasting numeral, sized by the brush size
+- [x] Step badge: 1, 2, 3 in Colour 1 with a contrasting numeral, sized by the brush size (shapes)
 - [ ] Step badge: the options set the next number and restart at 1
 - [x] Fill: iterative scanline fill; the UI tolerance stops at 32; a fill with the color already there does nothing (raster, tools, paintEngine)
 - [x] Eyedropper: Colour 1, or Colour 2 with the right button; never an undo step (paintEngine)
 - [x] Hold `Alt` with any tool to sample without switching (e2e/drawing)
-- [ ] Select: rectangle, ellipse and lasso
-- [ ] Select: Instant Alpha with a tolerance; `Shift` adds, `Alt` subtracts; Make transparent applies it
+- [x] Select: rectangle, ellipse and lasso (selection)
+- [ ] Select: Instant Alpha with a tolerance; `Shift` adds, `Alt` subtracts; Make transparent applies it (the engine does all of it, selection; the keys are missing)
 - [ ] The marching ants follow the pixel mask
-- [ ] Pixelate: block size 4 to 48
-- [ ] Spotlight: dims the outside 10 to 90% (default 45%), 10 px corner radius, keeps alpha, ignores drags under 8 px
+- [x] Pixelate: block size 4 to 48 (effects)
+- [x] Spotlight: dims the outside 10 to 90% (default 45%), 10 px corner radius, keeps alpha, ignores drags under 8 px (effects)
 - [x] Every tool has its own key and is armed by it (tools, web/commands)
 
 Selections and floating content:
 
-- [ ] Dragging inside a marquee lifts it and moves it, backfilled with Colour 2
-- [ ] Floating: drag moves, arrows nudge 1 px, handles resize, `Shift` keeps proportions
+- [x] Dragging inside a marquee lifts it and moves it, backfilled with Colour 2 (selection)
+- [ ] Floating: drag moves, arrows nudge 1 px, handles resize, `Shift` keeps proportions (the engine does all of it, floating; the arrow keys are missing)
 - [ ] Floating: `Enter` lands it, `Escape` discards it
-- [ ] Floating content keeps its original pixels, so shrinking and growing back loses nothing
-- [ ] Snap to grid (`Mod+Shift+'`) at 8/16/32/64, off by default
+- [x] Floating content keeps its original pixels, so shrinking and growing back loses nothing (floating)
+- [ ] Snap to grid (`Mod+Shift+'`) at 8/16/32/64, off by default (the engine does it, selection and shapes; the command is missing)
 
 ## 4. Shapes
 
-- [ ] All 15: line, curve, arrow, rectangle, rounded rectangle, ellipse, triangle, right triangle, diamond, pentagon, hexagon, five-point star, six-point star, speech bubble, polygon
-- [ ] Curve: chord, then a bend that lies on the curve (raster has the curve; the tool is missing)
+- [x] All 15: line, curve, arrow, rectangle, rounded rectangle, ellipse, triangle, right triangle, diamond, pentagon, hexagon, five-point star, six-point star, speech bubble, polygon (shapes)
+- [x] Curve: chord, then a bend that lies on the curve (shapes)
 - [ ] Polygon: a corner per click, closes on the first corner or `Enter`; under 3 corners leaves nothing
 - [ ] Pending shapes: no undo step until finished, then exactly one; `Escape` leaves no trace; any other action commits
-- [ ] The speech bubble's outline is open where the tail joins
-- [ ] Regular shapes stretch with the drag rect
-- [ ] Options: weight, solid/dashed/dotted, outline/fill/both, corner radius, Edges
-- [ ] Colors: outline, fill and both use the pair as in the spec; right-drag swaps it
+- [x] The speech bubble's outline is open where the tail joins (shapes)
+- [x] Regular shapes stretch with the drag rect (tools, shapes)
+- [x] Options: weight, solid/dashed/dotted, outline/fill/both, corner radius, Edges (shapes)
+- [x] Colors: outline, fill and both use the pair as in the spec; right-drag swaps it (shapes)
 - [ ] `Shift`: 45-degree lines, squares, circles
 
 ## 5. Color
@@ -92,7 +93,7 @@ Selections and floating content:
 - [ ] Font, size, color, bold, italic and underline per range
 - [ ] Handles resize and rewrap; `Mod`-drag or the outer edge moves the box
 - [ ] `Mod+Enter` finishes, `Escape` reverts
-- [ ] Raster edits that touch a box bake it, and undo brings the editable box back
+- [x] Raster edits that touch a box bake it, and undo brings the editable box back
 - [ ] Exports flatten all text
 - [ ] Bundled fonts, system stacks and installed fonts where the browser offers them
 - [ ] IME, dead keys and emoji
@@ -108,13 +109,13 @@ Selections and floating content:
 
 ## 8. Image commands
 
-- [ ] Flip both ways, rotate 90 degrees either way and 180
-- [ ] Invert colors, honoring the selection (without a selection: paintEngine)
+- [ ] Flip both ways, rotate 90 degrees either way and 180 (transform; the commands are missing)
+- [x] Invert colors, honoring the selection (paintEngine, selection)
 - [x] Clear image (paintEngine)
-- [ ] Image size
-- [ ] Crop to selection (`Mod+K`), to the shape of a lasso
-- [ ] Trim borders (`Mod+Shift+T`), tolerance 6
-- [ ] Remove Background: from the corners, tolerance 24, declines with an explanation
+- [ ] Image size (scaling: transform; the dialog is missing)
+- [ ] Crop to selection (`Mod+K`), to the shape of a lasso (imageCommands; the key is missing)
+- [ ] Trim borders (`Mod+Shift+T`), tolerance 6 (transform, imageCommands; the key is missing)
+- [ ] Remove Background: from the corners, tolerance 24, declines with an explanation (imageCommands; the message is missing)
 - [x] A size change is one undo step and the steps before it survive (paintEngine)
 - [x] A canvas holds at most 33,554,432 pixels (pixels)
 - [ ] Larger images are refused with a clear message
@@ -131,30 +132,30 @@ Selections and floating content:
 
 - [ ] Opens from the header, the Tools menu and `Ctrl+Mod+S`
 - [ ] Sign in a pad or import a photo or scan
-- [ ] Ink is keyed as the reference's `InkExtractor` does it
-- [ ] Arrives floating, at most 40% of the canvas, inset from the lower right, never growing the canvas
+- [x] Ink is keyed as the reference's `InkExtractor` does it (inkExtractor)
+- [x] Arrives floating, at most 40% of the canvas, inset from the lower right, never growing the canvas (floating)
 - [ ] The ink takes Colour 1; a light Colour 1 falls back to black
-- [ ] A nearly blank or nearly dark image is reported, not keyed
+- [ ] A nearly blank or nearly dark image is reported, not keyed (inkExtractor; the message is missing)
 - [ ] Saved signatures stay in this browser and can be deleted
 
 ## 11. Files
 
 - [ ] Open by picker, drop or paste, decoded in the browser
-- [ ] Opens PNG, JPEG, GIF, WebP, AVIF, BMP, TIFF, ICO, PDF, `.webpaint`, and HEIC where the browser can
+- [ ] Opens PNG, JPEG, GIF, WebP, AVIF, BMP, TIFF, ICO, PDF, `.webpaint`, and HEIC where the browser can (decoding tested in codecs/images, codecs/pdf and codecs/document; the open command is missing)
 - [ ] Save (`Mod+S`) downloads `<name>.webpaint`
 - [ ] Export (`Mod+Shift+E`): format, scale and quality, then a download
-- [ ] Exports PNG
-- [ ] Exports JPEG, flattened onto Colour 2
-- [ ] Exports WebP only where the browser really does
-- [ ] Exports AVIF
-- [ ] Exports GIF
-- [ ] Exports TIFF
-- [ ] Exports BMP, flattened onto Colour 2
-- [ ] Exports ICO, 16 to 256
-- [ ] Exports PDF
-- [ ] Only formats this browser can encode are offered
-- [ ] `.webpaint` is a zip of `canvas.png`, `base.png` and `document.json`
-- [ ] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo
+- [ ] Exports PNG (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports JPEG, flattened onto Colour 2 (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports WebP only where the browser really does (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports AVIF (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports GIF (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports TIFF (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports BMP, flattened onto Colour 2 (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports ICO, 16 to 256 (encoding tested in codecs/bmpIco; the dialog is missing)
+- [ ] Exports PDF (writing tested in codecs/pdf; the dialog is missing)
+- [ ] Only formats this browser can encode are offered (the list is tested in codecs/images; the dialog is missing)
+- [x] `.webpaint` is a zip of `canvas.png`, `base.png` and `document.json` (codecs/document, codecs/images)
+- [ ] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo (the first three are tested in codecs/pdf; the page control is missing)
 - [ ] Crash recovery in this browser, offered on the next visit, cleared by saving or discarding
 - [x] Leaving with unsaved changes asks first (e2e/chrome)
 - [x] Nothing in the build can write to the file system (rules, build)
@@ -192,13 +193,30 @@ Beyond the lines marked [WEB] in the spec:
 - **The last gap of a brush stroke** is drawn once, on release. The reference draws it again, which darkens the end of a translucent stroke.
 - **A press while a stroke is open** (the release was lost) lands that stroke where it was. The reference also draws a line to the new press.
 - **Settings are read at the press.** Changing them during a stroke affects the next one.
-- **The undo budget** follows the canvas like the reference's (12 canvases, 32 to 256 MB). A step that replaces the whole canvas holds one canvas and not two.
+- **A drag that ends where it began** draws nothing for a shape and for Pixelate. The reference leaves a dot, and a step in the history.
+- **A translucent shape is one tone.** The reference darkens it where its pieces overlap: corners, dots along a dashed line, the arrow's head.
+- **Dashes run on** round corners, along curves and along ellipses, and an arrow's shaft takes them. The reference starts the pattern again at every short piece, so a dashed curve looks solid.
+- **Smooth edges** also cover curves, ellipses, rounded corners and shapes with no outline.
+- **A shape with no outline fills the whole drag.** The reference leaves a margin as wide as the brush, and nothing at all with a large one.
+- **A fill always meets its outline**, also with thick and rounded ones.
+- **A polygon closes from its last corner.** With `Enter`, the reference also keeps the side that was following the pointer.
+- **A badge dropped off the canvas** uses up no number.
+- **The undo budget** follows the canvas like the reference's (12 canvases, 32 to 256 MB). A step that changes the whole canvas holds one canvas and not two.
+- **Text is baked by the edit that changes it**, or by one that changes a box overlapping it. The reference goes by the edit's bounding box, so a frame drawn round a text box bakes it untouched.
+- **A click inside a marquee** leaves it alone. The reference lifts the pixels at the press, which puts a "Cut" in the history. They are lifted here when the pointer moves.
+- **`Escape` during a drag with Select** goes back to the press: the old marquee returns, a lifted selection is put back, and floating content goes back to where it was.
+- **Crop and Trim keep text editable** when no box lies across the new edge. The reference always turns it into pixels.
+- **Pasted content that grows the canvas** turns the text it lands on into pixels, as it does on a canvas that stays the same size. The reference leaves that text on top.
+- **Rotating by an angle and skewing** keep the transparent parts of the picture transparent. The reference shows the fill color through them.
+- **A skew that would fold the picture into a line** is refused.
 
 ## Not ported
 
 Reference tests with nothing to test here:
 
 - `PerformanceTests`, "A small Core Graphics mark does not copy the whole canvas": there is no Core Graphics.
+- `PDFCodecTests`, the four about writing to disk (staging, in-place fallback, overwriting): every save is a download.
+- `DocumentTests`, the four about symlinks and special files in a package: ours is one zip file, and its entries are only ever read by name.
 
 Tests that wait for the feature they cover are not listed: the open lines above
 stand for them.

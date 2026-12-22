@@ -1,8 +1,9 @@
 import type { ExportFormat } from '@app/codecs';
-import { FORMAT_INFO, probeCapabilities } from '@app/codecs';
+import { FORMAT_INFO } from '@app/codecs';
 import { Bitmap } from '@app/engine';
 import { useEffect, useState } from 'react';
 import { useEditor } from '../editor.ts';
+import { codecs } from '../io/codecs.ts';
 import { scaledSize } from '../io/files.ts';
 import { useAppState } from '../state/storeContext.ts';
 import { Choice, Slider } from './controls.tsx';
@@ -33,9 +34,13 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
 
   useEffect(() => {
     let isOpen = true;
-    void probeCapabilities().then(({ encode }) => {
-      if (isOpen) setFormats(encode);
-    });
+    void codecs.probeCapabilities([]).then(
+      ({ encode }) => {
+        if (isOpen) setFormats(encode);
+      },
+      // PNG is always there.
+      () => undefined,
+    );
     return () => {
       isOpen = false;
     };

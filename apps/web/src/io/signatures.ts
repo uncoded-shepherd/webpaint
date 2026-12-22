@@ -1,4 +1,3 @@
-import { decodeImage, encodeImage } from '@app/codecs';
 import type { Bitmap, PaintColour } from '@app/engine';
 import {
   COLOUR_BLACK,
@@ -7,6 +6,7 @@ import {
   extractInk,
   prefersDarkContrast,
 } from '@app/engine';
+import { codecs } from './codecs.ts';
 import { bytesOf } from './open.ts';
 import { Table } from './database.ts';
 
@@ -34,7 +34,7 @@ export async function savedSignatures(): Promise<Signature[]> {
     stored.map(async ({ id, png }) => {
       try {
         const blob = new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' });
-        return { id, picture: await decodeImage(blob) };
+        return { id, picture: await codecs.decodeImage([blob]) };
       } catch {
         return null;
       }
@@ -44,7 +44,7 @@ export async function savedSignatures(): Promise<Signature[]> {
 }
 
 export async function saveSignature(picture: Bitmap): Promise<void> {
-  const blob = await encodeImage(picture, 'png', { matte: COLOUR_WHITE });
+  const blob = await codecs.encodeImage([picture, 'png', { matte: COLOUR_WHITE }]);
   await table.put({
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
     createdAt: Date.now(),

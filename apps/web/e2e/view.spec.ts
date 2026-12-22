@@ -87,6 +87,32 @@ const overlayInk = (at: { x: number; y: number; reach: number }) =>
     );
   });
 
+test('Below 100% pixels are averaged, from 100% each is itself', async ({ app }) => {
+  await app.press('p');
+  await app.press('b');
+  await app.page.getByRole('slider', { name: 'Size' }).fill('3');
+  await app.press('ControlOrMeta+0');
+  await app.drag([
+    { x: 500, y: 300 },
+    { x: 700, y: 400 },
+  ]);
+  const greys = () =>
+    app.page.evaluate(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const layer = document.querySelector<HTMLCanvasElement>('.layer.picture')!;
+      const { data } = layer.getContext('2d')!.getImageData(0, 0, layer.width, layer.height);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] === 255 && data[i]! > 20 && data[i]! < 235) count += 1;
+      }
+      return count;
+    });
+  expect(await greys(), 'at 100%').toBe(0);
+  await app.press('ControlOrMeta+-');
+  expect(await app.zoom()).toBeLessThan(1);
+  expect(await greys(), 'below').toBeGreaterThan(50);
+});
+
 test('The pixel grid shows from 400% and can be turned off', async ({ app }) => {
   await app.press('ControlOrMeta+0');
   const ink = async () => {

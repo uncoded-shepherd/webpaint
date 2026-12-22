@@ -67,7 +67,10 @@ export function stamp(bitmap: Bitmap, brush: Brush, colour: Rgba8, at: PixelPoin
   return target;
 }
 
-/** Bresenham, stamping the tip at every step. */
+/**
+ * Bresenham, stamping the tip at every step. `dashFrom` is how far along a longer
+ * path `a` is, so a pattern runs on through a corner instead of starting again.
+ */
 export function strokeLine(
   bitmap: Bitmap,
   a: PixelPoint,
@@ -75,6 +78,7 @@ export function strokeLine(
   brush: Brush,
   colour: Rgba8,
   dash: StrokeDash = 'solid',
+  dashFrom?: number,
 ): PixelRect {
   // Always walked from the upper end, or the error term picks different pixels
   // for the same line drawn backwards.
@@ -90,9 +94,12 @@ export function strokeLine(
   const sy = start.y < end.y ? 1 : -1;
   let err = dx + dy;
   const runs = dashRuns(dash, brush.size);
+  const steps = Math.max(dx, -dy);
+  const along = (step: number): number =>
+    dashFrom === undefined ? step : dashFrom + (reversed ? steps - step : step);
 
   for (let step = 0; ; step++) {
-    if (!runs || step % (runs.on + runs.off) < runs.on) {
+    if (!runs || along(step) % (runs.on + runs.off) < runs.on) {
       dirty = unionRects(dirty, stamp(bitmap, brush, colour, { x, y }));
     }
     if (x === end.x && y === end.y) return dirty;
@@ -108,7 +115,11 @@ export function strokeLine(
   }
 }
 
-/** An antialiased segment with round caps, the same drawn from either end. */
+/**
+ * An antialiased segment with round caps, the same drawn from either end. The
+ * only raster call whose points may lie between pixels: a curve needs that, or
+ * its short pieces wobble.
+ */
 export function strokeSegmentSmooth(
   bitmap: Bitmap,
   a: PixelPoint,
@@ -116,6 +127,7 @@ export function strokeSegmentSmooth(
   width: number,
   colour: Rgba8,
   dash: StrokeDash = 'solid',
+  dashFrom = 0,
 ): PixelRect {
   const weight = Math.max(1, width);
   const half = weight / 2;
@@ -131,12 +143,14 @@ export function strokeSegmentSmooth(
 
   // The partial coverage lives in the pixel beyond the geometric edge.
   const pad = Math.ceil(half) + 1;
+  const left = Math.floor(Math.min(a.x, b.x));
+  const top = Math.floor(Math.min(a.y, b.y));
   const box = intersectRects(
     {
-      x: Math.min(a.x, b.x) - pad,
-      y: Math.min(a.y, b.y) - pad,
-      width: Math.abs(a.x - b.x) + 1 + pad * 2,
-      height: Math.abs(a.y - b.y) + 1 + pad * 2,
+      x: left - pad,
+      y: top - pad,
+      width: Math.ceil(Math.max(a.x, b.x)) - left + 1 + pad * 2,
+      height: Math.ceil(Math.max(a.y, b.y)) - top + 1 + pad * 2,
     },
     bitmap.bounds,
   );
@@ -182,7 +196,7 @@ export function strokeSegmentSmooth(
       const coverage = Math.min(1, half + 0.5 - Math.sqrt(dx * dx + dy * dy));
       if (coverage <= 0) continue;
       // By arc length, so the pattern has the same density at every angle.
-      if (runs && Math.trunc(t * length) % (runs.on + runs.off) >= runs.on) continue;
+      if (runs && Math.trunc(dashFrom + t * length) % (runs.on + runs.off) >= runs.on) continue;
 
       const i = y * bitmap.width + x;
       if (alpha === 0) {
@@ -244,7 +258,7 @@ export interface StrokeOptions {
   readonly smooth?: boolean;
 }
 
-/** Straight segments through the points; one point is a single stamp. */
+/** Straight segments through the points; one point is a single stamp. Dashes run round corners. */
 export function strokePolyline(
   bitmap: Bitmap,
   points: readonly PixelPoint[],
@@ -257,10 +271,16 @@ export function strokePolyline(
   if (!first) return EMPTY_RECT;
   if (points.length === 1) return stamp(bitmap, brush, colour, first);
 
-  const segment = (from: PixelPoint, to: PixelPoint): PixelRect =>
-    smooth
-      ? strokeSegmentSmooth(bitmap, from, to, brush.size, colour, dash)
-      : strokeLine(bitmap, from, to, brush, colour, dash);
+  let run = 0;
+  const segment = (from: PixelPoint, to: PixelPoint): PixelRect => {
+    const start = run;
+    const dx = Math.abs(to.x - from.x);
+    const dy = Math.abs(to.y - from.y);
+    run += smooth ? Math.sqrt(dx * dx + dy * dy) : Math.max(dx, dy);
+    return smooth
+      ? strokeSegmentSmooth(bitmap, from, to, brush.size, colour, dash, start)
+      : strokeLine(bitmap, from, to, brush, colour, dash, start);
+  };
 
   let dirty = EMPTY_RECT;
   for (let i = 1; i < points.length; i++) {
@@ -300,17 +320,8 @@ export function fillRect(bitmap: Bitmap, rect: PixelRect, colour: Rgba8): PixelR
 }
 
 /** Fill `x0 ..< x1` of one row. */
-function fillRow(
-  bitmap: Bitmap,
-  x0: number,
-  x1: number,
-  y: number,
-  colour: Rgba8,
-  clip?: PixelRect,
-): PixelRect {
-  if (x1 <= x0) return EMPTY_RECT;
-  const row = { x: x0, y, width: x1 - x0, height: 1 };
-  return fillRect(bitmap, clip ? intersectRects(row, clip) : row, colour);
+function fillRow(bitmap: Bitmap, x0: number, x1: number, y: number, colour: Rgba8): PixelRect {
+  return x1 <= x0 ? EMPTY_RECT : fillRect(bitmap, { x: x0, y, width: x1 - x0, height: 1 }, colour);
 }
 
 /** The `[from, to)` span of each row of the inscribed ellipse; `null` where it is empty. */
@@ -331,16 +342,11 @@ function ellipseSpans(rect: PixelRect): (readonly [number, number] | null)[] {
   });
 }
 
-export function fillEllipse(
-  bitmap: Bitmap,
-  rect: PixelRect,
-  colour: Rgba8,
-  clip?: PixelRect,
-): PixelRect {
+export function fillEllipse(bitmap: Bitmap, rect: PixelRect, colour: Rgba8): PixelRect {
   let dirty = EMPTY_RECT;
   ellipseSpans(rect).forEach((span, row) => {
     if (span) {
-      dirty = unionRects(dirty, fillRow(bitmap, span[0], span[1], rect.y + row, colour, clip));
+      dirty = unionRects(dirty, fillRow(bitmap, span[0], span[1], rect.y + row, colour));
     }
   });
   return dirty;
@@ -355,24 +361,27 @@ export function strokeEllipse(
   rect: PixelRect,
   brush: Brush,
   colour: Rgba8,
-  { clip, dash = 'solid' }: { readonly clip?: PixelRect; readonly dash?: StrokeDash } = {},
+  { dash = 'solid', smooth = false }: StrokeOptions = {},
 ): PixelRect {
   if (isEmptyRect(rect)) return EMPTY_RECT;
 
   // Row spans know nothing about distance along the outline and would dash it
-  // into horizontal stripes, so a dashed ellipse is walked as a polyline.
-  if (dash !== 'solid') {
-    const steps = Math.max(24, (rect.width + rect.height) >> 1);
-    const rx = (rect.width - 1) / 2;
-    const ry = (rect.height - 1) / 2;
+  // into horizontal stripes, and they have no partial coverage either.
+  const outline = Math.min(brush.size, rect.width, rect.height);
+  if (dash !== 'solid' || (smooth && outline < Math.min(rect.width, rect.height))) {
+    // The line runs down the middle of the ring.
+    const rx = (rect.width - outline) / 2;
+    const ry = (rect.height - outline) / 2;
+    const cx = rect.x + (rect.width - 1) / 2;
+    const cy = rect.y + (rect.height - 1) / 2;
+    const whole = (v: number): number => (smooth ? v : roundAway(v));
+    const steps = Math.max(24, Math.min(720, (rect.width + rect.height) >> 2));
     const points = Array.from({ length: steps }, (_, step) => {
       const angle = (2 * Math.PI * step) / steps;
-      return {
-        x: roundAway(rect.x + rx + Math.cos(angle) * rx),
-        y: roundAway(rect.y + ry + Math.sin(angle) * ry),
-      };
+      return { x: whole(cx + Math.cos(angle) * rx), y: whole(cy + Math.sin(angle) * ry) };
     });
-    return strokePolyline(bitmap, points, brush, colour, true, { dash });
+    const tip = outline < brush.size ? new Brush(brush.shape, outline) : brush;
+    return strokePolyline(bitmap, points, tip, colour, true, { dash, smooth });
   }
 
   const innerRect = insetRect(rect, brush.size);
@@ -383,10 +392,10 @@ export function strokeEllipse(
     const y = rect.y + row;
     const hole = inner[y - innerRect.y];
     if (hole) {
-      dirty = unionRects(dirty, fillRow(bitmap, span[0], hole[0], y, colour, clip));
-      dirty = unionRects(dirty, fillRow(bitmap, hole[1], span[1], y, colour, clip));
+      dirty = unionRects(dirty, fillRow(bitmap, span[0], hole[0], y, colour));
+      dirty = unionRects(dirty, fillRow(bitmap, hole[1], span[1], y, colour));
     } else {
-      dirty = unionRects(dirty, fillRow(bitmap, span[0], span[1], y, colour, clip));
+      dirty = unionRects(dirty, fillRow(bitmap, span[0], span[1], y, colour));
     }
   });
   return dirty;
@@ -405,7 +414,7 @@ export function fillPolygon(
     top = Math.min(top, y);
     bottom = Math.max(bottom, y);
   }
-  top = Math.max(0, top);
+  top = Math.max(0, Math.floor(top));
   bottom = Math.min(bitmap.height - 1, bottom);
 
   let dirty = EMPTY_RECT;
@@ -434,7 +443,7 @@ export function strokeArrow(
   b: PixelPoint,
   brush: Brush,
   colour: Rgba8,
-  smooth = false,
+  { dash = 'solid', smooth = false }: StrokeOptions = {},
 ): PixelRect {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -451,8 +460,8 @@ export function strokeArrow(
 
   const shaftEnd = { x: roundAway(baseX), y: roundAway(baseY) };
   const shaft = smooth
-    ? strokeSegmentSmooth(bitmap, a, shaftEnd, brush.size, colour)
-    : strokeLine(bitmap, a, shaftEnd, brush, colour);
+    ? strokeSegmentSmooth(bitmap, a, shaftEnd, brush.size, colour, dash)
+    : strokeLine(bitmap, a, shaftEnd, brush, colour, dash);
   const head = [
     b,
     { x: roundAway(baseX - uy * headHalfWidth), y: roundAway(baseY + ux * headHalfWidth) },
@@ -472,7 +481,7 @@ export function strokeCurve(
   b: PixelPoint,
   brush: Brush,
   colour: Rgba8,
-  dash: StrokeDash = 'solid',
+  options: StrokeOptions = {},
 ): PixelRect {
   const control = {
     x: 2 * through.x - Math.trunc((a.x + b.x) / 2),
@@ -488,11 +497,13 @@ export function strokeCurve(
   const points = Array.from({ length: steps + 1 }, (_, step) => {
     const t = step / steps;
     const u = 1 - t;
-    const axis = (p: number, c: number, q: number): number =>
-      roundAway(u * u * p + 2 * u * t * c + t * t * q);
+    const axis = (p: number, c: number, q: number): number => {
+      const v = u * u * p + 2 * u * t * c + t * t * q;
+      return options.smooth ? v : roundAway(v);
+    };
     return { x: axis(a.x, control.x, b.x), y: axis(a.y, control.y, b.y) };
   });
-  return strokePolyline(bitmap, points, brush, colour, false, { dash });
+  return strokePolyline(bitmap, points, brush, colour, false, options);
 }
 
 /** One puff: loose dots inside the tip. More density is more dots, not stronger ones. */

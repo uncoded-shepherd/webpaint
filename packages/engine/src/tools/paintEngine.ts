@@ -1,10 +1,19 @@
 import type { PaintColour } from '../colour/paintColour.ts';
-import { colourFromPixel, colourToPixel } from '../colour/paintColour.ts';
+import {
+  COLOUR_BLACK,
+  COLOUR_WHITE,
+  colourFromPixel,
+  colourToPixel,
+  prefersDarkContrast,
+} from '../colour/paintColour.ts';
 import type { ColourPair, PointerButton } from '../colour/palette.ts';
 import { DEFAULT_COLOURS, colourForButton, erasureColour } from '../colour/palette.ts';
+import { pixelate } from '../image/pixelate.ts';
+import { spotlight, spotlightArea } from '../image/spotlight.ts';
+import { areaInsideBorder, canvasGrown, cropped } from '../image/transform.ts';
 import { notBuilt } from '../notBuilt.ts';
 import type { Bitmap } from '../pixels/bitmap.ts';
-import type { Brush } from '../pixels/brush.ts';
+import { Brush } from '../pixels/brush.ts';
 import type {
   DirtyRect,
   PixelPoint,
@@ -12,11 +21,31 @@ import type {
   PixelSize,
   RectHandle,
 } from '../pixels/geometry.ts';
-import { EMPTY_RECT, asDirty, unionDirty, unionRects } from '../pixels/geometry.ts';
-import { clampInt } from '../pixels/numbers.ts';
+import {
+  EMPTY_RECT,
+  asDirty,
+  dragHandle,
+  handleAt,
+  handleCentre,
+  insetRect,
+  intersectRects,
+  isEmptyRect,
+  isNear,
+  point,
+  pointsEqual,
+  rectArea,
+  rectContains,
+  rectFromCorners,
+  rectsEqual,
+  unionDirty,
+  unionRects,
+} from '../pixels/geometry.ts';
+import { clamp, clampInt } from '../pixels/numbers.ts';
 import {
   catmullRom,
+  fillEllipse,
   floodFill,
+  floodSelection,
   spray,
   sprayLine,
   stamp,
@@ -25,6 +54,7 @@ import {
 } from '../pixels/raster.ts';
 import type { Rgba8 } from '../pixels/rgba.ts';
 import {
+  CLEAR,
   alphaOf,
   blueOf,
   greenOf,
@@ -35,13 +65,31 @@ import {
 } from '../pixels/rgba.ts';
 import { SprayRandom } from '../pixels/sprayRandom.ts';
 import type { TextObject, TextRasterizer, TextStyle } from '../text/textModel.ts';
-import { isValidTextObject } from '../text/textModel.ts';
+import { LiftedText, drawTextObjects, textBounds } from '../text/retainedText.ts';
+import { DEFAULT_TEXT_STYLE, isValidTextObject } from '../text/textModel.ts';
+import type { PixelEdit } from '../undo/rectPatch.ts';
 import { EMPTY_PATCH, editDirtyRect } from '../undo/rectPatch.ts';
 import { UndoStack } from '../undo/undoStack.ts';
+import type { Recomposite } from './coverageStroke.ts';
+import { CoverageStroke, cloneInk, highlighterInk, softenInk } from './coverageStroke.ts';
+import { constrainDrag, lockAxis, snapDragEnd, snapToGrid } from './dragRules.ts';
 import type { FloatingSelection } from './floatingSelection.ts';
+import { floatingAt, movedTo, settledFloating, stretchedTo } from './floatingSelection.ts';
 import type { Selection } from './selectionMask.ts';
-import { mapSelection } from './selectionMask.ts';
-import { TOOL_INFO } from './toolKind.ts';
+import {
+  addSelections,
+  ellipseSelection,
+  extractSelection,
+  fillSelection,
+  freeformSelection,
+  mapSelection,
+  selectionArea,
+  selectionContains,
+  subtractSelection,
+} from './selectionMask.ts';
+import type { ShapeInk } from './shapes.ts';
+import { drawBend, drawPolygon, drawShape } from './shapes.ts';
+import { SHAPE_NAMES, TOOL_INFO, drawsOutline, isClosedShape } from './toolKind.ts';
 import type { ToolSettings } from './toolSettings.ts';
 import { DEFAULT_TOOL_SETTINGS, brushOf, isSpraying, updateToolSettings } from './toolSettings.ts';
 
@@ -87,9 +135,92 @@ type Gesture =
       /** The newest samples, at most four, for the curve through them. */
       tail: PixelPoint[];
       dirty: PixelRect;
+    }
+  | {
+      /** Highlighter, clone and soften. */
+      readonly kind: 'coverage';
+      readonly name: string;
+      readonly stroke: CoverageStroke;
+      /** Where Shift holds the stroke straight through; `null` where it means nothing. */
+      readonly axis: PixelPoint | null;
+      dirty: PixelRect;
+    }
+  | {
+      /** A box dragged out and redrawn on every move: shapes and pixelate. */
+      readonly kind: 'shape';
+      readonly name: string;
+      readonly isLine: boolean;
+      readonly draw: (canvas: Bitmap, from: PixelPoint, to: PixelPoint) => PixelRect;
+      /** Set when the drag is only the first step of a curve. */
+      readonly chord: ShapeInk | null;
+      readonly origin: PixelPoint;
+      end: PixelPoint;
+      dirty: PixelRect;
+    }
+  | {
+      readonly kind: 'spotlight';
+      readonly dim: number;
+      readonly origin: PixelPoint;
+      /** The part left lit now; empty while nothing is dimmed. */
+      lit: PixelRect;
+    }
+  | (PendingCurve & { readonly kind: 'bend' })
+  | {
+      /** A new selection being dragged out. */
+      readonly kind: 'region';
+      readonly shape: 'rectangle' | 'ellipse' | 'lasso';
+      readonly origin: PixelPoint;
+      /** What Escape goes back to. */
+      readonly previous: Selection | null;
+      /** The box as dragged, over the canvas edge or not. */
+      box: PixelRect | null;
+      /** The lasso's outline. */
+      path: readonly PixelPoint[];
+    }
+  | {
+      /** A press inside the marquee: a drag moves what is in it, a click does not. */
+      readonly kind: 'press';
+      readonly origin: PixelPoint;
+      /** Set for Instant Alpha, where a click selects again. */
+      readonly operation: SelectionOperation | null;
+    }
+  | {
+      readonly kind: 'move';
+      readonly grab: PixelPoint;
+      readonly start: FloatingSelection;
+      /** The marquee this drag lifted, until the hole it left is in the history. */
+      readonly lifted: Selection | null;
+    }
+  | {
+      readonly kind: 'resize';
+      readonly handle: RectHandle;
+      /** From the press to the middle of the handle. */
+      readonly offset: PixelPoint;
+      readonly start: FloatingSelection;
     };
 
+/** A chord waiting for its bend. */
+interface PendingCurve {
+  readonly ink: ShapeInk;
+  readonly a: PixelPoint;
+  readonly b: PixelPoint;
+  dirty: PixelRect;
+}
+
+/** Corners waiting for the next one. */
+interface PendingPolygon {
+  readonly ink: ShapeInk;
+  readonly points: readonly PixelPoint[];
+  dirty: PixelRect;
+}
+
 const IDLE: Gesture = Object.freeze({ kind: 'idle' });
+
+/** How far the marching ants reach outside the box they run round. */
+const ANTS_REACH = 2;
+
+/** How far a press with Instant Alpha moves before it is a drag and not a shaky click. */
+const CLICK_SLOP = 3;
 
 /**
  * Drives one canvas: gestures, rasterisation, selection and undo.
@@ -111,7 +242,14 @@ export class PaintEngine {
   private gesture: Gesture = IDLE;
   private readonly random = new SprayRandom();
   private marquee: Selection | null = null;
+  private float: FloatingSelection | null = null;
+  private landedFrame: PixelRect | null = null;
+  /** Already on the canvas, but not in the history. At most one of the two is set. */
+  private pendingCurve: PendingCurve | null = null;
+  private pendingPolygon: PendingPolygon | null = null;
   private objects: readonly TextObject[];
+  /** The text while it is pixels: from `beginPixels` to `recordEdit` or Escape. */
+  private lifted: LiftedText | null = null;
   private sampled: PaintColour | null = null;
   private badgeNumber = 1;
   private cloneFrom: PixelPoint | null = null;
@@ -166,40 +304,47 @@ export class PaintEngine {
     return this.marquee;
   }
   get floating(): FloatingSelection | null {
-    return null;
+    return this.float;
   }
   /** A marquee or floating content. */
   get hasSelection(): boolean {
-    return this.marquee !== null || this.floating !== null;
+    return this.marquee !== null || this.float !== null;
   }
   /** The box a marquee drag is drawing out, unclipped; `null` between drags. */
   get marqueeBox(): PixelRect | null {
-    return null;
+    return this.gesture.kind === 'region' ? this.gesture.box : null;
   }
   /** The outline being traced; empty between lasso drags. */
   get lassoPath(): readonly PixelPoint[] {
-    return [];
+    return this.gesture.kind === 'region' ? this.gesture.path : [];
   }
   /** Size of the region being dragged out, for the status line. */
   get activeRegionSize(): PixelSize | null {
-    return null;
+    const { kind } = this.gesture;
+    const region =
+      kind === 'region'
+        ? this.marquee?.bounds
+        : kind === 'move' || kind === 'resize'
+          ? this.float?.frame
+          : null;
+    return region ? { width: region.width, height: region.height } : null;
   }
   /** Whether a curve waits for its bend or a polygon for its next corner. */
   get hasPendingShape(): boolean {
-    return false;
+    return this.pendingCurve !== null || this.pendingPolygon !== null;
   }
   get pendingPolygonCorners(): number {
-    return 0;
+    return this.pendingPolygon?.points.length ?? 0;
   }
   get isMovingContent(): boolean {
-    return false;
+    return this.gesture.kind === 'move';
   }
   get resizingHandle(): RectHandle | null {
-    return null;
+    return this.gesture.kind === 'resize' ? this.gesture.handle : null;
   }
   /** Where floating content landed last, in the coordinates of the canvas now. */
   get lastPlacedFloatingFrame(): PixelRect | null {
-    return null;
+    return this.landedFrame;
   }
   /** The last colour the eyedropper took. */
   get lastSampledColour(): PaintColour | null {
@@ -211,12 +356,14 @@ export class PaintEngine {
   beginStroke(
     at: PixelPoint,
     button: PointerButton = 'primary',
-    _operation: SelectionOperation = 'replace',
+    operation: SelectionOperation = 'replace',
   ): DirtyRect {
     // A press during a gesture means the release was lost, to a dialog or a
     // window switch. Keep that work, and do not join it to the new press.
     let dirty = this.isDrawing ? this.endStroke() : null;
 
+    // With any tool: a pasted picture is an object, not a mode to be in.
+    if (this.grabFloating(at)) return dirty;
     const { tool } = this.currentSettings;
     dirty = unionDirty(dirty, this.commitFloating());
     switch (tool) {
@@ -237,12 +384,27 @@ export class PaintEngine {
       case 'eraser':
         dirty = unionDirty(dirty, this.commitPendingShape());
         return unionDirty(dirty, this.beginFreehand(at, button));
-      default:
-        return notBuilt(`the ${tool} tool`);
+      case 'highlighter':
+      case 'clone':
+        dirty = unionDirty(dirty, this.commitPendingShape());
+        return unionDirty(dirty, this.beginCoverage(tool, at, button));
+      case 'shape':
+        return unionDirty(dirty, this.beginShape(at, button));
+      case 'badge':
+        return unionDirty(dirty, this.dropBadge(at, button));
+      case 'pixelate':
+      case 'spotlight':
+        dirty = unionDirty(dirty, this.commitPendingShape());
+        return unionDirty(dirty, this.beginEffect(tool, at));
+      case 'select':
+        dirty = unionDirty(dirty, this.commitPendingShape());
+        return unionDirty(dirty, this.beginSelecting(at, operation));
+      case 'text':
+        return unionDirty(dirty, this.commitPendingShape());
     }
   }
   /** `constrained` is Shift: 45-degree lines, squares, circles, kept proportions. */
-  continueStroke(to: PixelPoint, _constrained = false): DirtyRect {
+  continueStroke(to: PixelPoint, constrained = false): DirtyRect {
     const { gesture } = this;
     switch (gesture.kind) {
       case 'idle':
@@ -251,6 +413,48 @@ export class PaintEngine {
         const step = this.continueFreehand(gesture.ink, gesture.tail, to);
         gesture.dirty = unionRects(gesture.dirty, step);
         return asDirty(step);
+      }
+      case 'coverage': {
+        const step = gesture.stroke.to(
+          constrained && gesture.axis ? lockAxis(gesture.axis, to) : to,
+        );
+        gesture.dirty = unionRects(gesture.dirty, step);
+        return asDirty(step);
+      }
+      case 'shape': {
+        gesture.end = this.dragEnd(gesture.origin, to, constrained, gesture.isLine);
+        return this.redraw(gesture, (canvas) => gesture.draw(canvas, gesture.origin, gesture.end));
+      }
+      case 'spotlight': {
+        const end = this.dragEnd(gesture.origin, to, constrained, false);
+        return this.moveSpotlight(gesture, rectFromCorners(gesture.origin, end));
+      }
+      case 'bend':
+        return this.redraw(gesture, (canvas) =>
+          drawBend(canvas, gesture.ink, gesture.a, to, gesture.b),
+        );
+      case 'region':
+        return this.dragRegion(gesture, to, constrained);
+      case 'press': {
+        const { origin, operation } = gesture;
+        if (isNear(origin, to, operation ? CLICK_SLOP : 0)) return null;
+        const lifted = this.marquee!;
+        const dirty = this.lift();
+        this.gesture = { kind: 'move', grab: origin, start: this.float!, lifted };
+        return unionDirty(dirty, this.continueStroke(to));
+      }
+      case 'move': {
+        const { grab, start } = gesture;
+        const { x, y } = start.frame;
+        const corner = this.snapped(point(x + to.x - grab.x, y + to.y - grab.y));
+        return this.refloat(movedTo(start, corner));
+      }
+      case 'resize': {
+        const { handle, offset, start } = gesture;
+        const pulled = point(to.x + offset.x, to.y + offset.y);
+        return this.refloat(
+          stretchedTo(this.float!, dragHandle(start.frame, handle, pulled, constrained)),
+        );
       }
     }
   }
@@ -267,24 +471,54 @@ export class PaintEngine {
         this.recordEdit(gesture.ink.name, unionRects(gesture.dirty, last));
         return unionDirty(dirty, asDirty(last));
       }
+      case 'shape':
+        if (gesture.chord && !isEmptyRect(gesture.dirty)) {
+          const { chord: ink, origin: a, end: b } = gesture;
+          this.pendingCurve = { ink, a, b, dirty: gesture.dirty };
+          return dirty;
+        }
+        this.recordEdit(gesture.name, gesture.dirty);
+        return dirty;
+      case 'coverage':
+        this.recordEdit(gesture.name, gesture.dirty);
+        return dirty;
+      case 'bend':
+        this.recordEdit(SHAPE_NAMES.curve, gesture.dirty);
+        return dirty;
+      case 'spotlight':
+        this.recordEdit(
+          TOOL_INFO.spotlight.displayName,
+          isEmptyRect(gesture.lit) ? EMPTY_RECT : this.live.bounds,
+        );
+        return dirty;
+      case 'region': {
+        // One pixel is a click, which is how a marquee is put away.
+        const box = this.marquee?.bounds;
+        return box && rectArea(box) <= 1 ? unionDirty(dirty, this.select(null)) : dirty;
+      }
+      case 'press':
+        if (!gesture.operation) return dirty;
+        return unionDirty(dirty, this.selectInstantAlpha(gesture.origin, gesture.operation));
+      case 'move':
+        if (gesture.lifted) this.recordEdit('Cut', gesture.lifted.bounds);
+        return dirty;
+      case 'resize':
+        return unionDirty(dirty, this.refloat(settledFloating(this.float!)));
     }
   }
   /** Escape: puts everything back as it was, with no undo step. */
   cancelStroke(): DirtyRect {
-    const { gesture } = this;
+    const { gesture, pendingCurve, pendingPolygon } = this;
     this.gesture = IDLE;
-    switch (gesture.kind) {
-      case 'idle':
-        return null;
-      case 'freehand':
-        this.live.restoreFrom(this.before, gesture.dirty);
-        return asDirty(gesture.dirty);
-    }
+    this.pendingCurve = null;
+    this.pendingPolygon = null;
+    const dirty = this.takeBack(gesture, (pendingCurve ?? pendingPolygon)?.dirty);
+    this.putTextBack();
+    return dirty;
   }
   /** Sample without switching tools. Never an undo step. */
   sampleColour(at: PixelPoint, button: PointerButton = 'primary'): PaintColour | null {
-    const source = this.objects.length > 0 ? this.renderedCanvas() : this.live;
-    const pixel = source.pixelAt(at.x, at.y);
+    const pixel = this.visible().pixelAt(at.x, at.y);
     if (pixel === undefined) return null;
     const colour = colourFromPixel(pixel);
     this.sampled = colour;
@@ -295,23 +529,40 @@ export class PaintEngine {
     return colour;
   }
   /** The point after the alignment grid, when it is on. */
-  snapped(_point: PixelPoint): PixelPoint {
-    return notBuilt('snapped');
+  snapped(at: PixelPoint): PixelPoint {
+    return snapToGrid(at, this.currentSettings.snapGrid, this.live);
   }
 
   // Shapes that take more than one drag.
 
   /** Land a pending curve or polygon as one undo step. Safe to call at any time. */
   commitPendingShape(): DirtyRect {
-    return null;
+    const curve = this.pendingCurve;
+    if (curve) {
+      this.pendingCurve = null;
+      this.recordEdit(SHAPE_NAMES.curve, curve.dirty);
+      return asDirty(curve.dirty);
+    }
+    return this.closePolygon();
   }
   /** Close the polygon. Fewer than 3 corners leaves nothing behind. */
   closePolygon(): DirtyRect {
-    return notBuilt('closePolygon');
+    const polygon = this.pendingPolygon;
+    if (!polygon) return null;
+    this.pendingPolygon = null;
+    // Without the side that was following the pointer: that is not a corner.
+    const corners = polygon.points.length > 2 ? polygon.points : [];
+    const dirty = this.redraw(polygon, (canvas) => drawPolygon(canvas, polygon.ink, corners));
+    this.recordEdit(SHAPE_NAMES.polygon, polygon.dirty);
+    return dirty;
   }
   /** Rubber-band the next polygon side to the pointer. */
-  previewPolygon(_to: PixelPoint): DirtyRect {
-    return notBuilt('previewPolygon');
+  previewPolygon(to: PixelPoint): DirtyRect {
+    const polygon = this.pendingPolygon;
+    if (!polygon) return null;
+    const { ink, points } = polygon;
+    const path = pointsEqual(points.at(-1)!, to) ? points : [...points, to];
+    return this.redraw(polygon, (canvas) => drawPolygon(canvas, ink, path));
   }
 
   // Step badges.
@@ -341,57 +592,174 @@ export class PaintEngine {
   // Selection.
 
   selectAll(): DirtyRect {
-    return notBuilt('selectAll');
+    const landed = this.landAll();
+    return unionDirty(landed, this.select({ bounds: this.live.bounds, mask: null }));
   }
+  /** Puts the marquee away. Floating content stays. */
   deselect(): DirtyRect {
-    return notBuilt('deselect');
+    return unionDirty(this.endStroke(), this.select(null));
   }
   invertSelection(): DirtyRect {
-    return notBuilt('invertSelection');
+    const landed = this.landAll();
+    const all: Selection = { bounds: this.live.bounds, mask: null };
+    const inverted = this.marquee ? subtractSelection(all, this.marquee) : all;
+    // The ants now also run round the edge of the canvas.
+    return unionDirty(landed, unionDirty(this.select(inverted), all.bounds));
   }
-  selectInstantAlpha(_at: PixelPoint, _operation: SelectionOperation = 'replace'): DirtyRect {
-    return notBuilt('selectInstantAlpha');
+  /** Select the region of like colour under a point, by the selection tolerance. */
+  selectInstantAlpha(at: PixelPoint, operation: SelectionOperation = 'replace'): DirtyRect {
+    const landed = this.landAll();
+    const found = floodSelection(this.visible(), at, {
+      tolerance: this.currentSettings.selectionTolerance,
+    });
+    return unionDirty(landed, this.select(combined(this.marquee, found, operation)));
   }
   /** A copy of what is selected or floating, for the clipboard. Changes nothing. */
   selectedContent(): Bitmap | null {
-    return notBuilt('selectedContent');
+    if (this.float) return settledFloating(this.float).bitmap.clone();
+    return this.marquee && extractSelection(this.visible(), this.marquee);
   }
   /** Lift the selection off the canvas and float it, backfilling with Colour 2. */
   cutSelection(): DirtyRect {
-    return notBuilt('cutSelection');
+    const landed = this.land();
+    const cut = this.marquee;
+    if (!cut || this.float) return landed;
+    const dirty = this.lift();
+    this.recordEdit('Cut', cut.bounds);
+    return unionDirty(landed, dirty);
   }
+  /** Fill the selection with Colour 2, or drop floating content. */
   deleteSelection(): DirtyRect {
-    return notBuilt('deleteSelection');
+    const landed = this.land();
+    return unionDirty(
+      landed,
+      this.float
+        ? this.discardFloating()
+        : this.fillMarquee('Delete', colourToPixel(this.colours.background)),
+    );
   }
   makeSelectionTransparent(): DirtyRect {
-    return notBuilt('makeSelectionTransparent');
+    const landed = this.land();
+    return this.float ? landed : unionDirty(landed, this.fillMarquee('Make transparent', CLEAR));
   }
-  /** To the mask, not just the box. Not applied when there is nothing to crop to. */
+  /**
+   * To the mask, not just the box, or to floating content where it lands. Not
+   * applied when there is nothing to crop to or away.
+   */
   cropToSelection(): CommandOutcome {
-    return notBuilt('cropToSelection');
+    let dirty = this.land();
+    let region = this.marquee;
+    if (this.float) {
+      dirty = unionDirty(dirty, this.commitFloating());
+      region = this.landedFrame && { bounds: this.landedFrame, mask: null };
+    }
+    const { bounds } = this.live;
+    if (!region || (!region.mask && rectsEqual(intersectRects(region.bounds, bounds), bounds))) {
+      return { applied: false, dirty };
+    }
+    const picture = extractSelection(this.visible(), region);
+    if (!picture) return { applied: false, dirty };
+    dirty = unionDirty(dirty, this.select(null));
+    const covers = region.mask
+      ? this.replaceCanvas(picture, 'Crop')
+      : this.cropTo(region.bounds, 'Crop');
+    return { applied: true, dirty: unionDirty(dirty, covers) };
   }
 
   // Floating content.
 
-  /** Float a picture: at the selection's origin, or centred, or centred on a point (a drop). */
-  paste(_bitmap: Bitmap, _options?: { readonly centredOn?: PixelPoint }): DirtyRect {
-    return notBuilt('paste');
+  /**
+   * Float a picture: at the selection's origin, or centred, or centred on a point
+   * (a drop). The engine keeps the bitmap; it is not copied. A picture larger
+   * than the canvas grows it, unless that is turned off.
+   */
+  paste(bitmap: Bitmap, { centredOn }: { readonly centredOn?: PixelPoint } = {}): DirtyRect {
+    let dirty = this.landAll();
+    const { width, height } = bitmap;
+    const corner = this.marquee?.bounds;
+    if (this.growsToFitFloating) {
+      const grown = canvasGrown(this.live, { x: 0, y: 0, width, height }, this.colours.background);
+      if (grown && grown.canvas !== this.live) {
+        const covers = this.swapCanvas(grown.canvas, 'Fit to pasted image', this.objects);
+        dirty = unionDirty(dirty, covers);
+      }
+    }
+    const { live } = this;
+    const origin = centredOn
+      ? point(centredOn.x - (width >> 1), centredOn.y - (height >> 1))
+      : (corner ??
+        point(Math.max(0, (live.width - width) >> 1), Math.max(0, (live.height - height) >> 1)));
+    return unionDirty(dirty, this.floatContent(floatingAt(bitmap, origin)));
   }
   /** Float a signature: shrunk to a share of the canvas, inset from the lower right. */
-  stamp(_bitmap: Bitmap, _coveringAtMost = 0.4): DirtyRect {
-    return notBuilt('stamp');
+  stamp(bitmap: Bitmap, coveringAtMost = 0.4): DirtyRect {
+    const landed = this.landAll();
+    const { width, height } = this.live;
+    const share = clamp(coveringAtMost, 0, 1);
+    const scale = Math.min(1, (width * share) / bitmap.width, (height * share) / bitmap.height);
+    const size = {
+      width: Math.max(1, Math.trunc(bitmap.width * scale)),
+      height: Math.max(1, Math.trunc(bitmap.height * scale)),
+    };
+    const inset = Math.max(8, Math.trunc(Math.min(width, height) / 24));
+    const frame = {
+      x: Math.max(0, width - size.width - inset),
+      y: Math.max(0, height - size.height - inset),
+      ...size,
+    };
+    // It keeps its full size underneath, so pulling it larger stays sharp.
+    const small = settledFloating(stretchedTo(floatingAt(bitmap, frame), frame));
+    return unionDirty(landed, this.floatContent(small));
   }
+  /** Write floating content down, growing the canvas to hold it. One undo step. */
   commitFloating(): DirtyRect {
-    return null;
+    if (!this.float) return null;
+    const landed = this.land();
+    const { frame, bitmap } = settledFloating(this.float);
+    const dirty = unionDirty(landed, this.refloat(null));
+    this.landedFrame = frame;
+    const grown = this.growsToFitFloating && canvasGrown(this.live, frame, this.colours.background);
+    if (!grown || grown.canvas === this.live) {
+      return unionDirty(
+        dirty,
+        this.commitSingleShot('Move', (canvas) => {
+          canvas.composite(bitmap, frame);
+          return intersectRects(frame, canvas.bounds);
+        }),
+      );
+    }
+    const { canvas, offset } = grown;
+    const shift = <T extends PixelPoint>(at: T): T => ({
+      ...at,
+      x: at.x + offset.x,
+      y: at.y + offset.y,
+    });
+    const landing = shift(frame);
+    this.landedFrame = landing;
+    const source = this.cloneFrom;
+    const covers = this.swapCanvas(canvas, 'Paste', movedText(this.objects, offset), (into) => {
+      into.composite(bitmap, landing);
+      return landing;
+    });
+    // The picture moved, and what the clone tool points at moved with it.
+    if (source) this.setCloneSource(shift(source));
+    return unionDirty(dirty, covers);
   }
+  /** Drop floating content. After a cut, undo brings it back to where it was. */
   discardFloating(): DirtyRect {
-    return null;
+    const { kind } = this.gesture;
+    const dirty = kind === 'move' || kind === 'resize' ? this.cancelStroke() : null;
+    return unionDirty(dirty, this.refloat(null));
   }
-  nudgeFloating(_dx: number, _dy: number): DirtyRect {
-    return notBuilt('nudgeFloating');
+  nudgeFloating(dx: number, dy: number): DirtyRect {
+    const landed = this.endStroke();
+    if (!this.float) return landed;
+    const { x, y } = this.float.frame;
+    return unionDirty(landed, this.moveFloating(point(x + dx, y + dy)));
   }
-  moveFloating(_to: PixelPoint): DirtyRect {
-    return notBuilt('moveFloating');
+  moveFloating(to: PixelPoint): DirtyRect {
+    const landed = this.endStroke();
+    return this.float ? unionDirty(landed, this.refloat(movedTo(this.float, to))) : landed;
   }
 
   // Retained text. The editor draws its own object and leaves it out of the render.
@@ -436,57 +804,47 @@ export class PaintEngine {
   }
   /** Honours the selection. */
   invertColours(): DirtyRect {
-    const region = this.marquee ?? { bounds: this.live.bounds, mask: null };
     return this.commitSingleShot('Invert colors', (canvas) => {
+      const region = this.marquee ?? { bounds: canvas.bounds, mask: null };
       mapSelection(canvas, region, invertPixel);
       return region.bounds;
     });
   }
   /** Not applied when the edges are one region with the middle. */
-  removeBackground(_tolerance = 24): CommandOutcome {
-    return notBuilt('removeBackground');
+  removeBackground(tolerance = 24): CommandOutcome {
+    const dirty = this.landAll();
+    const page = pageOf(this.visible(), tolerance);
+    if (!page) return { applied: false, dirty };
+    const cleared = unionDirty(this.select(page), this.fillMarquee('Remove background', CLEAR));
+    return { applied: true, dirty: unionDirty(dirty, cleared) };
   }
   /** Not applied when there is no uniform border. */
-  trimBorders(_tolerance = 6): CommandOutcome {
-    return notBuilt('trimBorders');
+  trimBorders(tolerance = 6): CommandOutcome {
+    const dirty = this.landAll();
+    const inner = areaInsideBorder(this.visible(), tolerance);
+    if (!inner) return { applied: false, dirty };
+    return { applied: true, dirty: unionDirty(dirty, this.cropTo(inner, 'Trim borders')) };
   }
   /**
    * Take the result of an `image/` operation as one undo step, of any size. The
    * engine takes the bitmap over; it is not copied.
    */
   replaceCanvas(canvas: Bitmap, actionName: string): DirtyRect {
-    let dirty = unionDirty(this.endStroke(), this.commitPendingShape());
-    const old = this.live;
-    const next = canvas === old ? canvas.clone() : canvas;
-    if (next.width !== old.width || next.height !== old.height) {
-      // These name coordinates that no longer mean what they did.
-      this.setCloneSource(null);
-      this.marquee = null;
-    }
-    const covers = unionRects(old.bounds, next.bounds);
-    dirty = unionDirty(dirty, covers);
-    this.adopt(next);
-    this.undoStack.record(
-      {
-        name: actionName,
-        before: EMPTY_PATCH,
-        after: EMPTY_PATCH,
-        swap: { canvas: old, dirty: covers },
-        // The new picture already shows the text, as pixels.
-        ...(this.objects.length > 0 && { textBefore: this.objects, textAfter: [] }),
-      },
-      // The larger side, so shrinking to a thumbnail does not leave a
-      // thumbnail's budget for a history that holds the full canvas.
-      Math.max(old.byteCount, next.byteCount),
-    );
-    this.objects = [];
-    return dirty;
+    const landed = this.land();
+    const next = canvas === this.live ? canvas.clone() : canvas;
+    // The new picture already shows the text, as pixels.
+    return unionDirty(landed, this.swapCanvas(next, actionName, []));
   }
   /** Open a document: new pixels, new text, no history. */
   reset(canvas: Bitmap, textObjects: readonly TextObject[] = []): DirtyRect {
     const covers = unionRects(this.live.bounds, canvas.bounds);
     this.gesture = IDLE;
+    this.pendingCurve = null;
+    this.pendingPolygon = null;
+    this.lifted = null;
     this.marquee = null;
+    this.float = null;
+    this.landedFrame = null;
     this.setCloneSource(null);
     this.objects = textObjects.filter(isValidTextObject);
     this.undoStack.removeAll();
@@ -519,9 +877,107 @@ export class PaintEngine {
     return (this.settled ??= this.live.clone());
   }
 
+  /**
+   * Call before the first pixel of an edit. It fixes what the edit goes back to
+   * and turns the text into pixels, so that the edit works on what is seen.
+   * `recordEdit` or `cancelStroke` ends it.
+   */
+  private beginPixels(): void {
+    const { before } = this;
+    if (this.lifted || this.objects.length === 0 || !this.textRasterizer) return;
+    this.lifted = new LiftedText(this.objects, this.live, before, this.textRasterizer);
+    this.objects = [];
+  }
+
+  /** Make the text editable again after an edit that left nothing behind. */
+  private putTextBack(): void {
+    if (!this.lifted) return;
+    this.lifted.putBack();
+    this.objects = this.lifted.objects;
+    this.lifted = null;
+  }
+
+  /** The canvas with its text. It can be the canvas itself, so only to read. */
+  private visible(): Bitmap {
+    const { live, objects, textRasterizer } = this;
+    if (objects.length === 0 || !textRasterizer) return live;
+    const shown = live.clone();
+    drawTextObjects(shown, objects, textRasterizer);
+    return shown;
+  }
+
   private adopt(canvas: Bitmap): void {
+    const { width, height } = this.live;
+    if (canvas.width !== width || canvas.height !== height) {
+      // These name coordinates that no longer mean what they did.
+      this.setCloneSource(null);
+      this.marquee = null;
+    }
     this.live = canvas;
     this.settled = null;
+  }
+
+  /**
+   * Put a whole new canvas in place as one undo step, with the text that goes on
+   * it. `draw` is part of the step, and works on that text like any other edit.
+   */
+  private swapCanvas(
+    next: Bitmap,
+    name: string,
+    objects: readonly TextObject[],
+    draw?: (canvas: Bitmap) => PixelRect,
+  ): PixelRect {
+    const { live: old, objects: textBefore } = this;
+    const dirty = unionRects(old.bounds, next.bounds);
+    this.adopt(next);
+    this.objects = objects;
+    if (draw) {
+      if (objects.length > 0) this.beginPixels();
+      const drawn = draw(next);
+      if (this.lifted) {
+        this.objects = this.lifted.settle(drawn).retained;
+        this.lifted = null;
+        this.settled = null;
+      }
+    }
+    this.undoStack.record(
+      {
+        name,
+        before: EMPTY_PATCH,
+        after: EMPTY_PATCH,
+        swap: { canvas: old, dirty },
+        ...(textBefore.length > 0 && { textBefore, textAfter: this.objects }),
+      },
+      // The larger side, so shrinking to a thumbnail does not leave a
+      // thumbnail's budget for a history that holds the full canvas.
+      Math.max(old.byteCount, next.byteCount),
+    );
+    return dirty;
+  }
+
+  /**
+   * Keep one part of the picture. Text wholly inside stays editable. When a box
+   * lies across the edge all of it becomes pixels, or the letters cut off would
+   * still be in the document for anyone to read.
+   */
+  private cropTo(area: PixelRect, name: string): PixelRect {
+    const inside = intersectRects(area, this.live.bounds);
+    const kept = this.objects.filter(({ frame }) => !isEmptyRect(intersectRects(frame, inside)));
+    const isWhole = rectsEqual(unionRects(inside, textBounds(kept)), inside);
+    return this.swapCanvas(
+      cropped(isWhole ? this.live : this.visible(), inside)!,
+      name,
+      isWhole ? movedText(kept, point(-inside.x, -inside.y)) : [],
+    );
+  }
+
+  /** Finish what the pointer or a pending shape has in hand. */
+  private land(): DirtyRect {
+    return unionDirty(this.endStroke(), this.commitPendingShape());
+  }
+  /** And floating content too. */
+  private landAll(): DirtyRect {
+    return unionDirty(this.land(), this.commitFloating());
   }
 
   private afterHistoryStep(canvas: Bitmap, dirty: PixelRect): DirtyRect {
@@ -533,26 +989,397 @@ export class PaintEngine {
   /**
    * Make one undo step of what changed inside `dirty` since the last step.
    * Everything that writes to the canvas ends here, or puts the pixels back.
+   * Text the edit drew on becomes part of the picture; the rest stays editable.
    */
-  private recordEdit(name: string, dirty: PixelRect): void {
-    const { before } = this;
-    const patch = before.extract(dirty);
-    if (patch.pixels.length === 0) return;
+  private recordEdit(name: string, dirty: PixelRect, extra: Partial<PixelEdit> = {}): void {
+    const { before, live, lifted } = this;
+    let rect = intersectRects(dirty, live.bounds);
+    if (isEmptyRect(rect)) {
+      this.putTextBack();
+      return;
+    }
+    if (lifted) {
+      const { retained, dirty: covered } = lifted.settle(rect);
+      this.lifted = null;
+      this.objects = retained;
+      if (retained.length < lifted.objects.length) {
+        rect = intersectRects(covered, live.bounds);
+        extra = { ...extra, textBefore: lifted.objects, textAfter: retained };
+      }
+    }
+    if (rectsEqual(rect, live.bounds)) {
+      // Hand over the old canvas: two patches would hold twice the memory, and
+      // on the largest canvas one such step would fill the whole history.
+      const swap = { canvas: before, dirty: rect };
+      this.undoStack.record(
+        { ...extra, name, before: EMPTY_PATCH, after: EMPTY_PATCH, swap },
+        live.byteCount,
+      );
+      this.settled = null;
+      return;
+    }
     this.undoStack.record(
-      { name, before: patch, after: this.live.extract(dirty) },
-      this.live.byteCount,
+      { ...extra, name, before: before.extract(rect), after: live.extract(rect) },
+      live.byteCount,
     );
-    before.restoreFrom(this.live, dirty);
+    before.restoreFrom(live, rect);
+  }
+
+  /** Undo what a gesture, or the shape waiting for more, has done so far. */
+  private takeBack(gesture: Gesture, pending: PixelRect = EMPTY_RECT): DirtyRect {
+    switch (gesture.kind) {
+      case 'idle':
+        return this.rollBack(pending);
+      case 'spotlight':
+        return this.rollBack(isEmptyRect(gesture.lit) ? EMPTY_RECT : this.live.bounds);
+      case 'region':
+        return this.select(gesture.previous);
+      case 'press':
+        return null;
+      case 'resize':
+        return this.refloat(gesture.start);
+      case 'move': {
+        const { lifted, start } = gesture;
+        if (!lifted) return this.refloat(start);
+        const dirty = unionDirty(this.refloat(null), this.rollBack(lifted.bounds));
+        return unionDirty(dirty, this.select(lifted));
+      }
+      default:
+        return this.rollBack(gesture.dirty);
+    }
+  }
+
+  /** Put back what was there before the drawing in progress. */
+  private rollBack(dirty: PixelRect): DirtyRect {
+    if (!isEmptyRect(dirty)) this.live.restoreFrom(this.before, dirty);
+    return asDirty(dirty);
+  }
+
+  /** Replace the last preview with a new one. */
+  private redraw(preview: { dirty: PixelRect }, draw: (canvas: Bitmap) => PixelRect): DirtyRect {
+    const old = preview.dirty;
+    this.rollBack(old);
+    preview.dirty = draw(this.live);
+    return asDirty(unionRects(old, preview.dirty));
   }
 
   /** An edit with no drag: draw, then record it. */
-  private commitSingleShot(name: string, draw: (canvas: Bitmap) => PixelRect): DirtyRect {
-    const landed = unionDirty(this.endStroke(), this.commitPendingShape());
-    // Taken before drawing, or it would hold the new pixels.
-    void this.before;
+  private commitSingleShot(
+    name: string,
+    draw: (canvas: Bitmap) => PixelRect,
+    extra?: Partial<PixelEdit>,
+  ): DirtyRect {
+    const landed = this.land();
+    this.beginPixels();
     const dirty = draw(this.live);
-    this.recordEdit(name, dirty);
+    this.recordEdit(name, dirty, extra);
     return unionDirty(landed, asDirty(dirty));
+  }
+
+  // Selection.
+
+  /** Take a new marquee and say where the ants were and are. */
+  private select(next: Selection | null): DirtyRect {
+    const old = this.marquee;
+    this.marquee = next;
+    return unionDirty(antsRect(old), antsRect(next));
+  }
+
+  private beginSelecting(at: PixelPoint, operation: SelectionOperation): DirtyRect {
+    const { selectionKind } = this.currentSettings;
+    const isInstantAlpha = selectionKind === 'instantAlpha';
+    const { marquee } = this;
+    // Not lifted yet: a click puts nothing in the history. An Instant Alpha
+    // region is often most of the canvas, so there a click selects again.
+    if (marquee && selectionContains(marquee, at)) {
+      this.gesture = { kind: 'press', origin: at, operation: isInstantAlpha ? operation : null };
+      return null;
+    }
+    if (isInstantAlpha) return this.selectInstantAlpha(at, operation);
+    const isLasso = selectionKind === 'lasso';
+    this.gesture = {
+      kind: 'region',
+      shape: selectionKind,
+      origin: isLasso ? at : this.snapped(at),
+      previous: marquee,
+      box: null,
+      path: isLasso ? [at] : [],
+    };
+    return this.select(null);
+  }
+
+  private dragRegion(
+    gesture: Gesture & { kind: 'region' },
+    to: PixelPoint,
+    constrained: boolean,
+  ): DirtyRect {
+    const canvas = this.live.bounds;
+    if (gesture.shape === 'lasso') {
+      if (pointsEqual(gesture.path.at(-1)!, to)) return null;
+      gesture.path = [...gesture.path, to];
+      return this.select(freeformSelection(gesture.path, canvas));
+    }
+    const box = rectFromCorners(
+      gesture.origin,
+      this.dragEnd(gesture.origin, to, constrained, false),
+    );
+    gesture.box = box;
+    if (gesture.shape === 'ellipse') return this.select(ellipseSelection(box, canvas));
+    const bounds = intersectRects(box, canvas);
+    return this.select(isEmptyRect(bounds) ? null : { bounds, mask: null });
+  }
+
+  /** Fill the marquee and put it away, as one undo step. */
+  private fillMarquee(name: string, pixel: Rgba8): DirtyRect {
+    const region = this.marquee;
+    if (!region) return null;
+    const dirty = this.commitSingleShot(name, (canvas) => {
+      fillSelection(canvas, region, pixel);
+      return region.bounds;
+    });
+    return unionDirty(dirty, this.select(null));
+  }
+
+  // Floating content.
+
+  /** Start a resize or a move when the press is on floating content. */
+  private grabFloating(at: PixelPoint): boolean {
+    const start = this.float;
+    if (!start) return false;
+    const handle = handleAt(start.frame, at, this.handleTolerance);
+    if (handle) {
+      const centre = handleCentre(start.frame, handle);
+      const offset = point(centre.x - at.x, centre.y - at.y);
+      this.gesture = { kind: 'resize', handle, offset, start };
+      return true;
+    }
+    if (!rectContains(start.frame, at)) return false;
+    this.gesture = { kind: 'move', grab: at, start, lifted: null };
+    return true;
+  }
+
+  /** Take new floating content and say what the old and the new cover, handles too. */
+  private refloat(next: FloatingSelection | null): DirtyRect {
+    const reach = (floating: FloatingSelection | null): DirtyRect =>
+      floating && insetRect(floating.frame, -this.handleTolerance);
+    const old = this.float;
+    this.float = next;
+    return unionDirty(reach(old), reach(next));
+  }
+
+  private floatContent(content: FloatingSelection): DirtyRect {
+    // Handles and arrow keys belong to Select.
+    this.updateSettings({ tool: 'select' });
+    return unionDirty(this.select(null), this.refloat(content));
+  }
+
+  /** Move the marquee's pixels from the canvas into the air. The caller records it. */
+  private lift(): DirtyRect {
+    const region = this.marquee!;
+    this.beginPixels();
+    const content = extractSelection(this.live, region)!;
+    fillSelection(this.live, region, colourToPixel(this.colours.background));
+    const dirty = unionDirty(region.bounds, this.select(null));
+    return unionDirty(dirty, this.refloat(floatingAt(content, region.bounds)));
+  }
+
+  /** The moving corner of a box drag, after Shift and the alignment grid. */
+  private dragEnd(
+    origin: PixelPoint,
+    to: PixelPoint,
+    constrained: boolean,
+    isLine: boolean,
+  ): PixelPoint {
+    const end = constrained ? constrainDrag(origin, to, isLine) : to;
+    return snapDragEnd(end, origin, this.currentSettings.snapGrid, this.live);
+  }
+
+  // Shapes, badges and effects.
+
+  private shapeInk(button: PointerButton): ShapeInk {
+    const settings = this.currentSettings;
+    const { shapeStyle: style, shapeKind: kind } = settings;
+    const other = button === 'primary' ? 'secondary' : 'primary';
+    const pixel = (of: PointerButton): Rgba8 => colourToPixel(colourForButton(this.colours, of));
+    return {
+      kind,
+      style,
+      brush: brushOf(settings),
+      stroke: pixel(button),
+      // With no outline to carry it, the loaded colour is the whole shape.
+      fill: pixel(drawsOutline(style) ? other : button),
+      dash: settings.strokeDash,
+      smooth: settings.smoothEdges,
+      cornerRadius: settings.cornerRadius,
+    };
+  }
+
+  private beginShape(at: PixelPoint, button: PointerButton): DirtyRect {
+    const { shapeKind } = this.currentSettings;
+    if (shapeKind === 'curve' && this.pendingCurve) {
+      this.gesture = { ...this.pendingCurve, kind: 'bend' };
+      this.pendingCurve = null;
+      return this.continueStroke(at);
+    }
+    if (shapeKind === 'polygon') return this.addPolygonCorner(at, button);
+
+    const landed = this.commitPendingShape();
+    const ink = this.shapeInk(button);
+    const origin = this.snapped(at);
+    this.beginPixels();
+    this.gesture = {
+      kind: 'shape',
+      name: SHAPE_NAMES[shapeKind],
+      isLine: !isClosedShape(shapeKind),
+      draw: (canvas, from, to) => drawShape(canvas, ink, from, to),
+      chord: shapeKind === 'curve' ? ink : null,
+      origin,
+      end: origin,
+      dirty: EMPTY_RECT,
+    };
+    return landed;
+  }
+
+  private addPolygonCorner(at: PixelPoint, button: PointerButton): DirtyRect {
+    const polygon = this.pendingPolygon;
+    if (!polygon) {
+      const landed = this.commitPendingShape();
+      this.beginPixels();
+      this.pendingPolygon = { ink: this.shapeInk(button), points: [at], dirty: EMPTY_RECT };
+      return landed;
+    }
+    const { ink, points } = polygon;
+    if (points.length > 2 && isNear(points[0]!, at, Math.max(4, ink.brush.size))) {
+      return this.closePolygon();
+    }
+    // The second press of a double click is not another corner.
+    if (!pointsEqual(points.at(-1)!, at)) {
+      this.pendingPolygon = { ink, points: [...points, at], dirty: polygon.dirty };
+    }
+    return this.previewPolygon(at);
+  }
+
+  private beginEffect(tool: 'pixelate' | 'spotlight', at: PixelPoint): DirtyRect {
+    const { pixelateBlockSize, spotlightDim } = this.currentSettings;
+    const origin = this.snapped(at);
+    this.beginPixels();
+    this.gesture =
+      tool === 'spotlight'
+        ? { kind: 'spotlight', dim: spotlightDim, origin, lit: EMPTY_RECT }
+        : {
+            kind: 'shape',
+            name: TOOL_INFO.pixelate.displayName,
+            isLine: false,
+            draw: (canvas, from, to) =>
+              pointsEqual(from, to)
+                ? EMPTY_RECT
+                : pixelate(canvas, rectFromCorners(from, to), pixelateBlockSize),
+            chord: null,
+            origin,
+            end: origin,
+            dirty: EMPTY_RECT,
+          };
+    // An effect takes a drag of its own, not the marquee left from before.
+    return this.select(null);
+  }
+
+  /**
+   * Everything outside the drag is already dim after the first move, so later
+   * moves only repaint the old and the new lit part. Dimming the whole canvas on
+   * each one would drop frames on a large picture.
+   */
+  private moveSpotlight(gesture: Gesture & { kind: 'spotlight' }, box: PixelRect): DirtyRect {
+    const { live } = this;
+    const old = gesture.lit;
+    const lit = spotlightArea(live, box);
+    gesture.lit = lit;
+    if (isEmptyRect(old) && isEmptyRect(lit)) return null;
+    const within = isEmptyRect(old) || isEmptyRect(lit) ? live.bounds : unionRects(old, lit);
+    this.rollBack(within);
+    spotlight(live, lit, { dim: gesture.dim, within });
+    return within;
+  }
+
+  private dropBadge(at: PixelPoint, button: PointerButton): DirtyRect {
+    const diameter = Math.max(18, this.currentSettings.brushSize * 3);
+    const half = diameter >> 1;
+    const box = { x: at.x - half, y: at.y - half, width: diameter, height: diameter };
+    const disc = colourForButton(this.colours, button);
+    const badgeNumber = this.badgeNumber;
+    const landed = this.land();
+    const drawn = this.commitSingleShot(
+      `Badge ${badgeNumber}`,
+      (canvas) => {
+        const touched = fillEllipse(canvas, box, colourToPixel(disc));
+        // The numeral lies inside the disc's box, so it adds nothing to the rect.
+        if (!isEmptyRect(touched)) this.drawNumeral(canvas, box, badgeNumber, disc);
+        return isEmptyRect(touched) ? touched : intersectRects(box, canvas.bounds);
+      },
+      { badgeNumber },
+    );
+    // One dropped off the canvas does not use up a number.
+    if (drawn) this.badgeNumber = badgeNumber + 1;
+    return unionDirty(landed, drawn);
+  }
+
+  private drawNumeral(canvas: Bitmap, disc: PixelRect, number: number, on: PaintColour): void {
+    const pointSize = disc.width * 0.58;
+    const height = Math.trunc(pointSize * 1.4);
+    // Text sits below the top of its line box; this puts the figure in the middle.
+    const top = disc.y + Math.trunc((disc.width - pointSize * 1.22) / 2);
+    const style: TextStyle = {
+      ...DEFAULT_TEXT_STYLE,
+      pointSize,
+      isBold: true,
+      alignment: 'centre',
+      colour: prefersDarkContrast(on) ? COLOUR_BLACK : COLOUR_WHITE,
+      haloWidth: 0,
+    };
+    const raster = this.textRasterizer?.rasterize(
+      [{ text: `${number}`, style }],
+      disc.width,
+      height,
+    );
+    if (raster) canvas.composite(raster.ink, point(disc.x, top));
+  }
+
+  // Highlighter, clone and soften.
+
+  private beginCoverage(
+    tool: 'highlighter' | 'clone',
+    at: PixelPoint,
+    button: PointerButton,
+  ): DirtyRect {
+    const settings = this.currentSettings;
+    const { cloneMode, brushSize } = settings;
+    let name = TOOL_INFO[tool].displayName;
+    let brush = brushOf(settings);
+    let ink: Recomposite;
+    if (tool === 'highlighter') {
+      const own = button === 'primary' ? settings.highlighterColour : null;
+      const colour = own ?? colourForButton(this.colours, button);
+      ink = highlighterInk(colourToPixel({ ...colour, alpha: settings.highlighterOpacity }));
+    } else {
+      brush = new Brush(settings.cloneSoftTip ? 'soft' : 'round', brushSize);
+      if (cloneMode === 'soften') {
+        name = 'Soften';
+        ink = softenInk(brushSize, settings.softenStrength, this.marquee);
+      } else {
+        if (!this.cloneFrom || button === 'secondary') {
+          this.setCloneSource(at);
+          return null;
+        }
+        // Fixed by the first stroke and kept, so later strokes stay in line.
+        this.cloneShift ??= point(this.cloneFrom.x - at.x, this.cloneFrom.y - at.y);
+        ink = cloneInk(this.cloneShift, settings.cloneOpacity, this.marquee);
+      }
+    }
+    this.beginPixels();
+    const stroke = new CoverageStroke(this.live, this.before, brush, ink, at);
+    const dirty = stroke.to(at);
+    const axis = tool === 'clone' ? at : null;
+    this.gesture = { kind: 'coverage', name, stroke, axis, dirty };
+    return asDirty(dirty);
   }
 
   // Freehand.
@@ -576,7 +1403,7 @@ export class PaintEngine {
             : 'hard',
       density: settings.sprayDensity,
     };
-    void this.before;
+    this.beginPixels();
     const dirty = sprays
       ? spray(this.live, brush, ink.colour, at, ink.density, this.random)
       : stamp(this.live, brush, ink.colour, at);
@@ -626,6 +1453,50 @@ export class PaintEngine {
     }
     return dirty;
   }
+}
+
+/** What the view repaints for the ants round a selection. */
+const antsRect = (selection: Selection | null): DirtyRect =>
+  selection && asDirty(insetRect(selection.bounds, -ANTS_REACH));
+
+function combined(
+  current: Selection | null,
+  found: Selection | null,
+  operation: SelectionOperation,
+): Selection | null {
+  if (operation === 'replace') return found;
+  if (!current || !found) return operation === 'add' ? (current ?? found) : current;
+  return operation === 'add' ? addSelections(current, found) : subtractSelection(current, found);
+}
+
+const movedText = (objects: readonly TextObject[], { x, y }: PixelPoint): readonly TextObject[] =>
+  objects.map((each) => ({
+    ...each,
+    frame: { ...each.frame, x: each.frame.x + x, y: each.frame.y + y },
+  }));
+
+/**
+ * The page behind a picture: what is reached from its four corners, as a subject
+ * running off one edge splits it. `null` when clearing it would leave next to
+ * nothing of the picture, or change nothing.
+ */
+function pageOf(picture: Bitmap, tolerance: number): Selection | null {
+  const right = picture.width - 1;
+  const bottom = picture.height - 1;
+  const seen: { colour: Rgba8; region: Selection }[] = [];
+  let page: Selection | null = null;
+  for (const corner of [point(0, 0), point(right, 0), point(0, bottom), point(right, bottom)]) {
+    const colour = picture.pixelAt(corner.x, corner.y)!;
+    // The same colour in the same region floods the same pixels.
+    if (seen.some((s) => s.colour === colour && selectionContains(s.region, corner))) continue;
+    const region = floodSelection(picture, corner, { tolerance })!;
+    seen.push({ colour, region });
+    page = combined(page, region, 'add');
+  }
+  const count = picture.words.length;
+  if (!page || count - selectionArea(page) < Math.max(64, Math.trunc(count / 4000))) return null;
+  const shown = extractSelection(picture, page);
+  return shown?.words.some((pixel) => alphaOf(pixel) > 0) ? page : null;
 }
 
 /** Invert the colour and keep the alpha. */

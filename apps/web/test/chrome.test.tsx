@@ -29,6 +29,15 @@ beforeEach(() => {
     removeEventListener() {},
   }));
   vi.stubGlobal(
+    'Path2D',
+    class {
+      rect() {}
+      moveTo() {}
+      lineTo() {}
+      ellipse() {}
+    },
+  );
+  vi.stubGlobal(
     'ImageData',
     class {
       constructor(
@@ -129,5 +138,29 @@ describe('React and the pointer', () => {
     });
     expect(count).toBe(0);
     expect(host.querySelector('[data-testid=zoom]')?.textContent).toBe('200%');
+  });
+});
+
+describe('Select and the saved mark', () => {
+  it('A press beside floating content lands it, which is a change', async () => {
+    const { store, point } = await mountApp();
+    store.selectTool('select');
+    store.engine.growsToFitFloating = false;
+    store.noteChange(store.engine.paste(new Bitmap(10, 10, WHITE)));
+    store.markSaved();
+    await point('pointerdown', 60, 60, { button: 0, buttons: 1 });
+    await point('pointerup', 60, 60, { button: 0 });
+    expect(store.engine.floating).toBeNull();
+    expect(store.getState().isUnsaved).toBe(true);
+  });
+
+  it('A marquee alone is not a change', async () => {
+    const { store, point } = await mountApp();
+    store.selectTool('select');
+    await point('pointerdown', 60, 60, { button: 0, buttons: 1 });
+    await point('pointermove', 90, 90, { buttons: 1 });
+    await point('pointerup', 90, 90, { button: 0 });
+    expect(store.getState().hasSelection).toBe(true);
+    expect(store.getState().isUnsaved).toBe(false);
   });
 });

@@ -1,10 +1,9 @@
-import { decodeImage } from '@app/codecs';
 import type { Bitmap } from '@app/engine';
 import { colourToHex, fromImageData } from '@app/engine';
 import type { PointerEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { land } from '../commands/land.ts';
 import { useEditor } from '../editor.ts';
+import { codecs } from '../io/codecs.ts';
 import { pictureCanvas } from '../io/files.ts';
 import { openingProblem, pickFile } from '../io/open.ts';
 import type { Signature } from '../io/signatures.ts';
@@ -49,12 +48,7 @@ export function SignatureDialog({ onClose }: { onClose(): void }) {
 
   const insert = (picture: Bitmap): void => {
     onClose();
-    if (!land(editor)) return;
-    const { store, view } = editor;
-    if (store.engine.settings.tool !== 'select') store.selectTool('select');
-    store.setOptionsOpen(false);
-    store.noteChange(store.engine.stamp(picture));
-    if (store.engine.floating) view.reveal(store.engine.floating.frame);
+    editor.clipboard.stamp(picture);
   };
   const take = (picture: Bitmap): void => {
     const ink = signatureFrom(picture, colour);
@@ -129,7 +123,7 @@ export function SignatureDialog({ onClose }: { onClose(): void }) {
           title="A photo or a scan of your signature on paper"
           onClick={() => {
             pickFile((file) => {
-              decodeImage(file).then(take, (error: unknown) => {
+              codecs.decodeImage([file]).then(take, (error: unknown) => {
                 setProblem(openingProblem(error).join(' '));
               });
             }, 'image/*');

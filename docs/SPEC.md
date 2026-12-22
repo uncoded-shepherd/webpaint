@@ -230,8 +230,9 @@ without retained text, present only when text exists) and `document.json`
 Keep the field meanings identical to the reference so the format stays recoverable
 with any unzip tool.
 
-**PDF:** opening rasterises a page at 144 dpi with pdf.js (`isEvalSupported:
-false`, worker self-hosted) and keeps the original bytes in memory. Saving writes
+**PDF:** opening rasterises a page at 144 dpi with pdf.js (which
+generates no code; scripting and XFA off, worker self-hosted) and keeps the original
+bytes in memory. Saving writes
 the edited page back at its original size in points, and copies untouched pages
 through unchanged with pdf-lib. Multi-page documents get a page control.
 Changing pages folds the current page back in and clears undo. A canvas that

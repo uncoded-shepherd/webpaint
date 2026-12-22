@@ -29,9 +29,9 @@ export function App() {
     <main aria-label={APP_NAME} className="app" data-rail={edge} onClick={giveBackKeyboard}>
       <MenuBar />
       <ToolRail />
+      <ToolOptions />
       <div className="stage">
         <Canvas />
-        <ToolOptions />
         <SelectionBar />
       </div>
       <StatusBar />

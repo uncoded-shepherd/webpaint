@@ -18,6 +18,7 @@ function rotatedSize(width: number, height: number, degrees: number): string {
 export function RotateDialog({ onClose }: { onClose(): void }) {
   const editor = useEditor();
   const { width, height } = useAppState((state) => state.canvasSize);
+  const hasText = useAppState((state) => state.hasText);
   const [degrees, setDegrees] = useState(0);
   return (
     <Modal title="Rotate by degrees" onClose={onClose}>
@@ -30,6 +31,9 @@ export function RotateDialog({ onClose }: { onClose(): void }) {
         }}
       >
         <p className="hint">The canvas grows to fit the corners. New space gets Color 2.</p>
+        {hasText && (
+          <p className="hint">Text becomes part of the picture. Undo makes it editable again.</p>
+        )}
         <Slider
           label="Angle, clockwise"
           value={degrees}

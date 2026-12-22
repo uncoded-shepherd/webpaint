@@ -100,7 +100,7 @@ export class Renderer {
     ctx.setTransform(scale, 0, 0, scale, originX, originY);
     // Every pixel is itself from 100% up. Below that several share one, and are averaged.
     ctx.imageSmoothingEnabled = scale < 1;
-    ctx.imageSmoothingQuality = 'medium';
+    ctx.imageSmoothingQuality = 'high';
     // Two pixels more than the area, for the averaging at its edges.
     const x = Math.floor((area.x - originX) / scale) - 2;
     const y = Math.floor((area.y - originY) / scale) - 2;
