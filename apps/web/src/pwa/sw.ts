@@ -1,5 +1,5 @@
 import type { BuildFile, BuildList, Request as Ask, WorkerState } from './protocol.ts';
-import { cachePrefix, pageLock } from './protocol.ts';
+import { cachePrefix, headersOf, pageLock } from './protocol.ts';
 
 // The service worker. It keeps this build's own files and answers for those and
 // nothing else: every file is named in the list below, and is only kept if its
@@ -64,9 +64,13 @@ async function otherCaches(): Promise<string[]> {
   return (await caches.keys()).filter((name) => name.startsWith(ours) && name !== cacheName);
 }
 
-/** An unchanged file is taken from the build before, not from the network. */
+/**
+ * An unchanged file is taken from the build before, not from the network. It comes
+ * with the headers it was sent with then, so those must not have changed either.
+ */
 async function copyFromOlder(file: BuildFile): Promise<boolean> {
   for (const name of await otherCaches()) {
+    if (headersOf(name) !== headersOf(id)) continue;
     const found = await lookUp(await caches.open(name), urlOf(file));
     if (!found) continue;
     const digest = await crypto.subtle.digest('SHA-256', await found.clone().arrayBuffer());
@@ -79,16 +83,19 @@ async function copyFromOlder(file: BuildFile): Promise<boolean> {
 
 async function keep(file: BuildFile): Promise<void> {
   if (await copyFromOlder(file)) return;
-  const request = (cache: RequestCache): Request =>
-    // A redirect could lead to a sign-in page, and could not be shown offline.
-    new Request(urlOf(file), { integrity: `sha256-${file[1]}`, redirect: 'error', cache });
   const store = await open();
-  try {
-    await store.add(request(file[0].startsWith('assets/') ? 'default' : 'no-cache'));
-  } catch {
-    // The browser's own cache may hold a damaged copy.
-    await store.add(request('reload'));
-  }
+  const get = (): Promise<void> =>
+    store.add(
+      new Request(urlOf(file), {
+        integrity: `sha256-${file[1]}`,
+        // A redirect could lead to a sign-in page, and could not be shown offline.
+        redirect: 'error',
+        // Never from the browser's own cache: a copy there has the headers of its day,
+        // and asking the server whether it changed does not bring all of the new ones.
+        cache: 'reload',
+      }),
+    );
+  await get().catch(get);
 }
 
 async function forEach(

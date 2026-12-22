@@ -19,7 +19,7 @@ const file = (path: string): BuildFile => [
   content[path]!.length,
 ];
 const list: BuildList = {
-  id: 'one',
+  id: 'one-h1',
   prefix: 'app:offline:',
   core: [file('./'), file('assets/index-1.js')],
   rest: [file('assets/big-1.wasm'), file('assets/big-2.wasm')],
@@ -121,10 +121,12 @@ describe('What it fetches of its own accord', () => {
     await send('oninstall');
     while (((await say('fill')) as WorkerState).missingFiles > 0);
     expect(asked.map(({ url }) => url).sort()).toEqual([...server.keys()].sort());
-    for (const { url, integrity, redirect, method } of asked) {
+    for (const { url, integrity, redirect, method, cache } of asked) {
       const path = url === HOME ? './' : url.slice(HOME.length);
       expect(integrity).toBe(`sha256-${file(path)[1]}`);
       expect([redirect, method]).toEqual(['error', 'GET']);
+      // A copy in the browser's own cache may still have the headers of an older version.
+      expect(cache).toBe('reload');
     }
     expect(network).not.toHaveBeenCalled();
   });
@@ -167,9 +169,23 @@ describe('What it fetches of its own accord', () => {
   it('Is not taken from an older build when the bytes there are wrong', async () => {
     const older = new FakeCache([]);
     await older.put(`${HOME}assets/index-1.js`, new Response('changed'));
-    stores.set('app:offline:/app/:zero', older);
+    stores.set('app:offline:/app/:zero-h1', older);
     await send('oninstall');
     expect(await textOf('assets/index-1.js')).toBe('code');
+  });
+
+  it.each([
+    ['zero-h1', false],
+    ['zero-h2', true],
+    // The builds before the headers were part of the name.
+    ['zero', true],
+  ])('Comes from an older build only if its headers are the same: %s', async (name, isAsked) => {
+    const older = new FakeCache([]);
+    for (const [url, body] of server) await older.put(url, new Response(body));
+    stores.set(`app:offline:/app/:${name}`, older);
+    await send('oninstall');
+    while (((await say('fill')) as WorkerState).missingFiles > 0);
+    expect(asked).toHaveLength(isAsked ? server.size : 0);
   });
 });
 
@@ -244,7 +260,7 @@ describe('Tidying up', () => {
   it('Takes the older build, and nothing of anybody else', async () => {
     await say('tidy');
     expect([...stores.keys()]).toEqual([
-      ...['app:offline:/app/:one', 'app:offline:/other/:zero', 'somebody else'],
+      ...['app:offline:/app/:one-h1', 'app:offline:/other/:zero', 'somebody else'],
     ]);
   });
 
@@ -254,7 +270,7 @@ describe('Tidying up', () => {
     await send('onactivate');
     await say('tidy');
     expect(stores.has(older)).toBe(true);
-    locks.push({ name: 'app:offline:/app/:one:page' });
+    locks.push({ name: 'app:offline:/app/:one-h1:page' });
     await say('tidy');
     expect(stores.has(older)).toBe(false);
   });

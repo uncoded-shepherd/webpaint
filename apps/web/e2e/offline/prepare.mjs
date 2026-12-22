@@ -5,9 +5,18 @@
 //   next     the version after it: other code, also in a file that loads late
 //   altered  the next version with one file changed on its way to the server
 //   missing  the next version with one file lost
+//   policy   the first build again, sent with another Content-Security-Policy
 //   off      the next version with offline use switched off for good
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import {
+  appendFileSync,
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -23,7 +32,7 @@ const build = (name, env) =>
     [
       ...['pnpm', '--filter', '@app/web', 'exec', 'vite', 'build', '--logLevel', 'error'],
       ...['--outDir', `${out}${name}/dist`],
-      ...(name === 'one' ? [] : ['--config', 'e2e/offline/next.config.ts']),
+      ...(name === 'one' || name === 'policy' ? [] : ['--config', 'e2e/offline/next.config.ts']),
     ],
     env,
   );
@@ -33,6 +42,11 @@ mkdirSync(out);
 build('one');
 build('next');
 build('off', { OFFLINE: 'off' });
+const headers = JSON.parse(readFileSync(`${root}deploy/headers.json`, 'utf8'));
+headers.headers['Content-Security-Policy'] += "; frame-src 'none'";
+mkdirSync(`${out}policy`, { recursive: true });
+writeFileSync(`${out}policy/headers.json`, JSON.stringify(headers));
+build('policy', { HEADERS_FILE: `${out}policy/headers.json` });
 for (const name of ['altered', 'missing']) {
   cpSync(`${out}next`, `${out}${name}`, { recursive: true });
 }

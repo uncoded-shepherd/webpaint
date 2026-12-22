@@ -1,10 +1,10 @@
 import type { Page } from '@playwright/test';
-import type { PDFRef } from 'pdf-lib';
 import { Bitmap } from '@app/engine';
 import {
   PDFDocument,
   PDFHexString,
   PDFName,
+  PDFRef,
   PDFString,
   StandardFonts,
   degrees,
@@ -64,6 +64,15 @@ const refusal = (page: Page, data: string) =>
   page.evaluate((data) => {
     const h = window.harness;
     return h.failure(h.client.openPdf([h.bytes(data), 0]));
+  }, data);
+
+const words = (page: Page, data: string) =>
+  page.evaluate((data) => {
+    const h = window.harness;
+    return h.client.openPdf([h.bytes(data), 0]).then(
+      () => 'opened',
+      (error: Error) => error.message,
+    );
   }, data);
 
 /** Dark pixels inside an area given as fractions of the picture. */
@@ -590,13 +599,13 @@ const characterMap = (context: PDFDocument['context'], body: string) =>
   );
 
 /** `start`, then the same few bytes over and over, then `end`, as the drawing commands. */
-const longContent = (start: string, bytes: number, again: string, end: string) =>
+const longContent = (start: string, bytes: number, again: string, end: string, font?: object) =>
   sample(1, (document) => {
     const { context } = document;
     const content = [Buffer.from(start), Buffer.alloc(bytes, again), Buffer.from(end)];
-    document
-      .getPage(0)
-      .node.addContentStream(context.register(context.flateStream(Buffer.concat(content))));
+    const { node } = document.getPage(0);
+    if (font) node.setFontDictionary(name('Own'), context.register(context.obj({ ...font })));
+    node.addContentStream(context.register(context.flateStream(Buffer.concat(content))));
   });
 
 /** A font whose own table gives the same 65,535 characters 8,000 times. */
@@ -621,6 +630,21 @@ const crowdedFont = () => {
   }
   return Buffer.concat([font, table]);
 };
+
+const LETTERS = { Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica' } as const;
+/** One long text in a font of ours. `mode` 7 keeps the outlines as a clip. */
+const longText = (letters: number, mode: number) =>
+  longContent(`BT ${mode} Tr /Own 9 Tf 50 50 Td (`, letters, '&', ') Tj ET 0 0 9 9 re f', LETTERS);
+
+/** One annotation, named again and again. */
+const annotations = (count: number, change = {}) =>
+  sample(1, (document) => {
+    const { context } = document;
+    const square = { Type: 'Annot', Subtype: 'Square', Rect: [0, 0, 9, 9], C: [1, 0, 0], F: 4 };
+    const one = context.register(context.obj({ ...square, ...change }));
+    const list = context.obj(Array<PDFRef>(count).fill(one));
+    document.getPage(0).node.set(name('Annots'), context.register(list));
+  });
 
 // Each of these grows something in pdf.js one entry at a time, until the tab is gone.
 const GROWING: Readonly<Record<string, () => Promise<string>>> = {
@@ -697,6 +721,19 @@ const GROWING: Readonly<Record<string, () => Promise<string>>> = {
       ]),
     );
   },
+  // The rest name one small thing millions of times, and pdf.js makes it anew each time.
+  'one annotation, three million times': () => annotations(3_000_000),
+  'one layer, two million times': () =>
+    sample(1, ({ context, catalog }) => {
+      const { objectNumber } = context.register(context.obj({ Type: 'OCG', Name: name('a') }));
+      const named = Array.from({ length: 2_000_000 }, (_, i) => PDFRef.of(objectNumber, i));
+      const layers = context.obj({ OCGs: named, D: { ON: [] } });
+      catalog.set(name('OCProperties'), context.register(layers));
+    }),
+  // With so much data the picture is not looked up by its own text first.
+  'one filter, two million times': () =>
+    longContent('BI /W 1/H 1/F[', 10_000_000, '/A85 ', `] ID ${' '.repeat(1000)}~> EI`),
+  'three million letters kept as a clip': () => longText(3_000_000, 7),
   'a description with a name without end': () =>
     sample(1, ({ context, catalog }) => {
       const words = Buffer.concat([Buffer.from('<a '), Buffer.alloc(200_000_000, 'b')]);
@@ -714,16 +751,39 @@ for (const [what, make] of Object.entries(GROWING)) {
   });
 }
 
+test('many letters and annotations that a page may well have open', async ({ codecs }) => {
+  test.slow();
+  // A page of small print has 10,000 letters.
+  for (const make of [longText(400_000, 0), longText(40_000, 7), annotations(5000)]) {
+    expect((await open(codecs, await make)).pageCount).toBe(1);
+  }
+});
+
+// Few steps, and each of them slow: a page-sized fill to see through, and long dashed lines.
+const SLOW = {
+  fills: ['/A gs ', '0 0 2896 2896 re f '],
+  dashes: ['0.01 w [0.02 0.02] 0 d ', '0 0 m 2896 2896 l 0 2896 l 2896 0 l S '],
+} as const;
+for (const [what, [start, again]] of Object.entries(SLOW)) {
+  test(`a page that draws too slowly ends after 30 seconds: ${what}`, async ({ codecs }) => {
+    test.slow();
+    const data = await sample(1, (document) => {
+      const { context } = document;
+      const page = document.getPage(0);
+      page.setSize(2896, 2896);
+      page.node.Resources()!.set(name('ExtGState'), context.obj({ A: { ca: 0.5 } }));
+      const content = start + again.repeat(900_000);
+      page.node.addContentStream(context.register(context.flateStream(content)));
+    });
+    const before = Date.now();
+    expect(await words(codecs, data)).toBe('This PDF page takes too long to draw.');
+    expect(Date.now() - before).toBeLessThan(45_000);
+    expect((await open(codecs, await sample(1))).pageCount).toBe(1);
+  });
+}
+
 test('the reason a page is too heavy says what to do', async ({ codecs }) => {
-  const words = (data: string) =>
-    codecs.evaluate((data) => {
-      const h = window.harness;
-      return h.client.openPdf([h.bytes(data), 0]).then(
-        () => 'opened',
-        (error: Error) => error.message,
-      );
-    }, data);
-  expect(await words(await photos(8))).toBe(
+  expect(await words(codecs, await photos(8))).toBe(
     'This PDF page needs too much memory to open. Save it with smaller pictures, then open that.',
   );
 });

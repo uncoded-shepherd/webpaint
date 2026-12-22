@@ -12,6 +12,8 @@ export interface Request {
 
 export type Reply = { readonly id: number } & (
   | { readonly value: unknown }
+  // Not the answer yet: the call may take this long from now, and what to say if it does.
+  | { readonly within: number; readonly message: string }
   | { readonly error: { readonly code: CodecErrorCode; readonly message: string } }
 );
 

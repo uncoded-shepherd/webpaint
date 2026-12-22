@@ -75,6 +75,32 @@ describe('codec client', () => {
     }
   });
 
+  it('ends a call earlier when the worker says so, in its words, and only that call', async () => {
+    vi.useFakeTimers();
+    try {
+      const drawing: Behaviour = ({ id }, worker) => {
+        worker.onmessage?.({ data: { id: id - 1, within: 1, message: 'of an older call' } });
+        worker.onmessage?.({ data: { id, within: 300, message: 'Takes too long.' } });
+      };
+      const { client, workers } = setUp(drawing, ({ id, call }, worker) => {
+        setTimeout(() => {
+          worker.reply(id, call);
+        }, 900);
+      });
+      const stuck = client.openPdf([new Uint8Array(1)]).catch((error: unknown) => error);
+      const next = client.probeCapabilities([]);
+      await vi.advanceTimersByTimeAsync(299);
+      expect(workers[0]!.terminated).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await stuck).toMatchObject({ code: 'unreadable', message: 'Takes too long.' });
+      expect(workers[0]!.terminated).toBe(true);
+      await vi.advanceTimersByTimeAsync(900);
+      expect(await next).toBe('probeCapabilities');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('survives a worker that dies', async () => {
     const { client, workers } = setUp((_, worker) => {
       queueMicrotask(() => worker.onerror?.());
