@@ -276,9 +276,9 @@ test('The color panel mixes a color with the pointer and the keys, and has alpha
   await app.press('Escape');
   await app.press('k');
   await app.click({ x: 700, y: 400 });
-  const [red, green] = (await app.pixel(700, 400))!;
-  expect(green, 'half of it over white').toBeGreaterThan(red);
-  expect(red).toBeGreaterThan(140);
+  const [red, green, , alpha] = (await app.pixel(700, 400))!;
+  expect(green).toBeGreaterThan(red);
+  expect(Math.abs(alpha - 128), 'a fill lays down the color with its alpha').toBeLessThan(2);
   await app.press('ControlOrMeta+Shift+c');
   await expect(page.locator('.picker').getByRole('group', { name: /Recent/ })).toBeVisible();
 });

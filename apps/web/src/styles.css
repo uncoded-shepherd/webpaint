@@ -715,7 +715,9 @@ input[type='range']:focus-visible {
 }
 .export-formats .choice {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  /* Two rows from the start: the browser is asked what it can write as the dialog opens. */
+  grid-template: repeat(2, minmax(28px, auto)) / repeat(5, 1fr);
+  grid-auto-flow: row;
 }
 .choice-item {
   position: relative;

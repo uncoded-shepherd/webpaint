@@ -497,7 +497,7 @@ test('The signature dialog: three ways in, a photo, and ink that can be seen', a
   await app.press('Escape');
 
   // White ink is no ink on paper.
-  await page.getByRole('button', { name: '#ffffff' }).click();
+  await page.getByRole('button', { name: '#FFFFFF', exact: true }).click();
   await page.getByRole('button', { name: 'Signature', exact: true }).click();
   await importPhoto('rgb(240 240 240)', 'rgb(30 30 60)');
   await expect(dialog).toBeHidden();
@@ -512,7 +512,7 @@ test('The signature dialog: three ways in, a photo, and ink that can be seen', a
   expect(black).toBeGreaterThan(5);
 
   // Kept in the browser, for another day.
-  page.on('dialog', (question) => void question.accept());
+  await app.download(() => app.press('ControlOrMeta+s'));
   await app.open();
   await app.press('ControlOrMeta+Alt+s');
   const kept = dialog.getByRole('button', { name: 'Insert signature 1' });
