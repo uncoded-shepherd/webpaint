@@ -25,7 +25,7 @@ type limitedListener struct {
 	once   sync.Once
 }
 
-func limitConns(l net.Listener, max int) net.Listener {
+func limitConns(l net.Listener, max int) *limitedListener {
 	return &limitedListener{
 		Listener: l,
 		slots:    make(chan struct{}, max),
@@ -50,6 +50,12 @@ func (l *limitedListener) Accept() (net.Conn, error) {
 		tcp.SetReadBuffer(receiveBuffer)
 	}
 	return &limitedConn{Conn: conn, release: func() { <-l.slots }}, nil
+}
+
+// crowded reports whether more than half the places are taken. Until then
+// there is room for everyone, and no reason to hurry a slow client.
+func (l *limitedListener) crowded() bool {
+	return 2*len(l.slots) > cap(l.slots)
 }
 
 func (l *limitedListener) Close() error {

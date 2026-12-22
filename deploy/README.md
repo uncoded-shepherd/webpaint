@@ -81,28 +81,41 @@ one laptop.
 with it):
 
 ```nginx
-limit_conn_zone $binary_remote_addr zone=per_address:10m;
-limit_req_zone $binary_remote_addr zone=request_rate:10m rate=50r/s;
+limit_conn_zone $client_network zone=per_address:10m;
+limit_req_zone $client_network zone=request_rate:10m rate=50r/s;
 
 server {
     limit_conn per_address 64;
-    limit_req zone=request_rate burst=300 nodelay;
+    limit_req zone=request_rate burst=1000 nodelay;
     ...
 }
 ```
 
+`$client_network` is the address for IPv4 and the first 64 bits for IPv6, where
+one customer has that many addresses to pick from.
+
 `proxy/Caddyfile` limits the request rate. Caddy has no such limit built in: the
 sample needs a Caddy built with the `github.com/mholt/caddy-ratelimit` plugin,
-and Caddy cannot limit open connections per address at all, so add a firewall
-rule for that on the host:
+and Caddy cannot limit open connections per address at all, so add firewall
+rules for that on the host. `proxy/limit-addresses.sh` adds them: for IPv4 by
+address and for IPv6 by its first 64 bits, for TCP and for UDP, which HTTP/3
+uses.
 
 ```bash
-iptables -A INPUT -p tcp --syn --dport 443 -m connlimit \
-  --connlimit-above 64 --connlimit-mask 32 -j REJECT --reject-with tcp-reset
+sudo deploy/proxy/limit-addresses.sh INPUT 443        # the proxy runs on the host
+sudo deploy/proxy/limit-addresses.sh DOCKER-USER 443  # the proxy runs in Docker
 ```
 
-A page load fetches about 200 small files, the first time, for offline use. A
-limit much lower than the samples' breaks that.
+A proxy in a container with a published port is not reached through `INPUT`,
+so rules there do nothing for it.
+
+A page load fetches about 200 small files, the first time, for offline use, and
+an office is one address. Limits much lower than the samples' break that.
+
+The server closes a connection that has been unused for 75 seconds. Have the
+proxy or load balancer close its connections to the server sooner than that
+(most do, at 60 seconds): otherwise it will now and then send a request into a
+connection that has just gone.
 
 ### Outgoing connections
 

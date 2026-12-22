@@ -9,6 +9,8 @@ import {
   degrees,
   rgb,
 } from 'pdf-lib';
+import { once } from 'node:events';
+import { createDeflate } from 'node:zlib';
 import { MAXIMUM_PDF_PAGES } from '../src/pdfGuard.ts';
 import { PICTURES, ordinaryPdfs } from '../test/ordinary.ts';
 import * as p from '../test/patterns.ts';
@@ -429,6 +431,113 @@ test('layers inside layers are refused before they take the memory', async ({ co
   expect(await refusal(codecs, await layers(40))).toBe('tooLarge');
   // A few are ordinary, and the next file opens.
   expect((await open(codecs, await layers(3))).pageCount).toBe(1);
+});
+
+/** That many zero bytes, packed, without ever holding them. */
+async function packedZeros(bytes: number): Promise<Buffer> {
+  const packer = createDeflate();
+  const pieces: Buffer[] = [];
+  packer.on('data', (piece: Buffer) => pieces.push(piece));
+  const block = Buffer.alloc(16 * 1024 * 1024);
+  for (let left = bytes; left > 0; left -= block.length) {
+    if (!packer.write(block.subarray(0, Math.min(left, block.length)))) await once(packer, 'drain');
+  }
+  packer.end();
+  await once(packer, 'end');
+  return Buffer.concat(pieces);
+}
+
+/** Pictures written into the drawing commands, each packed once more inside the page's own packing. */
+const inlinePictures = async (count: number, size: string, bytes: number) => {
+  const one = Buffer.concat([
+    Buffer.from(`q 90 0 0 90 72 72 cm BI ${size} /F /Fl ID `),
+    await packedZeros(bytes),
+    Buffer.from('\nEI Q\n'),
+  ]);
+  const data = await sample(1, (document) => {
+    const { context } = document;
+    const content = context.flateStream(Buffer.concat(Array.from({ length: count }, () => one)));
+    document.getPage(0).node.addContentStream(context.register(content));
+  });
+  // A few kilobytes, whatever it unpacks to.
+  expect(Buffer.from(data, 'base64').length).toBeLessThan(40_000);
+  return data;
+};
+
+test('pictures packed inside the drawing commands are counted as they unpack', async ({
+  codecs,
+}) => {
+  // A small picture with 6 GB of data behind it. pdf.js unpacks to the end of it.
+  const long = await inlinePictures(1, '/W 200 /H 200 /BPC 8 /CS /G', 6_000_000_000);
+  expect(await refusal(codecs, long)).toBe('tooLarge');
+  expect((await open(codecs, await sample(1))).pageCount).toBe(1);
+  // And 6 GB as 48 pictures that each are what they say.
+  const many = await inlinePictures(48, '/W 4000 /H 4000 /BPC 16 /CS /CMYK', 4000 * 4000 * 8);
+  expect(await refusal(codecs, many)).toBe('tooLarge');
+  // An honest one opens, and is on the page.
+  const honest = await inlinePictures(2, '/W 600 /H 600 /BPC 8 /CS /G', 600 * 600);
+  const { bitmap, missingPictures } = await open(codecs, honest);
+  expect(missingPictures).toBe(0);
+  expect(ink(bitmap, 0.15, 0.8, 0.25, 0.9)).toBeGreaterThan(1000);
+});
+
+test('a table sized by its own numbers is refused, not filled', async ({ codecs }) => {
+  // A blend whose colors come from a table of 900 million rows that are not there.
+  const data = await sample(1, (document) => {
+    const { context } = document;
+    const table = context.stream(new Uint8Array(64), {
+      FunctionType: 0,
+      Domain: [0, 1],
+      Range: [0, 1, 0, 1, 0, 1],
+      Size: [900_000_000],
+      BitsPerSample: 8,
+    });
+    const blend = context.obj({
+      ShadingType: 2,
+      ColorSpace: 'DeviceRGB',
+      Coords: [0, 0, 612, 0],
+      Function: context.register(table),
+    });
+    const page = document.getPage(0);
+    page.node.Resources()!.set(name('Shading'), context.obj({ Blend: blend }));
+    page.node.addContentStream(context.register(context.stream('/Blend sh')));
+  });
+  const start = Date.now();
+  expect(await refusal(codecs, data)).toBe('tooLarge');
+  expect(Date.now() - start).toBeLessThan(15_000);
+  expect((await open(codecs, await sample(1))).pageCount).toBe(1);
+});
+
+/** A page of photos, each one different, 12 megapixels and 36 MB unpacked. */
+const photos = (count: number) =>
+  sample(1, (document) => {
+    const { context } = document;
+    const page = document.getPage(0);
+    // Black, so that the count below sees nothing but the photos.
+    for (let k = 0; k < count; k++) {
+      const pixels = Buffer.alloc(4000 * 3000 * 3, 40 + k);
+      const photo = context.flateStream(pixels, {
+        Type: 'XObject',
+        Subtype: 'Image',
+        Width: 4000,
+        Height: 3000,
+        ColorSpace: 'DeviceRGB',
+        BitsPerComponent: 8,
+      });
+      page.node.setXObject(name(`P${k}`), context.register(photo));
+      const [x, y] = [36 + (k % 6) * 90, 36 + Math.floor(k / 6) * 70];
+      page.node.addContentStream(
+        context.register(context.stream(`q 80 0 0 60 ${x} ${y} cm /P${k} Do Q`)),
+      );
+    }
+  });
+
+test('a page of six large photos opens, and one with too many says so', async ({ codecs }) => {
+  const { bitmap, missingPictures } = await open(codecs, await photos(6));
+  expect(missingPictures).toBe(0);
+  expect(ink(bitmap, 0.05, 0.78, 0.95, 0.96)).toBeGreaterThan(110_000);
+  expect(await refusal(codecs, await photos(8))).toBe('tooLarge');
+  expect((await open(codecs, await sample(1))).pageCount).toBe(1);
 });
 
 test('too many pages are refused', async ({ codecs }) => {

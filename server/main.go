@@ -55,11 +55,23 @@ const (
 	// sockets at their worst it leaves 24 MB of the 128.
 	memoryLimit = 64 << 20
 
-	// writeTimeout is the longest one answer may take. stallTimeout is the
-	// longest a download may go without the client taking anything, so a
-	// place held by someone who never reads comes free well before that.
-	writeTimeout = 30 * time.Second
-	stallTimeout = 5 * time.Second
+	// writeTimeout is the longest one answer may take. A download may also
+	// not stand still for long, so a place held by someone who never reads
+	// comes free well before that: stallTimeout while more than half the
+	// places are taken, calmStallTimeout otherwise. The short one alone cut
+	// off slow phones: with a full buffer the kernel reports progress only
+	// after a third of it has drained, and a weak connection pauses for
+	// longer than 5 seconds without being hostile.
+	writeTimeout     = 30 * time.Second
+	stallTimeout     = 5 * time.Second
+	calmStallTimeout = 15 * time.Second
+
+	// idleTimeout is longer than the 60 seconds common load balancers keep an
+	// unused connection, so the proxy is the one to close it. The other way
+	// round, the proxy now and then sends a request into a connection that
+	// has just gone. Idle connections cannot starve the health check, which
+	// has a port of its own.
+	idleTimeout = 75 * time.Second
 
 	// shutdownGrace stays under the 10 seconds "docker stop" waits.
 	shutdownGrace = 8 * time.Second
@@ -122,8 +134,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	log.Info("listening", "addr", listener.Addr().String(), "health", healthListener.Addr().String(), "files", len(site.files))
 	err = serve(ctx,
-		endpoint{listener, newServer(site, log), maxConns},
-		endpoint{healthListener, newHealthServer(site, log), healthConns},
+		endpoint{listener, newServer(site, log), maxConns, site},
+		endpoint{healthListener, newHealthServer(site, log), healthConns, nil},
 	)
 	if err != nil {
 		log.Error("server failed", "error", err.Error())
@@ -144,7 +156,7 @@ func newServer(site *site, log *slog.Logger) *http.Server {
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      writeTimeout,
-		IdleTimeout:       15 * time.Second,
+		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    16 << 10,
 		Protocols:         protocols,
 		// Otherwise net/http answers "OPTIONS *" itself with a 200, before
@@ -180,10 +192,12 @@ func newHealthServer(site *site, log *slog.Logger) *http.Server {
 }
 
 // endpoint is one port: what answers on it, and how many connections it holds.
+// A site named here is told when the port is crowded.
 type endpoint struct {
 	listener net.Listener
 	server   *http.Server
 	maxConns int
+	site     *site
 }
 
 // serve runs until ctx ends or a port fails, then lets requests in progress
@@ -191,7 +205,11 @@ type endpoint struct {
 func serve(ctx context.Context, endpoints ...endpoint) error {
 	failed := make(chan error, len(endpoints))
 	for _, e := range endpoints {
-		go func() { failed <- e.server.Serve(limitConns(e.listener, e.maxConns)) }()
+		limited := limitConns(e.listener, e.maxConns)
+		if e.site != nil {
+			e.site.crowded = limited.crowded
+		}
+		go func() { failed <- e.server.Serve(limited) }()
 	}
 
 	var result error
