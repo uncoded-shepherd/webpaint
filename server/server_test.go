@@ -108,7 +108,7 @@ func (c *countingConn) Close() error {
 func TestTimeoutsAndLimits(t *testing.T) {
 	s := newServer(fixtureSite(t), slog.New(slog.DiscardHandler))
 	if s.ReadHeaderTimeout != 5*time.Second || s.ReadTimeout != 10*time.Second ||
-		s.WriteTimeout != 30*time.Second || s.IdleTimeout != 15*time.Second {
+		s.WriteTimeout != 30*time.Second || s.IdleTimeout != 75*time.Second {
 		t.Errorf("timeouts changed: %v %v %v %v", s.ReadHeaderTimeout, s.ReadTimeout, s.WriteTimeout, s.IdleTimeout)
 	}
 	if s.MaxHeaderBytes != 16<<10 {
@@ -136,7 +136,7 @@ func TestConnectionLimit(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() {
-		serve(ctx, endpoint{listener, newServer(fixtureSite(t), slog.New(slog.DiscardHandler)), maxConns})
+		serve(ctx, endpoint{listener, newServer(fixtureSite(t), slog.New(slog.DiscardHandler)), maxConns, nil})
 		close(stopped)
 	}()
 
@@ -230,7 +230,7 @@ func TestShutdownFinishesAndStops(t *testing.T) {
 	})}
 	ctx, stop := context.WithCancel(context.Background())
 	stopped := make(chan error, 1)
-	go func() { stopped <- serve(ctx, endpoint{listener, server, maxConns}) }()
+	go func() { stopped <- serve(ctx, endpoint{listener, server, maxConns, nil}) }()
 
 	answer := make(chan string, 1)
 	go func() {
@@ -354,7 +354,7 @@ func startBoth(t *testing.T, s *site) (addr, healthAddr string) {
 	ctx, stop := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() {
-		serve(ctx, endpoint{main, newServer(s, log), maxConns}, endpoint{health, newHealthServer(s, log), healthConns})
+		serve(ctx, endpoint{main, newServer(s, log), maxConns, s}, endpoint{health, newHealthServer(s, log), healthConns, nil})
 		close(stopped)
 	}()
 	t.Cleanup(func() { stop(); <-stopped })
@@ -591,7 +591,10 @@ func TestAStalledDownloadLosesItsPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := newServer(s, slog.New(slog.DiscardHandler))
-	go server.Serve(limitConns(listener, 1))
+	// One place: whoever has it makes the port crowded.
+	limited := limitConns(listener, 1)
+	s.crowded = limited.crowded
+	go server.Serve(limited)
 	defer server.Close()
 
 	stalled, err := net.Dial("tcp", listener.Addr().String())
@@ -629,5 +632,41 @@ func TestAStalledDownloadLosesItsPlace(t *testing.T) {
 	}
 	if got != 32<<20 {
 		t.Errorf("a slow but steady download got %d bytes of %d", got, 32<<20)
+	}
+}
+
+// A phone on a weak connection takes nothing for seconds at a time. While the
+// server has room, that must not cost it the download: a cut file starts again
+// from zero, and a cut script means no app.
+func TestASlowVisitorIsNotCutOffWhileThereIsRoom(t *testing.T) {
+	if calmStallTimeout < 15*time.Second || calmStallTimeout >= writeTimeout {
+		t.Errorf("calmStallTimeout %v", calmStallTimeout)
+	}
+	t.Parallel()
+	const size = 1 << 20
+	addr, _ := startBoth(t, bigSite(t, size))
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// A window small enough that the server's buffer fills and it has to
+	// wait, and large enough that the rest arrives well inside the write
+	// timeout once the pause is over.
+	conn.(*net.TCPConn).SetReadBuffer(32 << 10)
+	io.WriteString(conn, "GET /assets/big-0000.wasm HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+	reader := bufio.NewReader(conn)
+	response, err := http.ReadResponse(reader, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if _, err := io.ReadFull(response.Body, make([]byte, 64<<10)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(6 * time.Second)
+	rest, err := io.Copy(io.Discard, response.Body)
+	if got := rest + 64<<10; err != nil || got != size {
+		t.Errorf("after a pause of 6 seconds the download ended at %d bytes of %d: %v", got, size, err)
 	}
 }
