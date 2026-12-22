@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { PDFRef } from 'pdf-lib';
 import { Bitmap } from '@app/engine';
 import {
   PDFDocument,
@@ -10,7 +11,8 @@ import {
   rgb,
 } from 'pdf-lib';
 import { once } from 'node:events';
-import { createDeflate } from 'node:zlib';
+import { readFileSync } from 'node:fs';
+import { createDeflate, deflateSync } from 'node:zlib';
 import { MAXIMUM_PDF_PAGES } from '../src/pdfGuard.ts';
 import { PICTURES, ordinaryPdfs } from '../test/ordinary.ts';
 import * as p from '../test/patterns.ts';
@@ -540,6 +542,192 @@ test('a page of six large photos opens, and one with too many says so', async ({
   expect((await open(codecs, await sample(1))).pageCount).toBe(1);
 });
 
+/** Page 1 with a letter in each of these fonts. */
+const withFonts = (make: (context: PDFDocument['context']) => PDFRef[]) =>
+  sample(1, (document) => {
+    const { context } = document;
+    const page = document.getPage(0);
+    const fonts = make(context);
+    fonts.forEach((font, i) => page.node.setFontDictionary(name(`Own${i}`), font));
+    const words = fonts.map((_, i) => `/Own${i} 12 Tf <0001> Tj`).join(' ');
+    page.node.addContentStream(context.register(context.stream(`BT ${words} ET`)));
+  });
+
+const wideFont = (
+  context: PDFDocument['context'],
+  { font = {}, glyphs = {} }: { font?: Record<string, PDFRef>; glyphs?: Record<string, number[]> },
+) =>
+  context.register(
+    context.obj({
+      Type: 'Font',
+      Subtype: 'Type0',
+      BaseFont: 'X',
+      Encoding: 'Identity-H',
+      ...font,
+      DescendantFonts: [
+        {
+          Type: 'Font',
+          Subtype: 'CIDFontType2',
+          BaseFont: 'X',
+          ...glyphs,
+          CIDSystemInfo: {
+            Registry: PDFString.of('Adobe'),
+            Ordering: PDFString.of('Identity'),
+            Supplement: 0,
+          },
+          FontDescriptor: { Type: 'FontDescriptor', FontName: 'X', Flags: 4 },
+        },
+      ],
+    }),
+  );
+
+const characterMap = (context: PDFDocument['context'], body: string) =>
+  context.register(
+    context.flateStream(
+      `/CMapName /x def\nbegincmap\n1 begincodespacerange\n<00000000> <ffffffff>\nendcodespacerange\n${body}\nendcmap\n`,
+      { Type: 'CMap', CMapName: 'x' },
+    ),
+  );
+
+/** `start`, then the same few bytes over and over, then `end`, as the drawing commands. */
+const longContent = (start: string, bytes: number, again: string, end: string) =>
+  sample(1, (document) => {
+    const { context } = document;
+    const content = [Buffer.from(start), Buffer.alloc(bytes, again), Buffer.from(end)];
+    document
+      .getPage(0)
+      .node.addContentStream(context.register(context.flateStream(Buffer.concat(content))));
+  });
+
+/** A font whose own table gives the same 65,535 characters 8,000 times. */
+const crowdedFont = () => {
+  const font = readFileSync(new URL('../fonts/LiberationSans-Regular.ttf', import.meta.url));
+  const numbers = (...values: number[]) => {
+    const bytes = Buffer.alloc(values.length * 2);
+    values.forEach((value, i) => bytes.writeUInt16BE(value, i * 2));
+    return bytes;
+  };
+  const parts = 8000;
+  const all = (value: number) => numbers(...Array<number>(parts).fill(value));
+  const table = Buffer.concat([
+    numbers(0, 1, 3, 1, 0, 12),
+    numbers(4, 16 + parts * 8, 0, parts * 2, 0, 0, 0),
+    ...[all(0xfffe), numbers(0), all(0), all(1), all(0)],
+  ]);
+  for (let at = 12; at < 12 + font.readUInt16BE(4) * 16; at += 16) {
+    if (font.toString('latin1', at, at + 4) !== 'cmap') continue;
+    font.writeUInt32BE(font.length, at + 8);
+    font.writeUInt32BE(table.length, at + 12);
+  }
+  return Buffer.concat([font, table]);
+};
+
+// Each of these grows something in pdf.js one entry at a time, until the tab is gone.
+const GROWING: Readonly<Record<string, () => Promise<string>>> = {
+  'character codes in Maps': () =>
+    withFonts((context) =>
+      Array.from({ length: 12 }, () =>
+        wideFont(context, {
+          font: {
+            Encoding: characterMap(
+              context,
+              '1 begincidrange\n<00010000> <00ffff00> 0\nendcidrange',
+            ),
+          },
+        }),
+      ),
+    ),
+  'a long text for each of many characters': () =>
+    withFonts((context) => [
+      wideFont(context, {
+        font: {
+          ToUnicode: characterMap(
+            context,
+            `1 beginbfrange\n<00010000> <00ffff00> <${'0041'.repeat(500_000)}>\nendbfrange`,
+          ),
+        },
+      }),
+    ]),
+  'widths for characters that are not there': () =>
+    withFonts((context) => [wideFont(context, { glyphs: { W: [0, 400_000_000, 500] } })]),
+  'the same characters again and again in a font': () =>
+    withFonts((context) => [
+      context.register(
+        context.obj({
+          Type: 'Font',
+          Subtype: 'TrueType',
+          BaseFont: 'X',
+          FirstChar: 0,
+          LastChar: 1,
+          Widths: [500, 500],
+          FontDescriptor: {
+            Type: 'FontDescriptor',
+            FontName: 'X',
+            Flags: 32,
+            FontFile2: context.register(context.flateStream(crowdedFont())),
+          },
+        }),
+      ),
+    ]),
+  'a list without end': () => longContent('BT [', 240_000_000, '(ab)', '] TJ ET'),
+  'a text without end': () => longContent('BT (', 200_000_000, 'A', ') Tj ET'),
+  'dictionaries without end': () => longContent('[', 200_000_000, '<<>>', '] 0 d'),
+  // The one file here that grows Maps and no list.
+  'one dictionary with millions of keys': () => {
+    const keys = Buffer.alloc(5_000_000 * 9);
+    for (let i = 0; i < keys.length / 9; i++) {
+      keys.write(`/${(i + 36 ** 5).toString(36)} 0`, i * 9, 'latin1');
+    }
+    return sample(1, (document) => {
+      const { context } = document;
+      const content = Buffer.concat([Buffer.from('/X <<'), keys, Buffer.from('>> DP')]);
+      document.getPage(0).node.addContentStream(context.register(context.flateStream(content)));
+    });
+  },
+  'a table of objects that are not there': async () => {
+    const table = deflateSync(Buffer.alloc(200_000_000));
+    const start = '%PDF-1.5\n';
+    return b64(
+      Buffer.concat([
+        Buffer.from(
+          `${start}1 0 obj\n<</Type/XRef/W[0 1 0]/Size 200000000/Root 2 0 R/Filter/FlateDecode/Length ${table.length}>>\nstream\n`,
+        ),
+        table,
+        Buffer.from(`\nendstream\nendobj\nstartxref\n${start.length}\n%%EOF\n`),
+      ]),
+    );
+  },
+  'a description with a name without end': () =>
+    sample(1, ({ context, catalog }) => {
+      const words = Buffer.concat([Buffer.from('<a '), Buffer.alloc(200_000_000, 'b')]);
+      const description = context.flateStream(words, { Type: 'Metadata', Subtype: 'XML' });
+      catalog.set(name('Metadata'), context.register(description));
+    }),
+};
+
+for (const [what, make] of Object.entries(GROWING)) {
+  test(`refused before it takes the memory: ${what}`, async ({ codecs }) => {
+    test.slow();
+    expect(await refusal(codecs, await make())).toBe('tooLarge');
+    // And the next file opens, in the same tab.
+    expect((await open(codecs, await sample(1))).pageCount).toBe(1);
+  });
+}
+
+test('the reason a page is too heavy says what to do', async ({ codecs }) => {
+  const words = (data: string) =>
+    codecs.evaluate((data) => {
+      const h = window.harness;
+      return h.client.openPdf([h.bytes(data), 0]).then(
+        () => 'opened',
+        (error: Error) => error.message,
+      );
+    }, data);
+  expect(await words(await photos(8))).toBe(
+    'This PDF page needs too much memory to open. Save it with smaller pictures, then open that.',
+  );
+});
+
 test('too many pages are refused', async ({ codecs }) => {
   const count = MAXIMUM_PDF_PAGES + 1;
   const numbers = Array.from({ length: count }, (_, i) => i + 3);
@@ -554,25 +742,111 @@ test('too many pages are refused', async ({ codecs }) => {
   expect(await refusal(codecs, b64(data))).toBe('tooLarge');
 });
 
+/** Forms inside forms, eight deep and thirty times each: 30^8 rectangles. */
+const deepForm = (context: PDFDocument['context']): PDFRef => {
+  let inner = context.register(
+    context.stream('0 0 5 5 re f', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 612, 792] }),
+  );
+  for (let i = 0; i < 8; i++) {
+    inner = context.register(
+      context.stream('/F Do '.repeat(30), {
+        Type: 'XObject',
+        Subtype: 'Form',
+        BBox: [0, 0, 612, 792],
+        Resources: { XObject: { F: inner } },
+      }),
+    );
+  }
+  return inner;
+};
+
+/** A page painted with a pattern, or written in a font, whose one drawing is `drawing`. */
+const inPattern = (drawing: string, forms: boolean, page: string) =>
+  sample(1, (document) => {
+    const { context } = document;
+    const pattern = context.flateStream(drawing, {
+      Type: 'Pattern',
+      PatternType: 1,
+      PaintType: 1,
+      TilingType: 1,
+      BBox: [0, 0, 99, 99],
+      XStep: 99,
+      YStep: 99,
+      Resources: forms ? { XObject: { F: deepForm(context) } } : {},
+    });
+    const { node } = document.getPage(0);
+    node.Resources()!.set(name('Pattern'), context.obj({ P: context.register(pattern) }));
+    node.addContentStream(context.register(context.flateStream(`/Pattern cs /P scn ${page}`)));
+  });
+const inGlyph = (drawing: string, forms: boolean, text: string) =>
+  sample(1, (document) => {
+    const { context } = document;
+    const glyph = context.register(context.flateStream(`1000 0 d0 ${drawing}`));
+    const font = context.obj({
+      Type: 'Font',
+      Subtype: 'Type3',
+      FontBBox: [0, 0, 1000, 1000],
+      FontMatrix: [0.001, 0, 0, 0.001, 0, 0],
+      CharProcs: { a: glyph },
+      Encoding: { Type: 'Encoding', Differences: [97, 'a'] },
+      FirstChar: 97,
+      LastChar: 97,
+      Widths: [1000],
+      Resources: forms ? { XObject: { F: deepForm(context) } } : {},
+    });
+    const { node } = document.getPage(0);
+    node.setFontDictionary(name('Drawn'), context.register(font));
+    node.addContentStream(
+      context.register(context.flateStream(`BT /Drawn 20 Tf 50 50 Td (${text}) Tj ET`)),
+    );
+  });
+
+test('a long list that every step brings again is refused', async ({ codecs }) => {
+  // One dash of two million parts, set 900,000 times.
+  const document = await PDFDocument.create({ updateMetadata: false });
+  const { context } = document;
+  const { node } = document.addPage([612, 792]);
+  const dash = context.register(context.obj([Array<number>(2_000_000).fill(1), 0]));
+  node.Resources()!.set(name('ExtGState'), context.obj({ G: { Type: 'ExtGState', D: dash } }));
+  node.addContentStream(context.register(context.flateStream('/G gs '.repeat(900_000))));
+  expect(await refusal(codecs, b64(await document.save()))).toBe('tooLarge');
+  expect((await open(codecs, await sample(1))).pageCount).toBe(1);
+});
+
+const LINES = '0 0 m 9 9 l S ';
+const DRAWN: Readonly<Record<string, () => Promise<string>>> = {
+  'forms in a pattern': () => inPattern('/F Do', true, '0 0 612 792 re f'),
+  'forms in a glyph': () => inGlyph('/F Do', true, 'a'),
+  'one pattern painted many times': () =>
+    inPattern(LINES.repeat(100_000), false, '0 0 612 792 re f '.repeat(100_000)),
+  'one glyph written many times': () => inGlyph(LINES.repeat(100_000), false, 'a'.repeat(100_000)),
+};
+for (const [what, make] of Object.entries(DRAWN)) {
+  test(`drawing steps are counted inside what they draw: ${what}`, async ({ codecs }) => {
+    test.slow();
+    const start = Date.now();
+    expect(await refusal(codecs, await make())).toBe('tooLarge');
+    expect(Date.now() - start).toBeLessThan(60_000);
+    expect((await open(codecs, await sample(1))).pageCount).toBe(1);
+  });
+}
+
+test('a pattern and a drawn font that are ordinary open, and are on the page', async ({
+  codecs,
+}) => {
+  const box = '0 0 60 60 re f';
+  const painted = await open(codecs, await inPattern(box, false, '0 0 612 99 re f '.repeat(20)));
+  expect(ink(painted.bitmap, 0, 0.88, 1, 1)).toBeGreaterThan(50_000);
+  const glyph = '0 0 800 800 re f';
+  const written = await open(codecs, await inGlyph(glyph, false, 'a'.repeat(20)));
+  expect(ink(written.bitmap, 0, 0.88, 1, 1)).toBeGreaterThan(10_000);
+});
+
 test('a page that would draw forever ends', async ({ codecs }) => {
-  // Forms inside forms, eight deep and thirty times each: 30^8 rectangles.
   const data = await sample(1, (document) => {
     const { context } = document;
-    let inner = context.register(
-      context.stream('0 0 5 5 re f', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 612, 792] }),
-    );
-    for (let i = 0; i < 8; i++) {
-      inner = context.register(
-        context.stream('/F Do '.repeat(30), {
-          Type: 'XObject',
-          Subtype: 'Form',
-          BBox: [0, 0, 612, 792],
-          Resources: { XObject: { F: inner } },
-        }),
-      );
-    }
     const page = document.getPage(0);
-    page.node.setXObject(name('Deep'), inner);
+    page.node.setXObject(name('Deep'), deepForm(context));
     page.node.addContentStream(context.register(context.stream('/Deep Do')));
   });
   const start = Date.now();

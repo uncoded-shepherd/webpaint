@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import type { Rolldown } from 'vite';
 import { build } from 'vite';
@@ -9,9 +7,6 @@ import { findInlineScripts } from './check-html.mjs';
 // What the lint rules promise about the source, checked on what really ships.
 
 const root = fileURLToPath(new URL('../apps/web', import.meta.url));
-const pdfWorker = createRequire(
-  new URL('../packages/codecs/package.json', import.meta.url),
-).resolve('pdfjs-dist/build/pdf.worker.min.mjs');
 
 /** Which modules each chunk is made of. The workers are builds of their own, and are in it too. */
 const modulesOf = new Map<string, string[]>();
@@ -89,19 +84,18 @@ describe('The production build', () => {
     expect(Object.fromEntries(found.map(({ chunk, count }) => [chunk, count]))).toEqual({
       'avif_enc.js': 1,
       'pdf.js': 3,
-      'pdf.worker.min.mjs': 1,
+      'pdf.worker.js': 1,
     });
     expect(found).toHaveLength(3);
     for (const { name, text } of found) {
-      const modules = modulesOf.get(name);
-      if (modules) {
-        expect(modules.length, name).toBeGreaterThan(0);
-        for (const id of modules) {
-          expect(id, name).toMatch(/\/node_modules\/(?:pdfjs-dist|@jsquash\/avif)\//);
-        }
-      } else {
-        // Not bundled but copied: then it is the library's own file, byte for byte.
-        expect(text === readFileSync(pdfWorker, 'latin1'), name).toBe(true);
+      const modules = modulesOf.get(name) ?? [];
+      expect(modules.length, name).toBeGreaterThan(0);
+      for (const id of modules) {
+        expect(id, name).toMatch(/\/node_modules\/(?:pdfjs-dist|@jsquash\/avif)\//);
+      }
+      // Without our patch it would open every file, and stop none that takes all memory.
+      if (name.includes('pdf.worker')) {
+        expect(text.split('globalThis.pdfBudget?.').length - 1, 'lines of the patch').toBe(13);
       }
     }
   });

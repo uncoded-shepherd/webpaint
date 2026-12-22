@@ -77,27 +77,25 @@ export const missingPicturesNote = (count: number): [message: string, recovery: 
   'Saving puts the page back with the gaps in it.',
 ];
 
-/** Words for whatever went wrong while reading. */
+/** What to do about it, for a reason that does not say so itself. */
+const RECOVERY: Readonly<Record<Exclude<CodecError['code'], 'unreadable'>, string>> = {
+  unsupported: 'Save it as PNG or JPEG and open that.',
+  tooLarge: 'Make it smaller, then open that.',
+  locked: 'Save a copy without the protection, then open that.',
+  empty: 'Try another file.',
+  encodeFailed: 'Try again.',
+};
+
+/**
+ * Words for whatever went wrong while reading. The codecs know the reason and write
+ * it in plain words, so what they say is always shown.
+ */
 export function openingProblem(error: unknown): [message: string, recovery: string] {
-  if (error instanceof CodecError) {
-    switch (error.code) {
-      case 'unsupported':
-        return [
-          'This browser cannot open that kind of file.',
-          'Save it as PNG or JPEG and open that.',
-        ];
-      case 'tooLarge':
-        return ['That picture is too large.', 'It can have about 33 million pixels at most.'];
-      case 'locked':
-        return [
-          'This PDF is locked or protected.',
-          'Save a copy without the protection, then open that.',
-        ];
-      case 'empty':
-        return ['That PDF has no pages.', 'Try another file.'];
-      default:
-        return ['That file could not be read.', 'It may be damaged, or not a picture.'];
-    }
+  if (!(error instanceof CodecError)) {
+    return ['That file could not be read.', 'Try again, or try another file.'];
   }
-  return ['That file could not be read.', 'Try again, or try another file.'];
+  // Which part is damaged means little on its own.
+  if (error.code === 'unreadable') return ['That file could not be read.', error.message];
+  const [, reason, advice] = /^(.+?\.) (?=[A-Z])(.+)$/.exec(error.message) ?? [];
+  return reason && advice ? [reason, advice] : [error.message, RECOVERY[error.code]];
 }

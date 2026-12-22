@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { deflateSync } from 'node:zlib';
 import type { AppPage } from './app.ts';
 import { BLACK, RED, WHITE } from './app.ts';
 import { expect, test } from './fixtures.ts';
@@ -111,25 +112,57 @@ for (const [name, width, height] of [
 }
 
 test('A file that is no picture is refused in plain words, and the work stays', async ({ app }) => {
+  test.slow();
   await app.press('ControlOrMeta+0');
   await app.click({ x: 500, y: 300 });
   expect(await app.pixel(500, 300)).toEqual(BLACK);
   for (const [name, bytes, words] of [
-    ['notes.txt', Buffer.from('Only words in here.'), 'This browser cannot open that kind of file'],
-    ['locked.pdf', await fixture('locked.pdf'), 'This PDF is locked or protected'],
+    ['notes.txt', Buffer.from('Only words in here.'), /not an image .*Try PNG or JPEG\.$/],
+    [
+      'locked.pdf',
+      await fixture('locked.pdf'),
+      /This PDF is locked or protected\.\s*Print it to a new PDF, or save a copy without the protection, then open that\.$/,
+    ],
+    [
+      'heavy.pdf',
+      pdfOfPhotos(8),
+      /This PDF page needs too much memory to open\.\s*Save it with smaller pictures, then open that\.$/,
+    ],
     ['torn.png', (await fixture('rgb.png')).subarray(0, 60), 'That file could not be read'],
-    ['huge.png', hugePng(), 'That picture is too large'],
+    ['huge.png', hugePng(), /10000 x 10000 image is too large to open\..*33\.5 megapixels\.$/],
   ] as const) {
     // It asks about the unsaved stroke first.
     await app.openFile({ name, mimeType: '', buffer: bytes }, 'Discard');
     const message = app.page.getByRole('alert');
-    await expect(message, name).toContainText(words);
+    await expect(message, name).toContainText(words, { timeout: 60_000 });
     await expect(message).not.toContainText(/Error|undefined|\bat\b.*:\d/);
     await app.press('Escape');
     await expect(message).toBeHidden();
   }
   expect(await app.pixel(500, 300)).toEqual(BLACK);
 });
+
+/** One page with that many photos of 12 megapixels, each 36 MB unpacked. */
+function pdfOfPhotos(count: number): Buffer {
+  const photo = deflateSync(Buffer.alloc(4000 * 3000 * 3, 90));
+  const names = Array.from({ length: count }, (_, i) => i);
+  const drawing = names.map((i) => `q 80 0 0 60 ${i * 5} 0 cm /P${i} Do Q`).join(' ');
+  const parts: (string | Buffer)[] = [
+    '%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n',
+    '2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n',
+    `3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R/Resources<</XObject<<${names.map((i) => `/P${i} ${i + 5} 0 R`).join('')}>>>>>>\nendobj\n`,
+    `4 0 obj\n<</Length ${drawing.length}>>\nstream\n${drawing}\nendstream\nendobj\n`,
+  ];
+  for (const i of names) {
+    parts.push(
+      `${i + 5} 0 obj\n<</Type/XObject/Subtype/Image/Width 4000/Height 3000/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/FlateDecode/Length ${photo.length}>>\nstream\n`,
+      photo,
+      '\nendstream\nendobj\n',
+    );
+  }
+  parts.push('trailer\n<</Root 1 0 R>>\n%%EOF\n');
+  return Buffer.concat(parts.map((part) => Buffer.from(part)));
+}
 
 /** Ten thousand by ten thousand, by its own word. */
 function hugePng(): Buffer {
