@@ -1,0 +1,478 @@
+import type { Page } from '@playwright/test';
+import { Bitmap } from '@app/engine';
+import {
+  PDFDocument,
+  PDFHexString,
+  PDFName,
+  PDFString,
+  StandardFonts,
+  degrees,
+  rgb,
+} from 'pdf-lib';
+import { MAXIMUM_PDF_PAGES } from '../src/pdfGuard.ts';
+import * as p from '../test/patterns.ts';
+import { b64, expect, file, seen, test } from './support.ts';
+
+const name = (text: string) => PDFName.of(text);
+
+/** Letter pages with "Page n" on them, in a font the file does not carry. */
+async function sample(pages: number, change?: (document: PDFDocument) => unknown): Promise<string> {
+  const document = await PDFDocument.create({ updateMetadata: false });
+  const font = await document.embedFont(StandardFonts.Helvetica);
+  for (let i = 1; i <= pages; i++) {
+    document.addPage([612, 792]).drawText(`Page ${i}`, { x: 72, y: 672, size: 36, font });
+  }
+  await change?.(document);
+  return b64(await document.save({ useObjectStreams: false }));
+}
+
+interface Opened {
+  readonly bitmap: Bitmap;
+  readonly pageIndex: number;
+  readonly pageCount: number;
+  readonly pageSize: { width: number; height: number };
+  readonly renderScale: number;
+  readonly missingPictures: number;
+}
+
+const open = async (page: Page, data: string, index = 0): Promise<Opened> => {
+  const { picture, ...rest } = await page.evaluate(
+    async ([data, index]) => {
+      const h = window.harness;
+      const { bitmap, source, missingPictures } = await h.client.openPdf([h.bytes(data), index]);
+      const { pageIndex, pageCount, pageSize, renderScale } = source;
+      return {
+        picture: h.picture(bitmap),
+        pageIndex,
+        pageCount,
+        pageSize,
+        renderScale,
+        missingPictures,
+      };
+    },
+    [data, index] as const,
+  );
+  const bytes = Uint8Array.from(Buffer.from(picture.data, 'base64'));
+  return { bitmap: Bitmap.fromBuffer(picture.width, picture.height, bytes.buffer), ...rest };
+};
+const refusal = (page: Page, data: string) =>
+  page.evaluate((data) => {
+    const h = window.harness;
+    return h.failure(h.client.openPdf([h.bytes(data), 0]));
+  }, data);
+
+/** Dark pixels inside an area given as fractions of the picture. */
+function ink(b: Bitmap, left = 0, top = 0, right = 1, bottom = 1): number {
+  let count = 0;
+  for (let y = Math.floor(top * b.height); y < bottom * b.height; y++)
+    for (let x = Math.floor(left * b.width); x < right * b.width; x++)
+      if ((b.pixelAt(x, y)! & 255) < 96) count++;
+  return count;
+}
+const RED = 0xff0000ff;
+const WHITE = 0xffffffff;
+
+test('a page opens at twice its size, as ink on white paper', async ({ codecs }) => {
+  const { bitmap, ...source } = await open(codecs, await sample(5));
+  expect([bitmap.width, bitmap.height]).toEqual([1224, 1584]);
+  expect(source).toEqual({
+    pageIndex: 0,
+    pageCount: 5,
+    pageSize: { width: 612, height: 792 },
+    renderScale: 2,
+    missingPictures: 0,
+  });
+  expect(bitmap.pixelAt(0, 0)).toBe(WHITE);
+  // "Page 1" stands from 72 points in and 120 down, and nowhere else.
+  expect(ink(bitmap, 0.1, 0.1, 0.35, 0.18)).toBeGreaterThan(1500);
+  expect(ink(bitmap, 0, 0.2)).toBe(0);
+});
+
+test('text in a font the file does not carry is drawn from our own files', async ({
+  codecs,
+  request,
+}) => {
+  const page = await PDFDocument.create();
+  const fonts = [StandardFonts.Helvetica, StandardFonts.TimesRoman, StandardFonts.Courier];
+  const paper = page.addPage([200, 200]);
+  for (const [i, font] of fonts.entries())
+    paper.drawText('Sample', {
+      x: 10,
+      y: 150 - i * 60,
+      size: 40,
+      font: await page.embedFont(font),
+    });
+  const { bitmap } = await open(codecs, b64(await page.save()));
+  for (const row of [0, 1, 2])
+    expect(ink(bitmap, 0, row * 0.3, 1, row * 0.3 + 0.3)).toBeGreaterThan(800);
+  const fetched = (await seen(request)).filter(({ path }) => /\.(pfb|ttf)$/.test(path));
+  expect(fetched.length).toBe(3);
+  // The shared fixture checks the rest: every request a GET for a file of the build.
+});
+
+test('a character table and a scanner format load from our own files', async ({
+  codecs,
+  request,
+  browserName,
+}) => {
+  const data = await sample(1, (document) => {
+    const { context } = document;
+    const cid = context.obj({
+      Type: 'Font',
+      Subtype: 'CIDFontType0',
+      BaseFont: 'Unknown',
+      CIDSystemInfo: {
+        Registry: PDFString.of('Adobe'),
+        Ordering: PDFString.of('Japan1'),
+        Supplement: 2,
+      },
+      FontDescriptor: context.register(
+        context.obj({
+          Type: 'FontDescriptor',
+          FontName: 'Unknown',
+          Flags: 4,
+          FontBBox: [0, 0, 1000, 1000],
+          ItalicAngle: 0,
+          Ascent: 800,
+          Descent: -200,
+          CapHeight: 700,
+          StemV: 80,
+        }),
+      ),
+    });
+    const font = context.obj({
+      Type: 'Font',
+      Subtype: 'Type0',
+      BaseFont: 'Unknown',
+      Encoding: 'EUC-H',
+      DescendantFonts: [context.register(cid)],
+    });
+    const jp2 = context.stream(Buffer.from(file('photo.jp2'), 'base64'), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: p.WIDTH,
+      Height: p.HEIGHT,
+      Filter: 'JPXDecode',
+    });
+    const page = document.getPage(0);
+    page.node.setFontDictionary(name('Far'), context.register(font));
+    page.node.setXObject(name('Scan'), context.register(jp2));
+    page.node.addContentStream(
+      context.register(
+        context.stream('q 200 0 0 200 100 100 cm /Scan Do Q BT /Far 20 Tf 50 400 Td <B4C1> Tj ET'),
+      ),
+    );
+  });
+  const { bitmap, missingPictures } = await open(codecs, data);
+  const paths = (await seen(request)).map(({ path }) => path).join(' ');
+  expect(paths).toMatch(/EUC-H.*\.bcmap/);
+  expect(paths).toMatch(/openjpeg.*\.wasm/);
+  // The decoder uses the vector instructions of WebAssembly, which the WebKit build
+  // for tests lacks. There the page has a hole, and has to say so.
+  const vectors = await codecs.evaluate(() =>
+    WebAssembly.validate(
+      Uint8Array.of(
+        0,
+        97,
+        115,
+        109,
+        1,
+        0,
+        0,
+        0,
+        1,
+        5,
+        1,
+        96,
+        0,
+        1,
+        0x7b,
+        3,
+        2,
+        1,
+        0,
+        10,
+        10,
+        1,
+        8,
+        0,
+        65,
+        0,
+        0xfd,
+        15,
+        0xfd,
+        98,
+        11,
+      ),
+    ),
+  );
+  if (browserName !== 'webkit') expect(vectors).toBe(true);
+  expect(missingPictures).toBe(vectors ? 0 : 1);
+  expect(bitmap.pixelAt(400, 1584 - 400) === WHITE).toBe(!vectors);
+});
+
+test('a PDF that names other places makes no request', async ({ page, request }) => {
+  const away = 'http://127.0.0.1:4184/';
+  const data = await sample(1, (document) => {
+    const { context, catalog } = document;
+    const js = {
+      S: 'JavaScript',
+      JS: PDFString.of(`fetch("${away}js"); app.launchURL("${away}app")`),
+    };
+    const url = (path: string) => ({ FS: 'URL', F: PDFString.of(away + path) });
+    catalog.set(
+      name('OpenAction'),
+      context.obj({ ...js, Next: { S: 'URI', URI: PDFString.of(`${away}open`) } }),
+    );
+    catalog.set(name('AA'), context.obj({ WC: js }));
+    catalog.set(name('Names'), context.obj({ JavaScript: { Names: [PDFString.of('a'), js] } }));
+    const xfa = context.register(
+      context.stream(
+        `<template xmlns="http://www.xfa.org/schema/xfa-template/3.0/"><subform><draw><value><image href="${away}xfa"/></value></draw></subform></template>`,
+      ),
+    );
+    catalog.set(name('AcroForm'), context.obj({ Fields: [], XFA: xfa }));
+    const first = document.getPage(0);
+    first.node.set(name('AA'), context.obj({ O: { S: 'SubmitForm', F: url('submit') } }));
+    first.node.set(
+      name('Annots'),
+      context.obj([
+        {
+          Type: 'Annot',
+          Subtype: 'Link',
+          Rect: [0, 0, 612, 792],
+          A: { S: 'URI', URI: PDFString.of(`${away}link`) },
+        },
+        {
+          Type: 'Annot',
+          Subtype: 'Screen',
+          Rect: [0, 0, 612, 792],
+          A: { S: 'Launch', F: url('launch') },
+        },
+      ]),
+    );
+    // A picture whose bytes are elsewhere, a reference to a page elsewhere, and a
+    // font and a character table that carry an address for a name.
+    const outside = context.stream('', {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 1,
+      Height: 1,
+      BitsPerComponent: 8,
+      ColorSpace: 'DeviceRGB',
+      F: url('image'),
+    });
+    const form = context.stream('', {
+      Type: 'XObject',
+      Subtype: 'Form',
+      BBox: [0, 0, 9, 9],
+      Ref: { F: url('ref'), Page: 0 },
+    });
+    first.node.setXObject(name('Out'), context.register(outside));
+    first.node.setXObject(name('Ref'), context.register(form));
+    const font = context.obj({
+      Type: 'Font',
+      Subtype: 'Type0',
+      BaseFont: `${away}font`,
+      Encoding: `${away}cmap`,
+      DescendantFonts: [
+        {
+          Type: 'Font',
+          Subtype: 'CIDFontType2',
+          BaseFont: `${away}font`,
+          CIDSystemInfo: {
+            Registry: PDFString.of(`${away}`),
+            Ordering: PDFString.of('registry'),
+            Supplement: 0,
+          },
+          FontDescriptor: {
+            Type: 'FontDescriptor',
+            FontName: `${away}font`,
+            Flags: 4,
+            FontFile2: context.register(context.stream('', { F: url('fontfile') })),
+          },
+        },
+      ],
+    });
+    first.node.setFontDictionary(name('Bad'), context.register(font));
+    first.node.addContentStream(
+      context.register(context.stream('/Out Do /Ref Do BT /Bad 20 Tf 50 400 Td <0041> Tj ET')),
+    );
+  });
+  // Once under the app's policy, and once without it, where a request would succeed.
+  for (const start of ['/', '/open/']) {
+    await request.delete('/__requests');
+    await page.goto(start);
+    await page.waitForFunction(() => document.title === 'Ready');
+    const { bitmap } = await open(page, data);
+    expect(ink(bitmap)).toBeGreaterThan(1500);
+    const written = await page.evaluate(async (data) => {
+      const h = window.harness;
+      const { bitmap, source } = await h.client.openPdf([h.bytes(data), 0]);
+      return h.base64(await h.client.writePdf([bitmap, source]));
+    }, data);
+    expect(ink((await open(page, written)).bitmap)).toBeGreaterThan(1500);
+    const asked = await seen(request);
+    expect(asked.length).toBeGreaterThan(3);
+    expect(asked.filter((r) => r.server !== 'own' || r.method !== 'GET' || !r.known)).toEqual([]);
+  }
+  // The witness works: a request to that place is seen when somebody makes one.
+  await request.get(`${away}witness`);
+  expect((await seen(request)).filter((r) => r.server === 'foreign').map((r) => r.path)).toEqual([
+    '/witness',
+  ]);
+});
+
+test('signing page 2 keeps all five pages, and the page beside it clean', async ({ codecs }) => {
+  const signed = await codecs.evaluate(
+    async (data) => {
+      const h = window.harness;
+      const { bitmap, source } = await h.client.openPdf([h.bytes(data), 1]);
+      bitmap.fill({ x: 200, y: 1200, width: 400, height: 60 }, h.engine.rgba8(255, 0, 0));
+      return h.base64(await h.client.writePdf([bitmap, source]));
+    },
+    await sample(5),
+  );
+  const second = await open(codecs, signed, 1);
+  expect([second.pageCount, second.pageSize]).toEqual([5, { width: 612, height: 792 }]);
+  expect(second.bitmap.pixelAt(400, 1230)).toBe(RED);
+  expect(ink(second.bitmap, 0.1, 0.1, 0.35, 0.18)).toBeGreaterThan(1500);
+  const third = await open(codecs, signed, 2);
+  expect(third.bitmap.pixelAt(400, 1230)).toBe(WHITE);
+  expect(ink(third.bitmap, 0.1, 0.1, 0.35, 0.18)).toBeGreaterThan(1500);
+});
+
+test('page numbers past the end land on the last page', async ({ codecs }) => {
+  expect((await open(codecs, await sample(2), 99)).pageIndex).toBe(1);
+  expect((await open(codecs, await sample(2), -4)).pageIndex).toBe(0);
+});
+
+test('a turned page opens the way it is read, and is written back that way', async ({ codecs }) => {
+  const data = await sample(1, (document) => {
+    const page = document.getPage(0);
+    // The top left of the sheet, which a quarter turn right moves to the top right.
+    page.drawRectangle({ x: 0, y: 742, width: 50, height: 50, color: rgb(1, 0, 0) });
+    page.setRotation(degrees(90));
+  });
+  const first = await open(codecs, data);
+  expect([first.bitmap.width, first.bitmap.height]).toEqual([1584, 1224]);
+  expect(first.bitmap.pixelAt(1560, 20)).toBe(RED);
+  const again = await codecs.evaluate(async (data) => {
+    const h = window.harness;
+    const { bitmap, source } = await h.client.openPdf([h.bytes(data), 0]);
+    return h.base64(await h.client.writePdf([bitmap, source]));
+  }, data);
+  const second = await open(codecs, again);
+  expect(second.pageSize).toEqual({ width: 792, height: 612 });
+  expect(second.bitmap.pixelAt(1560, 20)).toBe(RED);
+  expect(second.bitmap.pixelAt(20, 20)).toBe(WHITE);
+});
+
+test('a wall-sized page opens smaller, and one past every limit is refused', async ({ codecs }) => {
+  const paper = async (width: number, height: number) =>
+    sample(1, (document) => document.getPage(0).setSize(width, height));
+  const wall = await open(codecs, await paper(5000, 4000));
+  expect([wall.renderScale, wall.bitmap.width]).toEqual([1, 5000]);
+  expect(await refusal(codecs, await paper(14_000_000, 14_000_000))).toBe('tooLarge');
+});
+
+test('locked, protected, damaged and empty files say which they are', async ({ codecs }) => {
+  expect(await refusal(codecs, file('locked.pdf'))).toBe('locked');
+  expect(await refusal(codecs, b64(Buffer.from('%PDF-1.7\nThis is not one.')))).toBe('unreadable');
+  expect(await refusal(codecs, b64(Buffer.from('rubbish')))).toBe('unreadable');
+  // Protected against changes only: it may be read.
+  const { bitmap } = await open(codecs, file('protected.pdf'));
+  expect([bitmap.pixelAt(20, 40), bitmap.pixelAt(80, 40)]).toEqual([RED, WHITE]);
+});
+
+test('too many pages are refused', async ({ codecs }) => {
+  const count = MAXIMUM_PDF_PAGES + 1;
+  const numbers = Array.from({ length: count }, (_, i) => i + 3);
+  const data = Buffer.from(
+    [
+      '%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj',
+      `2 0 obj\n<</Type/Pages/Kids[${numbers.map((n) => `${n} 0 R`).join(' ')}]/Count ${count}>>\nendobj`,
+      ...numbers.map((n) => `${n} 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 50 40]>>\nendobj`),
+      `trailer\n<</Root 1 0 R/Size ${count + 3}>>\n%%EOF\n`,
+    ].join('\n'),
+  );
+  expect(await refusal(codecs, b64(data))).toBe('tooLarge');
+});
+
+test('a page that would draw forever ends', async ({ codecs }) => {
+  // Forms inside forms, eight deep and thirty times each: 30^8 rectangles.
+  const data = await sample(1, (document) => {
+    const { context } = document;
+    let inner = context.register(
+      context.stream('0 0 5 5 re f', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 612, 792] }),
+    );
+    for (let i = 0; i < 8; i++) {
+      inner = context.register(
+        context.stream('/F Do '.repeat(30), {
+          Type: 'XObject',
+          Subtype: 'Form',
+          BBox: [0, 0, 612, 792],
+          Resources: { XObject: { F: inner } },
+        }),
+      );
+    }
+    const page = document.getPage(0);
+    page.node.setXObject(name('Deep'), inner);
+    page.node.addContentStream(context.register(context.stream('/Deep Do')));
+  });
+  const start = Date.now();
+  // The limit on drawing steps ends it. On a slow machine the deadline may be first.
+  expect(['tooLarge', 'unreadable']).toContain(await refusal(codecs, data));
+  expect(Date.now() - start).toBeLessThan(60_000);
+  // And the next file opens.
+  expect((await open(codecs, await sample(1))).pageCount).toBe(1);
+});
+
+test('a picture exported as PDF opens as the same picture', async ({ codecs }) => {
+  const [written, viaImage] = await codecs.evaluate(
+    async ([data, width, height]) => {
+      const h = window.harness;
+      const art = h.engine.Bitmap.fromBuffer(width, height, h.bytes(data).buffer);
+      const pdf = await h.client.writePdf([art]);
+      const blob = new Blob([pdf as Uint8Array<ArrayBuffer>]);
+      const bytes = h.base64(pdf);
+      return [bytes, h.picture(await h.client.decodeImage([blob]))] as const;
+    },
+    [b64(new Uint8Array(p.rgb.words.buffer)), p.WIDTH, p.HEIGHT] as const,
+  );
+  const { bitmap, pageSize } = await open(codecs, written);
+  expect(pageSize).toEqual({ width: p.WIDTH, height: p.HEIGHT });
+  expect([viaImage.width, viaImage.height]).toEqual([bitmap.width, bitmap.height]);
+  // The middle of each 2 x 2 block is the pixel it came from.
+  for (const [x, y] of [
+    [3, 3],
+    [10, 7],
+    [20, 12],
+  ] as const) {
+    const [got, want] = [bitmap.pixelAt(x * 2, y * 2)!, p.rgb.pixelAt(x, y)!];
+    for (const shift of [0, 8, 16])
+      expect(Math.abs(((got >> shift) & 255) - ((want >> shift) & 255))).toBeLessThan(40);
+  }
+});
+
+test('damaged PDFs end in a page or a CodecError', async ({ codecs }) => {
+  const rnd = p.random(4242);
+  const whole = Buffer.from(
+    await sample(2, (d) => d.setTitle(PDFHexString.of('00').decodeText())),
+    'base64',
+  );
+  const files = Array.from({ length: 30 }, (_, i) => {
+    const bytes = Buffer.from(whole);
+    for (let n = 0; n <= rnd(20); n++) bytes[8 + rnd(bytes.length - 8)] = rnd(256);
+    return b64(i % 4 === 0 ? bytes.subarray(0, rnd(bytes.length)) : bytes);
+  });
+  const results = await codecs.evaluate(async (files) => {
+    const h = window.harness;
+    const out: string[] = [];
+    for (const data of files) out.push(await h.failure(h.client.openPdf([h.bytes(data), 0])));
+    return out;
+  }, files);
+  expect(
+    results.filter((r) => !['no failure', 'unreadable', 'empty', 'tooLarge', 'locked'].includes(r)),
+  ).toEqual([]);
+});
