@@ -116,7 +116,13 @@ describe('The production build', () => {
     expect(kept.filter((name) => !name.startsWith(folder))).toEqual([]);
     // And nothing with a name of its own is anywhere else.
     const others = [...files.keys()].filter((name) => !name.startsWith('assets/')).sort();
-    expect(others).toEqual(['index.html', 'manifest.webmanifest', 'notices.txt', 'sw.js']);
+    expect(others).toEqual([
+      'favicon.ico',
+      'index.html',
+      'manifest.webmanifest',
+      'notices.txt',
+      'sw.js',
+    ]);
   });
 
   it('Has no inline script and loads nothing from another origin', () => {

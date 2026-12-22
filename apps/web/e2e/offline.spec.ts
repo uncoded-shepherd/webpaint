@@ -851,6 +851,7 @@ test.describe('Where it runs', () => {
     site,
     browserName,
     request,
+    mayFail,
   }) => {
     await visit(page, site);
     const href = await page.locator('link[rel=manifest]').getAttribute('href');
@@ -869,9 +870,48 @@ test.describe('Where it runs', () => {
         ),
       manifest.icons,
     );
-    expect(icons).toHaveLength(4);
-    for (const [said, is] of icons) expect(is).toBe(said);
-    expect(icons.map(([, , purpose]) => purpose)).toContain('maskable');
+    expect(icons).toEqual([
+      ['192x192', '192x192', 'any'],
+      ['512x512', '512x512', 'any'],
+      ['512x512', '512x512', 'maskable'],
+      ['512x512', '512x512', 'monochrome'],
+    ]);
+    const links = await page.evaluate(() =>
+      [
+        ...document.querySelectorAll<HTMLLinkElement>('link[rel=icon], link[rel=apple-touch-icon]'),
+      ].map(({ href, sizes }) => ({ href, sizes: sizes.value })),
+    );
+    expect(links.map(({ sizes }) => sizes)).toEqual([
+      ...['16x16 32x32 48x48', '16x16', '32x32', '48x48', '96x96', 'any'],
+      '',
+    ]);
+    const urls = [
+      ...links.map(({ href }) => href),
+      ...manifest.icons.map(({ src }) => new URL(src, site.url).href),
+    ];
+    for (const url of urls) {
+      const response = await request.get(url);
+      expect(response.status(), url).toBe(200);
+      const type = { ico: 'image/x-icon', svg: 'image/svg+xml' }[url.slice(-3)] ?? 'image/png';
+      expect(response.headers()['content-type'], url).toBe(type);
+    }
+    // All of them are there offline too, and of the size they say.
+    await goOffline(context, site, mayFail);
+    const sizes = await page.evaluate(
+      (all) =>
+        Promise.all(
+          all.map(async (url) => {
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+            return image.width === image.height ? image.width : -1;
+          }),
+        ),
+      urls.filter((url) => !url.endsWith('.svg')),
+    );
+    expect(sizes.slice(1)).toEqual([16, 32, 48, 96, 180, 192, 512, 512, 512]);
+    expect(sizes[0]).toBeGreaterThan(0);
+    await goOnline(context, site, 'one');
     if (browserName !== 'chromium') return;
     const session = await context.newCDPSession(page);
     expect((await session.send('Page.getAppManifest')).errors).toEqual([]);

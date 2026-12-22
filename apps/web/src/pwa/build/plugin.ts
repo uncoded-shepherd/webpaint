@@ -20,12 +20,19 @@ const THEME = { light: '#f7f7f9', dark: '#1f2024' } as const;
 const REST = /\.(?:wasm|bcmap|pfb|ttf|icc|txt)$|\/(?:avif|pdf)[^/]*\.m?js$/;
 
 const ICONS = {
-  svg: 'icon.svg',
+  tab: 'favicon.svg',
+  tab16: 'favicon-16.png',
+  tab32: 'favicon-32.png',
+  tab48: 'favicon-48.png',
+  tab96: 'favicon-96.png',
   small: 'icon-192.png',
   large: 'icon-512.png',
   maskable: 'icon-maskable-512.png',
+  monochrome: 'icon-mono-512.png',
   apple: 'icon-apple-180.png',
 } as const;
+/** By this name at the top, where browsers look for it unasked. It holds 16, 32 and 48. */
+const FAVICON = 'favicon.ico';
 const NOTICES = new URL('../../../../../THIRD_PARTY_NOTICES.md', import.meta.url);
 /** What every server sends with these files. The tests build with others. */
 const HEADERS = new URL('../../../../../deploy/headers.json', import.meta.url);
@@ -55,10 +62,10 @@ const manifest = (icons: Icons) => ({
   background_color: THEME.light,
   theme_color: THEME.light,
   icons: [
-    { src: icons.svg, type: 'image/svg+xml', sizes: 'any' },
     { src: icons.small, type: 'image/png', sizes: '192x192' },
     { src: icons.large, type: 'image/png', sizes: '512x512' },
     { src: icons.maskable, type: 'image/png', sizes: '512x512', purpose: 'maskable' },
+    { src: icons.monochrome, type: 'image/png', sizes: '512x512', purpose: 'monochrome' },
   ],
   file_handlers: [
     { action: './', accept: { [DOCUMENT_MIME_TYPE]: [DOCUMENT_EXTENSION], ...PICTURES } },
@@ -127,6 +134,8 @@ export function offline({
         icons[key as keyof Icons] = fileName;
         this.emitFile({ type: 'asset', fileName, source });
       }
+      const favicon = readFileSync(new URL(`../icons/${FAVICON}`, import.meta.url));
+      this.emitFile({ type: 'asset', fileName: FAVICON, source: favicon });
       // deploy/package-dist.mjs writes the same file. It is here to be in the list, or
       // the copy on this computer would come without its licenses.
       this.emitFile({ type: 'asset', fileName: 'notices.txt', source: readFileSync(NOTICES) });
@@ -145,8 +154,16 @@ export function offline({
       const meta = tag('meta');
       return [
         link({ rel: 'manifest', href: './manifest.webmanifest' }),
-        link({ rel: 'icon', href: `./${icons.small}`, type: 'image/png', sizes: '192x192' }),
-        link({ rel: 'icon', href: `./${icons.svg}`, type: 'image/svg+xml' }),
+        link({ rel: 'icon', href: `./${FAVICON}`, sizes: '16x16 32x32 48x48' }),
+        ...([16, 32, 48, 96] as const).map((size) =>
+          link({
+            rel: 'icon',
+            href: `./${icons[`tab${size}`]}`,
+            type: 'image/png',
+            sizes: `${size}x${size}`,
+          }),
+        ),
+        link({ rel: 'icon', href: `./${icons.tab}`, type: 'image/svg+xml', sizes: 'any' }),
         link({ rel: 'apple-touch-icon', href: `./${icons.apple}` }),
         ...Object.entries(THEME).map(([scheme, content]) =>
           meta({ name: 'theme-color', content, media: `(prefers-color-scheme: ${scheme})` }),
