@@ -523,7 +523,15 @@ test.describe('A new version', () => {
       Date.now = () => now() + ahead;
       window.setInterval = ((run: () => void, ms: number) =>
         ms === 60 * 60_000 ? hourly.push(run) : every(run, ms)) as typeof setInterval;
+      // The browser looks at times of its own too, so what the server is asked says nothing.
+      const { update } = ServiceWorkerRegistration.prototype;
+      const seen = { looks: 0 };
+      ServiceWorkerRegistration.prototype.update = function () {
+        seen.looks += 1;
+        return update.call(this);
+      };
       Object.assign(window, {
+        seen,
         letPass: (ms: number) => {
           ahead += ms;
           if (ms >= 60 * 60_000) for (const run of hourly) run();
@@ -534,6 +542,8 @@ test.describe('A new version', () => {
     page.evaluate((ms) => {
       (window as unknown as { letPass(ms: number): void }).letPass(ms);
     }, minutes * 60_000);
+  const looks = (page: Page): Promise<number> =>
+    page.evaluate(() => (window as unknown as { seen: { looks: number } }).seen.looks);
   /** Which of the page's workers there are, and whether one waits. */
   const isWaiting = (page: Page): Promise<boolean> =>
     page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.waiting !== null);
@@ -548,19 +558,18 @@ test.describe('A new version', () => {
       await visit(page, site);
       await stroke(page);
       await site.serve('next');
-      const looks = () => site.served.filter(({ path }) => path === '/sw.js').length;
-      const before = looks();
       await turn(page, 'hidden');
       await turn(page, 'visible');
       await page.waitForTimeout(1000);
-      expect(looks(), 'not at every change of tabs').toBe(before);
+      expect(await looks(page), 'not at every change of tabs').toBe(0);
       if (how === 'an hour') {
         await wait(page, 60);
       } else {
         await wait(page, 2);
-        expect(looks()).toBe(before);
+        expect(await looks(page)).toBe(0);
         await turn(page, 'visible');
       }
+      expect(await looks(page)).toBe(1);
       await expect(note(page)).toHaveText('New version: save, then reload');
       // Another tab with nothing in it does not let it in either.
       const other = await context.newPage();
@@ -594,6 +603,7 @@ test.describe('A new version', () => {
     await wait(page, 60);
     await expect(updateButton(page)).toBeVisible();
     await expect.poll(() => isWaiting(page), { timeout: 60_000 }).toBe(false);
+    await page.waitForTimeout(1500);
     expect(await isNext(page), 'not in front of the person').toBe(false);
     await turn(page, 'hidden');
     await page.waitForFunction(() => document.documentElement.dataset.next === '1');
