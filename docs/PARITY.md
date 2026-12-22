@@ -7,7 +7,8 @@ say.
 
 Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 `web/commands` is `apps/web/test/commands.test.ts`, `e2e/smoke` is
-`apps/web/e2e/smoke.spec.ts`.
+`apps/web/e2e/smoke.spec.ts`. `codecs/images` and `codecs/pdf` are the browser tests in
+`packages/codecs/e2e/`; `codecs/document` is in `packages/codecs/test/`.
 
 ## 1. Principles
 
@@ -140,21 +141,21 @@ Selections and floating content:
 ## 11. Files
 
 - [ ] Open by picker, drop or paste, decoded in the browser
-- [ ] Opens PNG, JPEG, GIF, WebP, AVIF, BMP, TIFF, ICO, PDF, `.webpaint`, and HEIC where the browser can
+- [ ] Opens PNG, JPEG, GIF, WebP, AVIF, BMP, TIFF, ICO, PDF, `.webpaint`, and HEIC where the browser can (decoding tested in codecs/images, codecs/pdf and codecs/document; the open command is missing)
 - [ ] Save (`Mod+S`) downloads `<name>.webpaint`
 - [ ] Export (`Mod+Shift+E`): format, scale and quality, then a download
-- [ ] Exports PNG
-- [ ] Exports JPEG, flattened onto Colour 2
-- [ ] Exports WebP only where the browser really does
-- [ ] Exports AVIF
-- [ ] Exports GIF
-- [ ] Exports TIFF
-- [ ] Exports BMP, flattened onto Colour 2
-- [ ] Exports ICO, 16 to 256
-- [ ] Exports PDF
-- [ ] Only formats this browser can encode are offered
-- [ ] `.webpaint` is a zip of `canvas.png`, `base.png` and `document.json`
-- [ ] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo
+- [ ] Exports PNG (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports JPEG, flattened onto Colour 2 (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports WebP only where the browser really does (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports AVIF (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports GIF (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports TIFF (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports BMP, flattened onto Colour 2 (encoding tested in codecs/images; the dialog is missing)
+- [ ] Exports ICO, 16 to 256 (encoding tested in codecs/bmpIco; the dialog is missing)
+- [ ] Exports PDF (writing tested in codecs/pdf; the dialog is missing)
+- [ ] Only formats this browser can encode are offered (the list is tested in codecs/images; the dialog is missing)
+- [x] `.webpaint` is a zip of `canvas.png`, `base.png` and `document.json` (codecs/document, codecs/images)
+- [ ] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo (the first three are tested in codecs/pdf; the page control is missing)
 - [ ] Crash recovery in this browser, offered on the next visit, cleared by saving or discarding
 - [ ] Leaving with unsaved changes asks first
 - [x] Nothing in the build can write to the file system (rules, build)
@@ -210,6 +211,8 @@ Beyond the lines marked [WEB] in the spec:
 Reference tests with nothing to test here:
 
 - `PerformanceTests`, "A small Core Graphics mark does not copy the whole canvas": there is no Core Graphics.
+- `PDFCodecTests`, the four about writing to disk (staging, in-place fallback, overwriting): every save is a download.
+- `DocumentTests`, the four about symlinks and special files in a package: ours is one zip file, and its entries are only ever read by name.
 
 Tests that wait for the feature they cover are not listed: the open lines above
 stand for them.

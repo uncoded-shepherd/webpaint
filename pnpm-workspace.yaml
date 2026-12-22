@@ -9,3 +9,7 @@ strictDepBuilds: false
 # A release has to be three days old before it can enter the lockfile.
 minimumReleaseAge: 4320
 minimumReleaseAgeStrict: true
+# pdf.js asks for a native canvas so it can draw in Node. The app only draws in a
+# browser, so the prebuilt binary stays out of the lockfile.
+overrides:
+  'pdfjs-dist>@napi-rs/canvas': '-'

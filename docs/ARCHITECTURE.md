@@ -205,7 +205,10 @@ is answerable" rule).
   `Blob` and a filename and triggers a download through an `<a download>` with a
   revoked object URL. A lint rule bans `showSaveFilePicker`, `FileSystemWritableFileStream`,
   `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and `navigator.sendBeacon`
-  everywhere in `apps/` and `packages/`, with no exceptions.
+  everywhere in `apps/` and `packages/`, with one exception:
+  `packages/codecs/src/pdfAssets.ts` may use the name `fetch`, because pdf.js asks
+  for its bundled fonts and tables through a method of that name. The file maps a
+  closed list of names to our own files, same origin only, and refuses all else.
 - `io/open.ts` reads only `File` objects the user handed over (picker, drop,
   paste).
 - IndexedDB holds only crash-recovery state and saved signatures, in the user's
