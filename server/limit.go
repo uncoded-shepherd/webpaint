@@ -1,13 +1,23 @@
 package main
 
 import (
+	"context"
 	"net"
 	"sync"
 )
 
+// listen opens the port with both kernel buffers already capped. A connection
+// takes the listener's sizes the moment it is made, so nothing a client sends
+// while it waits to be accepted can land in a larger buffer.
+func listen(addr string) (net.Listener, error) {
+	config := net.ListenConfig{Control: capBuffers}
+	return config.Listen(context.Background(), "tcp", addr)
+}
+
 // limitedListener caps what clients can make the process hold: the number of
-// connections, and the unsent bytes on each. Connections past the limit wait
-// in the kernel's queue, which costs this process nothing.
+// connections, and the bytes the kernel keeps for each in either direction.
+// Connections past the limit wait in the kernel's queue, which costs this
+// process nothing.
 type limitedListener struct {
 	net.Listener
 	slots  chan struct{}
@@ -34,8 +44,10 @@ func (l *limitedListener) Accept() (net.Conn, error) {
 		<-l.slots
 		return nil, err
 	}
+	// Again here, for a listener that was not opened by listen.
 	if tcp, ok := conn.(*net.TCPConn); ok {
 		tcp.SetWriteBuffer(sendBuffer)
+		tcp.SetReadBuffer(receiveBuffer)
 	}
 	return &limitedConn{Conn: conn, release: func() { <-l.slots }}, nil
 }

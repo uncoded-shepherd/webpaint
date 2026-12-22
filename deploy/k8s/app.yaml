@@ -29,6 +29,9 @@ spec:
           image: registry.example.com/paint@sha256:0000000000000000000000000000000000000000000000000000000000000000
           ports:
             - { name: http, containerPort: 8080 }
+            # Only for the probes: it is in no Service. It answers when every
+            # place on the other port is taken.
+            - { name: health, containerPort: 8081 }
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
@@ -37,10 +40,10 @@ spec:
             requests: { cpu: 10m, memory: 64Mi }
             limits: { memory: 128Mi }
           readinessProbe:
-            httpGet: { path: /healthz, port: http }
+            httpGet: { path: /healthz, port: health }
             periodSeconds: 5
           livenessProbe:
-            httpGet: { path: /healthz, port: http }
+            httpGet: { path: /healthz, port: health }
             periodSeconds: 30
             timeoutSeconds: 3
       # Longer than the 8 seconds the server gives requests in progress.
@@ -57,7 +60,8 @@ spec:
     - { name: http, port: 80, targetPort: http }
 ---
 # Nothing in the pod has a reason to open a connection, so none is allowed.
-# This needs a network plugin that enforces policies.
+# This needs a network plugin that enforces policies. The probes come from the
+# node itself, which such plugins let through.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

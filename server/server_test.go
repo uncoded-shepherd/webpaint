@@ -5,12 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -105,7 +108,7 @@ func (c *countingConn) Close() error {
 func TestTimeoutsAndLimits(t *testing.T) {
 	s := newServer(fixtureSite(t), slog.New(slog.DiscardHandler))
 	if s.ReadHeaderTimeout != 5*time.Second || s.ReadTimeout != 10*time.Second ||
-		s.WriteTimeout != 30*time.Second || s.IdleTimeout != 60*time.Second {
+		s.WriteTimeout != 30*time.Second || s.IdleTimeout != 15*time.Second {
 		t.Errorf("timeouts changed: %v %v %v %v", s.ReadHeaderTimeout, s.ReadTimeout, s.WriteTimeout, s.IdleTimeout)
 	}
 	if s.MaxHeaderBytes != 16<<10 {
@@ -133,7 +136,7 @@ func TestConnectionLimit(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() {
-		serve(ctx, listener, newServer(fixtureSite(t), slog.New(slog.DiscardHandler)))
+		serve(ctx, endpoint{listener, newServer(fixtureSite(t), slog.New(slog.DiscardHandler)), maxConns})
 		close(stopped)
 	}()
 
@@ -227,7 +230,7 @@ func TestShutdownFinishesAndStops(t *testing.T) {
 	})}
 	ctx, stop := context.WithCancel(context.Background())
 	stopped := make(chan error, 1)
-	go func() { stopped <- serve(ctx, listener, server) }()
+	go func() { stopped <- serve(ctx, endpoint{listener, server, maxConns}) }()
 
 	answer := make(chan string, 1)
 	go func() {
@@ -270,20 +273,20 @@ func TestHealthEndpointAndCheck(t *testing.T) {
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
 	t.Setenv("http_proxy", "http://127.0.0.1:1")
 	var out strings.Builder
-	if code := run([]string{"-healthcheck", "-addr", addr}, &out, &out); code != 0 {
+	if code := run([]string{"-healthcheck", "-health-addr", addr}, &out, &out); code != 0 {
 		t.Errorf("-healthcheck: exit %d, want 0: %s", code, out.String())
 	}
 
 	other, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer other.Close()
 	go http.Serve(other, http.NotFoundHandler())
-	if code := run([]string{"-healthcheck", "-addr", other.Addr().String()}, &out, &out); code != 1 {
+	if code := run([]string{"-healthcheck", "-health-addr", other.Addr().String()}, &out, &out); code != 1 {
 		t.Errorf("-healthcheck against a broken server: exit %d, want 1", code)
 	}
 	dead, _ := net.Listen("tcp", "127.0.0.1:0")
 	deadAddr := dead.Addr().String()
 	dead.Close()
-	if code := run([]string{"-healthcheck", "-addr", deadAddr}, &out, &out); code != 1 {
+	if code := run([]string{"-healthcheck", "-health-addr", deadAddr}, &out, &out); code != 1 {
 		t.Errorf("-healthcheck with nothing listening: exit %d, want 1", code)
 	}
 }
@@ -333,5 +336,290 @@ func TestBadFlags(t *testing.T) {
 		if code := run(args, &out, &out); code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
 		}
+	}
+}
+
+// startBoth runs the two ports the way main does.
+func startBoth(t *testing.T, s *site) (addr, healthAddr string) {
+	t.Helper()
+	main, err := listen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	health, err := listen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.DiscardHandler)
+	ctx, stop := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		serve(ctx, endpoint{main, newServer(s, log), maxConns}, endpoint{health, newHealthServer(s, log), healthConns})
+		close(stopped)
+	}()
+	t.Cleanup(func() { stop(); <-stopped })
+	return main.Addr().String(), health.Addr().String()
+}
+
+// The numbers in main.go are only a bound if they add up to less than the
+// container has. The kernel keeps twice what is asked for.
+func TestTheWorstCaseFitsTheContainer(t *testing.T) {
+	const container = 128 << 20
+	sockets := (maxConns + healthConns) * 2 * (sendBuffer + receiveBuffer)
+	if spare := container - sockets - memoryLimit; spare < 16<<20 {
+		t.Errorf("sockets %d MB + heap target %d MB leave %d MB of 128", sockets>>20, memoryLimit>>20, spare>>20)
+	}
+	if receiveBuffer < 16<<10 {
+		t.Errorf("a %d byte receive buffer is smaller than the largest request head", receiveBuffer)
+	}
+}
+
+// A probe must get its answer while one client holds every place on the main
+// port. Without a port of its own it would wait behind them and time out.
+func TestHealthAnswersWhileEveryPlaceIsTaken(t *testing.T) {
+	addr, healthAddr := startBoth(t, fixtureSite(t))
+	for i := range maxConns {
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		io.WriteString(conn, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n")
+		conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if _, err := conn.Read(make([]byte, 1)); err != nil {
+			t.Fatalf("connection %d was not served", i+1)
+		}
+	}
+	late, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer late.Close()
+	io.WriteString(late, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n")
+	late.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if _, err := late.Read(make([]byte, 1)); err == nil {
+		t.Fatal("the main port is not full, so this test proves nothing")
+	}
+
+	r, body := raw(t, healthAddr, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n")
+	if r.StatusCode != 200 || body != "ok" {
+		t.Errorf("health port: %d %q", r.StatusCode, body)
+	}
+	if err := checkHealth(healthAddr); err != nil {
+		t.Errorf("the check fails while the main port is full: %v", err)
+	}
+}
+
+func TestHealthPortServesNothingElse(t *testing.T) {
+	_, healthAddr := startBoth(t, fixtureSite(t))
+	for request, want := range map[string]int{
+		"GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n":                       200,
+		"HEAD /healthz HTTP/1.1\r\nHost: x\r\n\r\n":                      200,
+		"GET / HTTP/1.1\r\nHost: x\r\n\r\n":                              404,
+		"GET /index.html HTTP/1.1\r\nHost: x\r\n\r\n":                    404,
+		"GET /assets/app-1a2b.js HTTP/1.1\r\nHost: x\r\n\r\n":            404,
+		"GET /healthz/ HTTP/1.1\r\nHost: x\r\n\r\n":                      404,
+		"POST /healthz HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n": 405,
+		"GET /healthz HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\n\r\nx": 400,
+	} {
+		r, body := raw(t, healthAddr, request)
+		if r.StatusCode != want {
+			t.Errorf("%.30q: status %d, want %d", request, r.StatusCode, want)
+		}
+		if strings.Contains(body, "app") {
+			t.Errorf("%.30q: the health port sent part of the app", request)
+		}
+		wantHeaders(t, request, r.Header)
+		if !r.Close {
+			t.Errorf("%.30q: the health port kept the connection", request)
+		}
+	}
+}
+
+// Idle connections cannot hold the health port either: each is dropped after
+// two seconds without a request.
+func TestHealthPortFreesItsPlaces(t *testing.T) {
+	_, healthAddr := startBoth(t, fixtureSite(t))
+	s := newHealthServer(fixtureSite(t), slog.New(slog.DiscardHandler))
+	if s.ReadHeaderTimeout != 2*time.Second || s.ReadTimeout != 2*time.Second || s.WriteTimeout != 2*time.Second || s.MaxHeaderBytes != 4<<10 {
+		t.Errorf("health limits changed: %v %v %v %d", s.ReadHeaderTimeout, s.ReadTimeout, s.WriteTimeout, s.MaxHeaderBytes)
+	}
+	for range healthConns {
+		conn, err := net.Dial("tcp", healthAddr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+	}
+	start := time.Now()
+	r, _ := raw(t, healthAddr, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n")
+	if r.StatusCode != 200 {
+		t.Errorf("status %d", r.StatusCode)
+	}
+	if waited := time.Since(start); waited < time.Second {
+		t.Errorf("answered after %v: the health port has no limit of its own", waited)
+	}
+}
+
+// bigFS is a dist with one large file that exists nowhere: its bytes are made
+// up as they are read. Whatever the server keeps of it is the server's copy.
+type bigFS struct {
+	fstest.MapFS
+	size int64
+}
+
+type bigFile struct {
+	size, at int64
+}
+
+func (f bigFS) Open(name string) (fs.File, error) {
+	if name == "assets/big-0000.wasm" {
+		return &bigFile{size: f.size}, nil
+	}
+	return f.MapFS.Open(name)
+}
+
+func (f *bigFile) Stat() (fs.FileInfo, error) { return f, nil }
+func (f *bigFile) Close() error               { return nil }
+func (f *bigFile) Read(b []byte) (int, error) {
+	n, err := f.ReadAt(b, f.at)
+	f.at += int64(n)
+	return n, err
+}
+func (f *bigFile) ReadAt(b []byte, at int64) (int, error) {
+	if at >= f.size {
+		return 0, io.EOF
+	}
+	n := int(min(int64(len(b)), f.size-at))
+	for i := range n {
+		b[i] = byte(at + int64(i))
+	}
+	return n, nil
+}
+func (f *bigFile) Name() string       { return "big-0000.wasm" }
+func (f *bigFile) Size() int64        { return f.size }
+func (f *bigFile) Mode() fs.FileMode  { return 0o444 }
+func (f *bigFile) ModTime() time.Time { return time.Time{} }
+func (f *bigFile) IsDir() bool        { return false }
+func (f *bigFile) Sys() any           { return nil }
+
+func bigSite(t *testing.T, size int64) *site {
+	t.Helper()
+	files := fixture(t)
+	files["assets/big-0000.wasm"] = &fstest.MapFile{}
+	s, err := newSite(bigFS{files, size}, headersJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// Every megabyte of the app that the server copies is a megabyte the
+// container can never get back. The files are sent from where they are.
+func TestFilesAreServedWithoutACopy(t *testing.T) {
+	const size = 32 << 20
+	heap := func() uint64 {
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	before := heap()
+	s := bigSite(t, size)
+	if grew := int64(heap()) - int64(before); grew > 1<<20 {
+		t.Errorf("loading a %d MB file kept %d KB", size>>20, grew>>10)
+	}
+
+	addr, _ := startServer(t, s)
+	response, err := http.Get("http://" + addr + "/assets/big-0000.wasm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.ContentLength != size {
+		t.Errorf("Content-Length %d", response.ContentLength)
+	}
+	got, wrong := int64(0), false
+	buffer := make([]byte, 64<<10)
+	for {
+		n, err := response.Body.Read(buffer)
+		for i := range n {
+			wrong = wrong || buffer[i] != byte(got+int64(i))
+		}
+		got += int64(n)
+		if err != nil {
+			break
+		}
+	}
+	if got != size || wrong {
+		t.Errorf("received %d bytes of %d, damaged: %v", got, size, wrong)
+	}
+	if grew := int64(heap()) - int64(before); grew > 1<<20 {
+		t.Errorf("serving a %d MB file kept %d KB", size>>20, grew>>10)
+	}
+	runtime.KeepAlive(s)
+
+	// The app itself, as the compiler stored it, must be readable in place.
+	dist, _ := fs.Sub(embedded, "dist")
+	opened, err := dist.Open(keepFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := opened.(io.ReaderAt); !ok {
+		t.Error("embedded files can no longer be read in place: every file would be copied at startup")
+	}
+}
+
+// A client that asks for a large file and takes none of it holds a place. It
+// must lose it after the stall timeout, not after the whole write timeout.
+func TestAStalledDownloadLosesItsPlace(t *testing.T) {
+	if stallTimeout >= writeTimeout || stallTimeout > 5*time.Second {
+		t.Errorf("stallTimeout %v does not free a place early", stallTimeout)
+	}
+	s := bigSite(t, 32<<20)
+	s.stall = 300 * time.Millisecond
+	listener, err := listen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := newServer(s, slog.New(slog.DiscardHandler))
+	go server.Serve(limitConns(listener, 1))
+	defer server.Close()
+
+	stalled, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stalled.Close()
+	stalled.(*net.TCPConn).SetReadBuffer(4096)
+	io.WriteString(stalled, "GET /assets/big-0000.wasm HTTP/1.1\r\nHost: x\r\n\r\n")
+
+	start := time.Now()
+	r, body := raw(t, listener.Addr().String(), "GET /sw.js HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+	if r.StatusCode != 200 || body == "" {
+		t.Errorf("the visitor behind a stalled download got %d", r.StatusCode)
+	}
+	if waited := time.Since(start); waited < 200*time.Millisecond {
+		t.Errorf("served after %v: the stalled download held no place, so this test proves nothing", waited)
+	}
+
+	// A download that keeps moving is not cut off, however long the file.
+	response, err := http.Get("http://" + listener.Addr().String() + "/assets/big-0000.wasm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	got := int64(0)
+	buffer := make([]byte, 256<<10)
+	for {
+		n, err := response.Body.Read(buffer)
+		got += int64(n)
+		if err != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got != 32<<20 {
+		t.Errorf("a slow but steady download got %d bytes of %d", got, 32<<20)
 	}
 }

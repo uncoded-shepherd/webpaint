@@ -122,6 +122,11 @@ export function decodeFax(
       if (bit >= end || (marked && peek(12) === 1)) break;
     }
     const changes: number[] = [];
+    // Runs of no length move nothing forward, so a row could list changes without end.
+    const note = (at: number): void => {
+      if (changes.length > width + 1) throw unreadable('The scanned image is damaged.');
+      changes.push(at);
+    };
     let x = 0;
     let dark = false;
 
@@ -129,7 +134,7 @@ export function decodeFax(
       while (x < width) {
         x += readRun(dark ? black : white);
         if (x > width) throw unreadable('The scanned image is damaged.');
-        changes.push(x);
+        note(x);
         dark = !dark;
       }
     } else {
@@ -157,14 +162,14 @@ export function decodeFax(
           const to = b1 + shift;
           if (to < x || to > width) throw unreadable('The scanned image is damaged.');
           x = to;
-          changes.push(x);
+          note(x);
           dark = !dark;
         } else if (peek(3) === 0b001) {
           bit += 3;
           for (let i = 0; i < 2; i++) {
             x += readRun(dark ? black : white);
             if (x > width) throw unreadable('The scanned image is damaged.');
-            changes.push(x);
+            note(x);
             dark = !dark;
           }
         } else if (peek(4) === 0b0001) {

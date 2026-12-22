@@ -82,6 +82,10 @@ export function checkWebpSize(bytes: Uint8Array): void {
 /**
  * AVIF and HEIC share one container. Every picture in it, tiles and thumbnails
  * included, states its size in an `ispe` box, and all of them have to fit.
+ *
+ * The browser decodes by what the coded picture itself says, which this does not read.
+ * A file that lies here is caught only after decoding (native.ts), so what it can cost
+ * in between is up to the browser's own limit for a picture.
  */
 export function checkHeifSize(bytes: Uint8Array): void {
   const file = new ByteReader(bytes, false);

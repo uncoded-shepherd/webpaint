@@ -1,0 +1,26 @@
+# Caddy in front of the app: HTTPS, and a limit for each client address.
+#
+# rate_limit is not part of Caddy. Build Caddy with the plugin
+# github.com/mholt/caddy-ratelimit, or this file does not load. Caddy cannot
+# limit open connections per address, so also add the firewall rule from "The
+# proxy must limit each address" in deploy/README.md.
+{
+	servers {
+		timeouts {
+			read_header 5s
+			idle 15s
+		}
+	}
+}
+
+paint.example.com {
+	rate_limit {
+		zone per_address {
+			key {remote_host}
+			# The first visit fetches about 200 files for offline use.
+			events 500
+			window 10s
+		}
+	}
+	reverse_proxy 127.0.0.1:8080
+}

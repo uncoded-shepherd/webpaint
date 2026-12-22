@@ -6,8 +6,9 @@
 #
 # The first form starts the image with the documented settings and removes it
 # afterwards. The second checks a container that is already running, such as the
-# one from compose.yaml. Must run on the Docker host itself: with no shell in
-# the image, the evidence comes from the kernel's own view of the process.
+# one from compose.yaml. Needs node for the load test. Must run on the Docker
+# host itself: with no shell in the image, the evidence comes from the kernel's
+# own view of the process.
 set -euo pipefail
 
 here="$(dirname "${BASH_SOURCE[0]}")"
@@ -18,7 +19,9 @@ check() { # check <what> <got> <want>
 
 container=""
 filled=""
+attack_log="$(mktemp)"
 cleanup() {
+  rm -f "$attack_log"
   if [[ -n "$filled" ]]; then docker rm --force "$filled" > /dev/null 2>&1 || true; fi
   if [[ -n "$container" && "$owned" == true ]]; then docker rm --force "$container" > /dev/null 2>&1 || true; fi
 }
@@ -31,7 +34,8 @@ elif [[ $# -eq 2 ]]; then
   manifest="$2"
   owned=true
   container="$(docker run --detach --read-only --cap-drop=ALL \
-    --security-opt=no-new-privileges --pids-limit=100 --memory=128m --memory-swap=128m \
+    --security-opt=no-new-privileges --pids-limit=100 --memory=128m --memory-swap=128m --cpus 1 \
+    --log-opt max-size=10m --log-opt max-file=3 \
     --publish 127.0.0.1::8080 "$1")"
   base="http://$(docker port "$container" 8080/tcp | head -n 1)"
 else
@@ -92,6 +96,25 @@ if "$here/verify.sh" "$base" "$manifest"; then check "verify.sh" passed passed; 
   sleep 1
 ) 2> /dev/null || true
 check "still running" "$(show '{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}')" "true false 0"
+
+# One hostile client: a thousand connections that ask for the largest file,
+# read nothing and keep sending. The kernel's buffers for them are the most
+# memory anyone can make the server hold. A visitor must still get the page,
+# the health port must still answer, and the memory must stay well inside.
+node "$here/load-test.mjs" "$base" "$manifest" > "$attack_log" 2>&1 &
+attack=$!
+sleep 6
+if docker exec "$container" /server -healthcheck; then
+  check "-healthcheck during the attack" healthy healthy
+else
+  check "-healthcheck during the attack" unhealthy healthy
+fi
+if wait "$attack"; then check "a visitor gets the page during the attack" yes yes; else check "a visitor gets the page during the attack" no yes; fi
+cat "$attack_log"
+check "never out of memory" "$(awk '$1 == "oom_kill" { print $2 }' "$group/memory.events")" 0
+peak=$(($(cat "$group/memory.peak") >> 20))
+if [[ "$peak" -le 96 ]]; then check "memory stays under 96 MB" yes yes; else check "memory stays under 96 MB" "$peak MB" yes; fi
+check "still running after the attack" "$(show '{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}')" "true false 0"
 check "nothing on disk has changed" "$(docker diff "$container")" ""
 
 if docker exec "$container" /server -healthcheck; then

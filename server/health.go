@@ -8,8 +8,9 @@ import (
 	"time"
 )
 
-// checkHealth asks the server in this same container for /healthz. It exists
-// because the image has no shell and no curl for Docker's HEALTHCHECK to run.
+// checkHealth asks the server in this same container for /healthz, on the
+// health port. It exists because the image has no shell and no curl for
+// Docker's HEALTHCHECK to run.
 func checkHealth(addr string) error {
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil {
