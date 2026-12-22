@@ -57,8 +57,8 @@ import {
 } from '../pixels/rgba.ts';
 import { SprayRandom } from '../pixels/sprayRandom.ts';
 import type { TextObject, TextRasterizer, TextStyle } from '../text/textModel.ts';
-import { LiftedText } from '../text/retainedText.ts';
-import { DEFAULT_TEXT_STYLE, isValidTextObject } from '../text/textModel.ts';
+import { LiftedText, drawTextObjects, textBounds } from '../text/retainedText.ts';
+import { DEFAULT_TEXT_STYLE, isValidTextObject, textObjectsEqual } from '../text/textModel.ts';
 import type { PixelEdit } from '../undo/rectPatch.ts';
 import { EMPTY_PATCH, editDirtyRect } from '../undo/rectPatch.ts';
 import { UndoStack } from '../undo/undoStack.ts';
@@ -557,29 +557,92 @@ export class PaintEngine {
     return this.objects;
   }
   /** The visible artwork: the canvas with its text drawn on. A new bitmap. */
-  renderedCanvas(_excludingTextId?: string): Bitmap {
-    return this.objects.length === 0 ? this.live.clone() : notBuilt('drawing text');
+  renderedCanvas(excludingTextId?: string): Bitmap {
+    const picture = this.live.clone();
+    if (this.textRasterizer && this.objects.length > 0) {
+      const shown = this.objects.filter(({ id }) => id !== excludingTextId);
+      drawTextObjects(picture, shown, this.textRasterizer);
+    }
+    return picture;
   }
   /**
-   * Insert or replace one object. Pass `registerUndo: false` for each live
-   * keystroke, then `recordTextEdit` once when the session ends.
+   * Insert or replace one object; an invalid one changes nothing. Pass
+   * `registerUndo: false` for each live keystroke, then `recordTextEdit` once when
+   * the session ends.
    */
-  upsertTextObject(_object: TextObject, _registerUndo = true): DirtyRect {
-    return notBuilt('upsertTextObject');
+  upsertTextObject(object: TextObject, registerUndo = true): DirtyRect {
+    // A pending shape holds the text as pixels: landing it afterwards would put
+    // the old boxes back over this one.
+    const landed = this.landPending();
+    if (!isValidTextObject(object)) return landed;
+    const before = this.objects;
+    const index = before.findIndex(({ id }) => id === object.id);
+    const next = index < 0 ? [...before, object] : before.with(index, object);
+    if (textObjectsEqual(before, next)) return landed;
+    return unionDirty(landed, this.setTextObjects(next, registerUndo));
   }
-  removeTextObject(_id: string, _registerUndo = true): DirtyRect {
-    return notBuilt('removeTextObject');
+  removeTextObject(id: string, registerUndo = true): DirtyRect {
+    const landed = this.landPending();
+    const next = this.objects.filter((object) => object.id !== id);
+    if (next.length === this.objects.length) return landed;
+    return unionDirty(landed, this.setTextObjects(next, registerUndo));
   }
   /** Escape from a session: put its starting objects back, with no undo step. */
-  restoreTextObjects(_objects: readonly TextObject[]): DirtyRect {
-    return notBuilt('restoreTextObjects');
+  restoreTextObjects(objects: readonly TextObject[]): DirtyRect {
+    const landed = this.landPending();
+    if (textObjectsEqual(this.objects, objects)) return landed;
+    return unionDirty(landed, this.setTextObjects(objects, false));
   }
-  recordTextEdit(_before: readonly TextObject[], _name = 'Text'): DirtyRect {
-    return notBuilt('recordTextEdit');
+  /** Make one undo step of a session, from the objects it started with. */
+  recordTextEdit(before: readonly TextObject[], name = 'Text'): DirtyRect {
+    const landed = this.landPending();
+    if (textObjectsEqual(before, this.objects)) return landed;
+    return unionDirty(landed, this.recordText(before, name));
   }
   /** Draw text straight into the pixels, as one undo step. */
-  drawText(_text: string, _rect: PixelRect, _style: TextStyle): DirtyRect {
-    return notBuilt('drawText');
+  drawText(text: string, rect: PixelRect, style: TextStyle): DirtyRect {
+    const object = { id: 'drawn', frame: rect, runs: [{ text, style }] };
+    const rasterizer = this.textRasterizer;
+    if (!rasterizer || !isValidTextObject(object)) return null;
+    return this.commitSingleShot('Text', (canvas) => {
+      drawTextObjects(canvas, [object], rasterizer);
+      return intersectRects(rect, canvas.bounds);
+    });
+  }
+
+  private landPending(): DirtyRect {
+    return unionDirty(this.endStroke(), this.commitPendingShape());
+  }
+
+  private setTextObjects(next: readonly TextObject[], registerUndo: boolean): DirtyRect {
+    const before = this.objects;
+    this.objects = next;
+    return registerUndo ? this.recordText(before, 'Text') : this.textDirty(before);
+  }
+
+  private recordText(before: readonly TextObject[], name: string): DirtyRect {
+    const dirty = this.textDirty(before);
+    const texts = { textBefore: before, textAfter: this.objects };
+    this.undoStack.record(
+      {
+        name,
+        before: EMPTY_PATCH,
+        after: EMPTY_PATCH,
+        ...texts,
+        textDirtyRect: dirty ?? EMPTY_RECT,
+      },
+      this.live.byteCount,
+    );
+    return dirty;
+  }
+
+  /** The boxes that are not the same on both sides, as far as they show. */
+  private textDirty(before: readonly TextObject[]): DirtyRect {
+    const changed = [
+      ...before.filter((object, i) => !isSameObject(object, this.objects[i])),
+      ...this.objects.filter((object, i) => !isSameObject(object, before[i])),
+    ];
+    return asDirty(intersectRects(textBounds(changed), this.live.bounds));
   }
 
   // Whole-image commands.
@@ -1060,6 +1123,9 @@ export class PaintEngine {
 /** What the view repaints for the ants round a selection. */
 const antsRect = (selection: Selection | null): DirtyRect =>
   selection && asDirty(insetRect(selection.bounds, -ANTS_REACH));
+
+const isSameObject = (a: TextObject, b: TextObject | undefined): boolean =>
+  b !== undefined && textObjectsEqual([a], [b]);
 
 /** Invert the colour and keep the alpha. */
 function invertPixel(pixel: Rgba8): Rgba8 {

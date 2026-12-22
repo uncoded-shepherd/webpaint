@@ -2,6 +2,7 @@ import type {
   PixelPoint,
   PointerButton,
   Rgba8,
+  TextMeasurer,
   TextRasterizer,
   ToolSettings,
 } from '../src/index.ts';
@@ -120,4 +121,18 @@ export const blockText: TextRasterizer = {
     }
     return { ink };
   },
+};
+
+/**
+ * Letters half as wide as they are tall, spaces a quarter, capitals two thirds:
+ * a line can be added up by hand.
+ */
+export const plainMeasurer: TextMeasurer = {
+  advance: (text, { pointSize }) =>
+    [...text].reduce(
+      (sum, letter) =>
+        sum + pointSize * (letter === ' ' ? 0.25 : /[A-Z]/.test(letter) ? 0.75 : 0.5),
+      0,
+    ),
+  metrics: ({ pointSize }) => ({ ascent: pointSize * 0.9, descent: pointSize * 0.3, lineGap: 0 }),
 };

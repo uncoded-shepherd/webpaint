@@ -55,7 +55,7 @@ export interface TextRasterizer {
 }
 
 export const DEFAULT_TEXT_STYLE: TextStyle = Object.freeze({
-  fontName: 'Helvetica',
+  fontName: 'Inter',
   pointSize: 36,
   colour: COLOUR_BLACK,
   alignment: 'left',
@@ -69,7 +69,7 @@ export const DEFAULT_TEXT_STYLE: TextStyle = Object.freeze({
 
 export const MINIMUM_POINT_SIZE = 6;
 export const MAXIMUM_POINT_SIZE = 4096;
-const MAXIMUM_TEXT_BYTES = 64 * 1024;
+export const MAXIMUM_TEXT_BYTES = 64 * 1024;
 
 export function utf8Length(text: string): number {
   let bytes = 0;
