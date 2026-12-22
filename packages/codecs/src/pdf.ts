@@ -106,6 +106,7 @@ export async function openPdf(
   const stopped = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new CodecError('unreadable', TOO_LONG)), DEADLINE_MS);
     let [steps, drawnSteps, pictureBytes, listBytes] = [0, 0, 0, 0];
+    const mostPictureBytes = maximumPagePictureBytes();
     const drawn = new DrawnSteps(pdfjs.OPS);
     let isRefused = false;
     port.addEventListener('message', (event: MessageEvent<FromWorker>) => {
@@ -133,7 +134,7 @@ export async function openPdf(
       }
       // Every picture and every list of the page stays here until the page is drawn.
       pictureBytes += receivedPictureBytes(data);
-      if (pictureBytes > MAXIMUM_PAGE_PICTURE_BYTES || listBytes > MAXIMUM_PAGE_LIST_BYTES) {
+      if (pictureBytes > mostPictureBytes || listBytes > MAXIMUM_PAGE_LIST_BYTES) {
         refuse(tooMuchMemory());
       }
       // This listener is the first. pdf.js, which would start to draw what came and keep
@@ -165,13 +166,12 @@ interface FromWorker {
 }
 
 /**
- * The largest single picture. In Safari it is half as large, which is still more than a
- * phone's camera takes: two copies of it are in memory at once, and those of the canvas.
+ * All decoded pictures of one page together: the largest single one and a quarter more.
+ * Less in Safari, which takes three times the memory for each: there it is a page of six
+ * photos as they come out of a phone, or the largest single one in any color.
  */
-const maximumPicturePixels = (): number =>
-  isWebKit(navigator.userAgent) ? MAXIMUM_PICTURE_PIXELS / 2 : MAXIMUM_PICTURE_PIXELS;
-/** All decoded pictures of one page together: the largest single one and a quarter more. */
-const MAXIMUM_PAGE_PICTURE_BYTES = MAXIMUM_PICTURE_PIXELS * 5;
+const maximumPagePictureBytes = (): number =>
+  MAXIMUM_PICTURE_PIXELS * (isWebKit(navigator.userAgent) ? 3.5 : 5);
 /** And all of what the drawing steps say, glyphs, dashes and names. */
 const MAXIMUM_PAGE_LIST_BYTES = 256 * 1024 * 1024;
 
@@ -239,7 +239,7 @@ async function draw(
     FilterFactory,
     // One decoder for every browser.
     isImageDecoderSupported: false,
-    maxImageSize: maximumPicturePixels(),
+    maxImageSize: MAXIMUM_PICTURE_PIXELS,
     canvasMaxAreaInBytes: EngineBitmap.maximumPixelCount * 4,
   }).promise;
 

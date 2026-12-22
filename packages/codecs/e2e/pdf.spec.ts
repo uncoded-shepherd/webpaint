@@ -568,17 +568,44 @@ const largePicture = (height: number) =>
     node.addContentStream(context.register(context.stream('q 400 0 0 400 50 50 cm /Large Do Q')));
   });
 
+/** A page out of a scanner, black and white or gray, at 600 dots an inch. */
+const scan = ([width, height]: readonly [number, number], bits: 1 | 8) =>
+  sample(1, (document) => {
+    const { context } = document;
+    const row = Buffer.alloc(Math.ceil((width * bits) / 8), 0x5a);
+    const picture = context.flateStream(Buffer.concat(Array.from({ length: height }, () => row)), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: width,
+      Height: height,
+      BitsPerComponent: bits,
+      ColorSpace: 'DeviceGray',
+    });
+    const { node } = document.getPage(0);
+    node.setXObject(name('Scan'), context.register(picture));
+    node.addContentStream(context.register(context.stream('q 612 0 0 792 0 0 cm /Scan Do Q')));
+  });
+
+test('a page scanned at 600 dots an inch opens', async ({ codecs }) => {
+  test.slow();
+  const sizes = { letter: [5100, 6600], a4: [4960, 7016], legal: [5100, 8400] } as const;
+  for (const [paper, size] of Object.entries(sizes)) {
+    for (const bits of [1, 8] as const) {
+      const { bitmap, missingPictures } = await open(codecs, await scan(size, bits));
+      expect(missingPictures, `${paper}, ${bits}`).toBe(0);
+      expect(bitmap.pixelAt(600, 800), `${paper}, ${bits}`).not.toBe(WHITE);
+    }
+  }
+});
+
 test('a picture past the limit is refused with a reason, and never just left out', async ({
   codecs,
-  browserName,
 }) => {
   test.slow();
-  // Safari gets half of what the others may take, and that still holds any photo.
-  const [most, over] = browserName === 'webkit' ? [4000, 5000] : [8000, 9000];
-  const { bitmap, missingPictures } = await open(codecs, await largePicture(most));
+  const { bitmap, missingPictures } = await open(codecs, await largePicture(8000));
   expect(missingPictures).toBe(0);
   expect(bitmap.pixelAt(400, 1200)).not.toBe(WHITE);
-  expect(await words(codecs, await largePicture(over))).toBe(
+  expect(await words(codecs, await largePicture(9000))).toBe(
     'This PDF page needs too much memory to open. Save it with smaller pictures, then open that.',
   );
   expect((await open(codecs, await sample(1))).pageCount).toBe(1);

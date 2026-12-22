@@ -42,8 +42,8 @@ describe('the memory pdf.js may ask for', () => {
     for (const [key, most] of Object.entries(WEBKIT_ARRAY_LIMITS)) {
       expect(most, key).toBeLessThan(PDF_ARRAY_LIMITS[key as keyof typeof PDF_ARRAY_LIMITS]);
     }
-    // The largest picture it is allowed there, in three pieces.
-    expect(WEBKIT_ARRAY_LIMITS.live).toBeGreaterThanOrEqual((MAXIMUM_PICTURE_PIXELS / 2) * 4 * 3);
+    // A page scanned at 600 dots an inch, Letter or A4, in color and in three pieces.
+    expect(WEBKIT_ARRAY_LIMITS.live).toBeGreaterThanOrEqual(4960 * 7016 * 4 * 3);
     const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like';
     const phone =
       'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like';

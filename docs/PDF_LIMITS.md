@@ -24,13 +24,15 @@ In the worker half (`packages/codecs/src/pdfBudget.ts`), for one opened page:
 
 Safari takes two to three times the memory for the same things, and a phone has less of
 it. There, and in every browser of an iPhone or iPad, kept is 192 MB, live is 256 MB for
-one and 448 MB together, and a picture may have 33 million pixels, not 67 million.
+one and 448 MB together. A single picture has the same limit in pixels everywhere, 67
+million: what counts is what it takes once it is unpacked, and a page scanned at 600 dots
+an inch takes little.
 
 In the drawing half (`packages/codecs/src/pdfSteps.ts` and `pdf.ts`):
 
 - **Steps**: 5 million, counted before a command list is drawn, with what it draws inside.
 - **List bytes**: 256 MB for the lists, paths and fonts of a page. Its pictures have
-  320 MB of their own.
+  320 MB of their own, and 224 MB in Safari.
 - **Canvases**: four times the largest canvas for all helper canvases held at once.
 - **Cost of one step** (`pdfDrawing.ts`): 5 s. A step that has begun cannot be stopped,
   and ending the worker in the middle of one can take the whole tab along in Safari. So
