@@ -286,8 +286,10 @@ test.describe('After one visit', () => {
     expect((await get('index.html'))[0]).toBe(200);
     await get('');
     await expect(other.locator('.canvas')).toBeVisible();
-    // Firefox looks for an icon by itself when a page names none.
-    const paths = site.served.map(({ path }) => path).filter((path) => path !== '/favicon.ico');
+    // The browser's own: a look for a newer worker, and Firefox's for an icon.
+    const paths = site.served
+      .map(({ path }) => path)
+      .filter((path) => path !== '/sw.js' && path !== '/favicon.ico');
     expect(paths).toEqual([...['/healthz', '/some/page', '/assets/other.js', '/index.html']]);
     // Offline, none of them is the app's page.
     await goOffline(context, site, mayFail);
@@ -425,6 +427,10 @@ test.describe('Money and room', () => {
 
 test.describe('A new version', () => {
   test('Waits, says so, and comes with the click', async ({ page, context, site, mayFail }) => {
+    // Saved and reloaded at once, the picture may be offered again. That is not the point here.
+    await page.addLocatorHandler(page.getByText('Restore your last picture?'), async () => {
+      await page.getByRole('button', { name: 'Discard' }).click();
+    });
     await visit(page, site);
     await site.serve('next');
     await open(page, site.url);

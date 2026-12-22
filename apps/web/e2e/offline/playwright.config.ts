@@ -11,8 +11,9 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   workers: 1,
-  timeout: 90_000,
-  expect: { timeout: 20_000 },
+  // Firefox takes some seconds for 200 small files, and many more on a busy machine.
+  timeout: 180_000,
+  expect: { timeout: 45_000 },
   reporter: process.env.CI ? 'github' : 'list',
   // The tests need every request to be the page's or the worker's own.
   use: { trace: 'off', actionTimeout: 15_000 },
