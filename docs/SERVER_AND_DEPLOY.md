@@ -25,7 +25,7 @@ Every response:
 ```
 Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval';
   style-src 'self'; img-src 'self' blob: data:; font-src 'self';
-  connect-src 'self'; worker-src 'self' blob:; manifest-src 'self';
+  connect-src 'self'; worker-src 'self'; manifest-src 'self';
   base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'
 Strict-Transport-Security: max-age=63072000; includeSubDomains
 X-Content-Type-Options: nosniff
@@ -80,12 +80,12 @@ MIME: `.wasm` → `application/wasm`, `.webmanifest` →
   `If-None-Match` gets `304`.
 - Headers come from the embedded `headers.json` (§1).
 - Hardening: `ReadHeaderTimeout 5s`, `ReadTimeout 10s`, `WriteTimeout 30s`,
-  `IdleTimeout 60s`, `MaxHeaderBytes 16 KB`. Graceful shutdown on SIGTERM.
+  `IdleTimeout 15s`, `MaxHeaderBytes 16 KB`. Graceful shutdown on SIGTERM.
 - Logging: one structured line per request to stdout (method, path without
   the query string, status, bytes, duration). **Never log query strings or
   headers.**
 - Endpoints besides static files: `/healthz` (200, `ok`) only. The binary also
-  supports `-healthcheck`, which requests `http://127.0.0.1:8080/healthz` and
+  supports `-healthcheck`, which requests `http://127.0.0.1:8081/healthz` and
   exits 0/1, for Docker `HEALTHCHECK` (the image has no curl).
 - Listens on `:8080`. Plain HTTP; TLS terminates at your load balancer or
   ingress. Optional `-addr` flag.
@@ -142,7 +142,8 @@ Renovate keeps the digests current.
 ```bash
 docker run -d --name webpaint \
   --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-  --pids-limit=100 --memory=128m -p 8080:8080 \
+  --pids-limit=100 --memory=128m --cpus 1 \
+  --log-opt max-size=10m --log-opt max-file=3 -p 8080:8080 \
   ghcr.io/<org>/webpaint:<version>
 ```
 

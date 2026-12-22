@@ -10,6 +10,7 @@ import {
   rgb,
 } from 'pdf-lib';
 import { MAXIMUM_PDF_PAGES } from '../src/pdfGuard.ts';
+import { PICTURES, ordinaryPdfs } from '../test/ordinary.ts';
 import * as p from '../test/patterns.ts';
 import { b64, expect, file, seen, test } from './support.ts';
 
@@ -380,9 +381,54 @@ test('locked, protected, damaged and empty files say which they are', async ({ c
   expect(await refusal(codecs, file('locked.pdf'))).toBe('locked');
   expect(await refusal(codecs, b64(Buffer.from('%PDF-1.7\nThis is not one.')))).toBe('unreadable');
   expect(await refusal(codecs, b64(Buffer.from('rubbish')))).toBe('unreadable');
-  // Protected against changes only: it may be read.
-  const { bitmap } = await open(codecs, file('protected.pdf'));
-  expect([bitmap.pixelAt(20, 40), bitmap.pixelAt(80, 40)]).toEqual([RED, WHITE]);
+  // Protected against changes only, with no password to ask for. It is encrypted all
+  // the same, so what it unpacks to cannot be checked before it is read.
+  expect(await refusal(codecs, file('protected.pdf'))).toBe('locked');
+});
+
+test('ordinary files of every kind still open', async ({ codecs, browserName }) => {
+  for (const [kind, data] of Object.entries(await ordinaryPdfs())) {
+    const { bitmap, missingPictures } = await open(codecs, b64(data));
+    // The heading, near the top of the page.
+    expect([kind, ink(bitmap, 0, 0, 1, 0.2) > 0]).toEqual([kind, true]);
+    if (!(PICTURES as readonly string[]).includes(kind)) continue;
+    // The WebKit build for tests lacks what two of the decoders need. A hole is
+    // counted there, as it has to be.
+    if (browserName !== 'webkit') expect([kind, missingPictures]).toEqual([kind, 0]);
+    if (missingPictures === 0) {
+      expect([kind, ink(bitmap, 0.17, 0.34, 0.76, 0.62) > 0]).toEqual([kind, true]);
+    }
+  }
+});
+
+/** See-through layers the size of the page, each drawn inside the one before. */
+const layers = (count: number) =>
+  sample(1, (document) => {
+    const { context } = document;
+    const page = document.getPage(0);
+    page.setSize(3000, 3000);
+    const layer = (inside?: ReturnType<typeof context.register>) =>
+      context.register(
+        context.stream(`0.5 g 0 0 3000 3000 re f${inside ? ' /In Do' : ''}`, {
+          Type: 'XObject',
+          Subtype: 'Form',
+          BBox: [0, 0, 3000, 3000],
+          // A knockout group is always drawn on canvases of its own.
+          Group: { S: 'Transparency', I: true, K: true },
+          ...(inside && { Resources: { XObject: { In: inside } } }),
+        }),
+      );
+    let inner = layer();
+    for (let i = 1; i < count; i++) inner = layer(inner);
+    page.node.setXObject(name('Layers'), inner);
+    page.node.addContentStream(context.register(context.stream('/Layers Do')));
+  });
+
+test('layers inside layers are refused before they take the memory', async ({ codecs }) => {
+  // Each level holds a canvas of its own until the ones inside it are done.
+  expect(await refusal(codecs, await layers(40))).toBe('tooLarge');
+  // A few are ordinary, and the next file opens.
+  expect((await open(codecs, await layers(3))).pageCount).toBe(1);
 });
 
 test('too many pages are refused', async ({ codecs }) => {

@@ -68,6 +68,9 @@ function readHeader(file: ByteReader): Omit<PngHeader, 'needsColourConversion'> 
   return { width, height, depth, colourType, interlaced: file.u8(28) === 1 };
 }
 
+/** Writers cut the data into pieces of a few thousand bytes. This many is a file made to hurt. */
+const MAXIMUM_DATA_CHUNKS = 1 << 18;
+
 function readParts(bytes: Uint8Array): PngParts {
   const file = new ByteReader(bytes, false);
   const header = readHeader(file);
@@ -87,8 +90,12 @@ function readParts(bytes: Uint8Array): PngParts {
     }
     if (type === 'PLTE') palette = body;
     else if (type === 'tRNS') transparency = body;
-    else if (type === 'IDAT') data.push(body);
-    else if (type === 'sRGB') srgb = true;
+    else if (type === 'IDAT') {
+      // Each piece kept costs memory of its own, however little is in it.
+      if (length > 0 && data.push(body) > MAXIMUM_DATA_CHUNKS) {
+        throw unreadable('The PNG image is in too many pieces.');
+      }
+    } else if (type === 'sRGB') srgb = true;
     else if (type === 'iCCP') tagged ||= String.fromCharCode(...body.subarray(0, 4)) !== 'sRGB';
     else if (type === 'gAMA') tagged ||= length !== 4 || file.u32(at + 8) !== 45455;
     else if (type === 'cICP') tagged ||= body[0] !== 1 || body[1] !== 13;

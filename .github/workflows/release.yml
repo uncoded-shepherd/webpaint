@@ -95,6 +95,8 @@ jobs:
       - run: pnpm test
       - run: pnpm exec playwright install --with-deps chromium webkit firefox
       - run: pnpm test:e2e
+      - name: Codecs in the browsers
+        run: pnpm exec playwright test --config packages/codecs/e2e/playwright.config.ts
       - name: Deployment files
         run: node deploy/generate.mjs --check && node --test deploy/*.test.mjs
       - name: Server

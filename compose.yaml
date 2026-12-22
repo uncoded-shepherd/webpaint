@@ -3,7 +3,8 @@
 #
 # Change the port with APP_PORT=9000, or keep it off the network with
 # APP_BIND=127.0.0.1. Some features need HTTPS or localhost: see
-# deploy/README.md. To put it on the internet, set up HTTPS in front of it.
+# deploy/README.md. To put it on the internet, set up HTTPS in front of it:
+# deploy/proxy/compose.yaml does, and leaves the server no way out.
 services:
   app:
     build: .
