@@ -80,7 +80,7 @@ MIME: `.wasm` → `application/wasm`, `.webmanifest` →
   `If-None-Match` gets `304`.
 - Headers come from the embedded `headers.json` (§1).
 - Hardening: `ReadHeaderTimeout 5s`, `ReadTimeout 10s`, `WriteTimeout 30s`,
-  `IdleTimeout 15s`, `MaxHeaderBytes 16 KB`. Graceful shutdown on SIGTERM.
+  `IdleTimeout 75s`, `MaxHeaderBytes 16 KB`. Graceful shutdown on SIGTERM.
 - Logging: one structured line per request to stdout (method, path without
   the query string, status, bytes, duration). **Never log query strings or
   headers.**

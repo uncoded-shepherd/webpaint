@@ -2,7 +2,7 @@
 #
 # rate_limit is not part of Caddy. Build Caddy with the plugin
 # github.com/mholt/caddy-ratelimit, or this file does not load. Caddy cannot
-# limit open connections per address, so also add the firewall rule from "The
+# limit open connections per address, so also run limit-addresses.sh: see "The
 # proxy must limit each address" in deploy/README.md.
 {
 	servers {
@@ -18,7 +18,7 @@ paint.example.com {
 		zone per_address {
 			key {remote_host}
 			# The first visit fetches about 200 files for offline use.
-			events 500
+			events 1000
 			window 10s
 		}
 	}
