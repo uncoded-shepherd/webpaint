@@ -5,7 +5,12 @@ import { CodecError } from './errors.ts';
 import { asCodecError, requireFileSize, unreadable } from './limits.ts';
 import { createCanvas } from './native.ts';
 import { PdfAssets } from './pdfAssets.ts';
-import { MAXIMUM_PDF_PAGES, checkPdfStreams } from './pdfGuard.ts';
+import {
+  MAXIMUM_PDF_PAGES,
+  MAXIMUM_PICTURE_PIXELS,
+  checkPdfStreams,
+  lockedPdf,
+} from './pdfGuard.ts';
 
 /** 144 dpi: text stays legible and a letter page is under two megapixels. */
 export const PDF_RENDER_SCALE = 2;
@@ -88,13 +93,7 @@ export async function openPdf(data: Uint8Array, pageIndex = 0): Promise<OpenedPd
   try {
     return await Promise.race([stopped, draw(pdfjs, port, data, pageIndex)]);
   } catch (error) {
-    if (error instanceof pdfjs.PasswordException) {
-      throw new CodecError(
-        'locked',
-        'This PDF is locked with a password. Save a copy without one, then open that.',
-        { cause: error },
-      );
-    }
+    if (error instanceof pdfjs.PasswordException) throw lockedPdf(error);
     throw asCodecError(error, 'This PDF is damaged, or it is not a PDF.');
   } finally {
     clearTimeout(timer);
@@ -127,9 +126,13 @@ async function draw(
     FilterFactory,
     // One decoder for every browser.
     isImageDecoderSupported: false,
-    maxImageSize: EngineBitmap.maximumPixelCount * 2,
+    maxImageSize: MAXIMUM_PICTURE_PIXELS,
     canvasMaxAreaInBytes: EngineBitmap.maximumPixelCount * 4,
   }).promise;
+
+  // The check before this one reads the file its own way. This is pdf.js's word on it.
+  const { info } = await document.getMetadata();
+  if ((info as { EncryptFilterName?: unknown }).EncryptFilterName) throw lockedPdf();
 
   const pageCount = document.numPages;
   if (pageCount < 1) throw new CodecError('empty', 'This PDF has no pages.');
@@ -181,27 +184,51 @@ interface CanvasAndContext {
   context: OffscreenCanvasRenderingContext2D | null;
 }
 
+/** What all helper canvases of a page may hold at one time: four of the largest canvas. */
+const MAXIMUM_LIVE_PIXELS = EngineBitmap.maximumPixelCount * 4;
+
 /** pdf.js makes its helper canvases through this. Its own version needs a page to live in. */
 class CanvasFactory {
-  private require(width: number, height: number): void {
-    if (!(width > 0 && height > 0 && width * height <= EngineBitmap.maximumPixelCount * 2)) {
+  // pdf.js makes one factory for a document, so this is the count for all of it.
+  private live = 0;
+  private readonly sizes = new WeakMap<OffscreenCanvas, number>();
+
+  /**
+   * Each see-through group inside another keeps a canvas of its own while it is drawn,
+   * so a page can ask for any number of large ones. They are counted together.
+   */
+  private claim(canvas: OffscreenCanvas | null, width: number, height: number): void {
+    if (!(width > 0 && height > 0 && width * height <= MAXIMUM_PICTURE_PIXELS)) {
       throw unreadable('This PDF page needs a picture that is too large.');
     }
+    const held = canvas ? (this.sizes.get(canvas) ?? 0) : 0;
+    if (this.live - held + width * height > MAXIMUM_LIVE_PIXELS) {
+      throw new CodecError('tooLarge', 'This PDF page needs too much memory to draw.');
+    }
+    this.live += width * height - held;
   }
 
   create(width: number, height: number): CanvasAndContext {
-    this.require(width, height);
-    return createCanvas(width, height);
+    this.claim(null, width, height);
+    const made = createCanvas(width, height);
+    this.sizes.set(made.canvas, width * height);
+    return made;
   }
 
   reset({ canvas }: CanvasAndContext, width: number, height: number): void {
-    this.require(width, height);
-    if (canvas) Object.assign(canvas, { width, height });
+    this.claim(canvas, width, height);
+    if (!canvas) return;
+    this.sizes.set(canvas, width * height);
+    Object.assign(canvas, { width, height });
   }
 
   destroy(entry: CanvasAndContext): void {
-    // Gives the memory back now instead of whenever it is collected.
-    if (entry.canvas) Object.assign(entry.canvas, { width: 0, height: 0 });
+    if (entry.canvas) {
+      this.live -= this.sizes.get(entry.canvas) ?? 0;
+      this.sizes.delete(entry.canvas);
+      // Gives the memory back now instead of whenever it is collected.
+      Object.assign(entry.canvas, { width: 0, height: 0 });
+    }
     entry.canvas = null;
     entry.context = null;
   }

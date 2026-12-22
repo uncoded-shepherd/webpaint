@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 import type { PdfSource } from '../src/pdf.ts';
 import { pdfRenderScale, resampledPdf, writePdf } from '../src/pdf.ts';
 import { checkPdfStreams } from '../src/pdfGuard.ts';
+import { ordinaryPdfs } from './ordinary.ts';
 import * as p from './patterns.ts';
 
 const name = (text: string) => PDFName.of(text);
@@ -345,6 +346,8 @@ describe('hostile PDF', { timeout: 60_000 }, () => {
     ['one of the filters is somewhere else', '/Filter[/Fl 5 0 R]'],
     ['there are two filters to choose from', '/Filter/DCTDecode/Filter/FlateDecode'],
     ['the short name says something else', '/F/Fl/Filter/DCTDecode'],
+    ['the short name is somewhere else', '/F 5 0 R'],
+    ['the list of filters is too long to be honest', `/Filter[${'null '.repeat(70)}/Fl/Fl]`],
   ])('is refused when %s', async (_, dictionary) => {
     const data = part(dictionary, Uint8Array.of(1));
     expect(await p.failure(() => checkPdfStreams(data))).toBe('unreadable');
@@ -355,6 +358,153 @@ describe('hostile PDF', { timeout: 60_000 }, () => {
     expect(await p.failure(() => checkPdfStreams(deep))).toBe('unreadable');
   });
 
+  const { deflateRawSync } = process.getBuiltinModule('node:zlib');
+  /** Packed data that starts with blocks made by hand. */
+  const packedAfter = (blocks: number[]) =>
+    Buffer.concat([
+      Buffer.from([0x78, 0x9c]),
+      Buffer.from(blocks),
+      deflateRawSync(Buffer.alloc(300_000_000)),
+    ]);
+  const emptyBlock = [0, 0, 0, 0xff, 0xff];
+
+  it.each<[string, () => Uint8Array]>([
+    [
+      'behind a long run of empty blocks',
+      () =>
+        part('/Filter/Fl', packedAfter(Array.from({ length: 40_000 }, () => emptyBlock).flat())),
+    ],
+    // A copy from before the first byte: pdf.js reads it as zeros and goes on.
+    [
+      'behind damage that pdf.js reads past',
+      () => part('/Filter/Fl', packedAfter([2, 2, 0, ...emptyBlock])),
+    ],
+    ['behind an entry that has no value', () => part('/Note>>/Filter/Fl', zeros)],
+  ])('a bomb %s is refused', async (_, make) => {
+    expect(['tooLarge', 'unreadable']).toContain(await p.failure(() => checkPdfStreams(make())));
+  });
+
+  /** A part that holds other parts, with whatever is written into it. */
+  const holder = (inside: string | Uint8Array, dictionary = '/Type/ObjStm/N 1/First 4/Filter/Fl') =>
+    part(dictionary, deflateSync(Buffer.concat([Buffer.from('7 0 '), Buffer.from(inside)])));
+  const inner = Buffer.concat([
+    Buffer.from('<</Filter/Fl>>stream\n'),
+    zeros,
+    Buffer.from('\nendstream'),
+  ]);
+
+  it.each<[string, () => Uint8Array]>([
+    ['is a stream', () => holder(inner)],
+    [
+      'is a stream, and the holder does not say what it is',
+      () => holder(inner, '/N 1/First 4/Filter/Fl'),
+    ],
+    ['is a stream behind a comment', () => holder('<</Filter[/Fl/Fl]>>%\n stream\nx\nendstream')],
+    ['is a stream inside a list', () => holder('[<</Filter/LZW>>\rstream\nx\nendstream]')],
+    ['could be anything in the file', () => part('/N 1/First 4', Buffer.from('7 0 <<>>'))],
+    ['is packed some other way', () => part('/N 1/First 4/Filter/LZW', Uint8Array.of(128, 64))],
+    [
+      'is changed after unpacking',
+      () => holder('<<>>', '/N 1/First 4/Filter/Fl/DecodeParms<</Predictor 12>>'),
+    ],
+    [
+      'is cut off',
+      () => part('/N 1/First 4/Filter/Fl', deflateSync(Buffer.from('7 0 <<>>')).subarray(0, 9)),
+    ],
+  ])('a part that holds other parts is refused when one %s', async (_, make) => {
+    expect(await p.failure(() => checkPdfStreams(make()))).toBe('unreadable');
+  });
+
+  /** The start of a JPEG 2000 picture that says how large it is. */
+  const jpxHeader = (width: number, height: number) => {
+    const header = Buffer.alloc(47);
+    header.writeUInt32BE(0xff4fff51, 0);
+    header.writeUInt16BE(41, 4);
+    header.writeUInt32BE(width, 8);
+    header.writeUInt32BE(height, 12);
+    header.writeUInt16BE(1, 40);
+    return header;
+  };
+  const picture = '/Subtype/Image/Width 8/Height 8';
+
+  it.each<[string, string, Uint8Array, string]>([
+    [
+      'a fax that is no picture',
+      '/Filter/CCITTFaxDecode/DecodeParms<</Columns 99999/Rows 99999>>',
+      zeros,
+      'unreadable',
+    ],
+    ['a fax under a short name', '/Filter/CCF', zeros, 'unreadable'],
+    ['a fax that is packed again', `${picture}/Filter[/Fl/CCF]`, zeros, 'unreadable'],
+    [
+      'a fax wider than its picture',
+      `${picture}/Filter/CCF/DecodeParms<</Columns 99999/Rows 99999>>`,
+      zeros,
+      'tooLarge',
+    ],
+    ['a fax whose width is somewhere else', `${picture}/Filter/CCF/DP 5 0 R`, zeros, 'unreadable'],
+    ['a scan that is no picture', '/Filter/JBIG2Decode', zeros, 'unreadable'],
+    ['a scan with no size', '/Subtype/Image/Filter/JBIG2Decode', zeros, 'unreadable'],
+    [
+      'a scan of a size from somewhere else',
+      '/Subtype/Image/Width 5 0 R/Height 8/Filter/JBIG2Decode',
+      zeros,
+      'unreadable',
+    ],
+    [
+      'a huge scan',
+      '/Subtype/Image/Width 99999/Height 99999/Filter/JBIG2Decode',
+      zeros,
+      'tooLarge',
+    ],
+    ['a JPEG 2000 that is no picture', '/Filter/JPXDecode', zeros, 'unreadable'],
+    [
+      'a JPEG 2000 larger than it says',
+      `${picture}/Filter/JPXDecode`,
+      jpxHeader(60_000, 60_000),
+      'tooLarge',
+    ],
+    [
+      'a JPEG 2000 larger than it says, in letters',
+      `${picture}/Filter[/AHx/JPX]`,
+      hex(jpxHeader(60_000, 60_000)),
+      'tooLarge',
+    ],
+  ])('%s is refused', async (_, dictionary, data, code) => {
+    expect(await p.failure(() => checkPdfStreams(part(dictionary, data)))).toBe(code);
+  });
+
+  it.each([
+    ['in the trailer', '%PDF-1.4\ntrailer\n<</Root 1 0 R/Encrypt 2 0 R>>\n'],
+    [
+      'in a trailer that is an object',
+      '%PDF-1.5\n3 0 obj\n<</Type/XRef/Encrypt 2 0 R/Length 0>>\nstream\n\nendstream\n',
+    ],
+    ['in escapes', '%PDF-1.4\ntrailer<</Enc#72ypt<</Filter/Standard>>>>\n'],
+  ])('an encrypted file is refused, with the word %s', async (_, text) => {
+    expect(await p.failure(() => checkPdfStreams(Buffer.from(text)))).toBe('locked');
+  });
+
+  it('a file of dictionaries that never end is given up on', async () => {
+    const data = Buffer.from(`%PDF-1.4\n${'1 0 obj<<'.repeat(100_000)}`);
+    const start = Date.now();
+    expect(await p.failure(() => checkPdfStreams(data))).toBe('unreadable');
+    expect(Date.now() - start).toBeLessThan(5000);
+  });
+
+  it('data in letters is read without a list as long as the file', async () => {
+    // "z" is four zero bytes: 40 MB of them would be 1.6 GB as a list of numbers.
+    const data = part('/Filter[/A85/Fl]', Buffer.alloc(40_000_000, 'z'));
+    const before = process.memoryUsage().heapUsed;
+    expect(await p.failure(() => checkPdfStreams(data))).toBe('no failure');
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(200_000_000);
+  });
+
+  it('ordinary files pass', async () => {
+    for (const [kind, data] of Object.entries(await ordinaryPdfs()))
+      expect([kind, await p.failure(() => checkPdfStreams(data))]).toEqual([kind, 'no failure']);
+  });
+
   it('honest packing passes', async () => {
     const small = deflateSync(Buffer.alloc(5000));
     for (const data of [
@@ -362,6 +512,10 @@ describe('hostile PDF', { timeout: 60_000 }, () => {
       part('/Filter[/Fl/DCTDecode]', small),
       part('/Filter null', small),
       part('/Length 5/Filter[]', small),
+      part('/Encrypt null', small),
+      holder('<</Title(upstream of the stream >>)/Count 3>>'),
+      part('/Subtype/Image/Width 8/Height 8/Filter/JPXDecode', jpxHeader(8, 8)),
+      part('/F<</FS/URL>>/Filter/Fl', small),
     ])
       expect(await p.failure(() => checkPdfStreams(data))).toBe('no failure');
   });

@@ -29,9 +29,9 @@ var allowedImports = map[string]bool{
 // could reach a disk or another host.
 var allowedUses = map[string]map[string]bool{
 	"os":            {"Args": true, "Exit": true, "Stdout": true, "Stderr": true, "Interrupt": true},
-	"syscall":       {"SIGTERM": true},
+	"syscall":       {"SIGTERM": true, "RawConn": true, "SetsockoptInt": true, "SOL_SOCKET": true, "SO_RCVBUF": true, "SO_SNDBUF": true},
 	"runtime/debug": {"SetMemoryLimit": true},
-	"net":           {"Listen": true, "Listener": true, "Conn": true, "TCPConn": true, "ErrClosed": true, "SplitHostPort": true, "JoinHostPort": true},
+	"net":           {"ListenConfig": true, "Listener": true, "Conn": true, "TCPConn": true, "ErrClosed": true, "SplitHostPort": true, "JoinHostPort": true},
 	"net/http": {
 		"CanonicalHeaderKey": true, "Client": true, "ErrUseLastResponse": true, "Handler": true,
 		"HandlerFunc": true, "MethodGet": true, "MethodHead": true, "NewResponseController": true,
@@ -131,6 +131,8 @@ func TestTheDiskCheckCatchesViolations(t *testing.T) {
 		"servefile": "import \"net/http\"\nvar _ = http.ServeFile",
 		"fetch":     "import \"net/http\"\nvar _, _ = http.Get(\"http://example.com\")",
 		"dial":      "import \"net\"\nvar _, _ = net.Dial(\"tcp\", \"x\")",
+		"connect":   "import \"syscall\"\nvar _ = syscall.Connect(0, nil)",
+		"socket":    "import \"syscall\"\nvar _, _ = syscall.Socket(0, 0, 0)",
 		"syscall":   "import \"syscall\"\nvar _, _ = syscall.Open(\"x\", 0, 0)",
 		"ioutil":    "import \"io/ioutil\"\nvar _ = ioutil.Discard",
 		"exec":      "import \"os/exec\"\nvar _ = exec.Command(\"sh\")",

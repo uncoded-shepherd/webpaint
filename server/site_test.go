@@ -203,6 +203,12 @@ func TestEmbeddedApp(t *testing.T) {
 		}
 		t.Skip("no built app in server/dist: ", err)
 	}
+	// The licenses of what the app carries ask for their notices in every copy.
+	if r := ask(s, "GET", "/notices.txt"); r.StatusCode != 200 || len(text(t, r)) < 1000 ||
+		!strings.HasPrefix(r.Header.Get("Content-Type"), "text/plain") {
+		t.Errorf("notices.txt: status %d, type %q: the third-party notices are not in this build",
+			r.StatusCode, r.Header.Get("Content-Type"))
+	}
 	err = fs.WalkDir(dist, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err

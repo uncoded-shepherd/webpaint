@@ -5,11 +5,12 @@ never ship under the name "ItsPaint", which belongs to the original project).
 
 ## What this is
 
-A browser-based raster paint and screenshot-markup tool. It is a clean-room
-TypeScript rewrite of the macOS app **ItsPaint** (MIT,
+A browser-based raster paint and screenshot-markup tool. It is a TypeScript
+rewrite of the macOS app **ItsPaint** (MIT,
 https://github.com/joshlin2201/itspaint), keeping its tools, behaviour and design
-rules. It runs entirely in the user's browser. The server only serves static
-files.
+rules. The engine and its tests are ported from ItsPaint's code, so its MIT notice
+must stay in `THIRD_PARTY_NOTICES.md`. The app runs entirely in the user's
+browser. The server only serves static files.
 
 Read these before writing code, in this order:
 

@@ -3,8 +3,8 @@
 //   node deploy/package-dist.mjs <dist> <manifest>
 //
 // It checks the files, adds what the hosts need (_headers, 404.html, .br and
-// .gz copies) and writes the SHA-256 manifest that deploy/verify.sh compares
-// every deployment with. Running it twice gives the same result.
+// .gz copies) and what the licenses need (notices.txt), and writes the SHA-256
+// manifest that deploy/verify.sh compares every deployment with. Running it twice gives the same result.
 import { createHash } from 'node:crypto';
 import { copyFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
@@ -84,12 +84,23 @@ function compress(path, body) {
   }
 }
 
-export function packageDist(dist, manifest) {
+const NOTICES = fileURLToPath(new URL('../THIRD_PARTY_NOTICES.md', import.meta.url));
+
+export function packageDist(dist, manifest, notices = NOTICES) {
   for (const name of listFiles(dist)) {
     if (PACKED.has(extname(name))) rmSync(join(dist, name));
   }
   writeFileSync(join(dist, '_headers'), pagesHeaders());
   copyFileSync(fileURLToPath(new URL('404.html', import.meta.url)), join(dist, '404.html'));
+  // The licenses of what is inside ask for their notices to travel with every copy.
+  let text = '';
+  try {
+    text = readFileSync(notices, 'utf8');
+  } catch {
+    // Reported below, with the same words as an empty file.
+  }
+  if (!text.trim()) throw new Error(`${notices}: the third-party notices are missing or empty`);
+  writeFileSync(join(dist, 'notices.txt'), text);
 
   const lines = [];
   const names = listFiles(dist);

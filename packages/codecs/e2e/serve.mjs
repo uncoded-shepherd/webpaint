@@ -21,10 +21,11 @@ const types = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.wasm': 'application/wasm',
 };
-const policy =
-  "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; " +
-  "img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; " +
-  "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'";
+// The very policy the app ships with, so what passes here is allowed there.
+const shipped = JSON.parse(
+  readFileSync(join(import.meta.dirname, '../../../deploy/headers.json'), 'utf8'),
+);
+const policy = shipped.headers['Content-Security-Policy'];
 
 /** @type {{ server: string, method: string, path: string, known: boolean }[]} */
 let requests = [];

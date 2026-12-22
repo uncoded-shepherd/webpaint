@@ -102,6 +102,8 @@ while read -r want name; do
   fi
 done < "$manifest"
 if [[ -n "$index_hash" ]]; then ok; else fail "the manifest has no index.html"; fi
+# The licenses of what the app carries ask for their notices in every copy.
+if grep -q '  notices\.txt$' "$manifest"; then ok; else fail "the manifest has no notices.txt"; fi
 
 request "$base/index.html"
 if [[ "$cdn" == true && "$status" == 30[178] ]]; then

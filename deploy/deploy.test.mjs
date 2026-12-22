@@ -136,16 +136,123 @@ function build(extra = {}) {
 
 test('a build is packed, and packing it again changes nothing', () => {
   const { dist, manifest } = build();
-  assert.equal(packageDist(dist, manifest), 3);
+  assert.equal(packageDist(dist, manifest), 4);
   const first = readFileSync(manifest, 'utf8');
-  assert.match(first, /^([0-9a-f]{64} {2}\S+\n){3}$/);
+  assert.match(first, /^([0-9a-f]{64} {2}\S+\n){4}$/);
   assert.doesNotMatch(first, /_headers|404|\.br|\.gz/);
   assert.ok(existsSync(join(dist, 'assets/a-1.js.br')));
   assert.ok(existsSync(join(dist, 'assets/a-1.js.gz')));
   assert.ok(!existsSync(join(dist, 'icon.png.br')));
   assert.equal(readFileSync(join(dist, '_headers'), 'utf8'), pagesHeaders());
-  assert.equal(packageDist(dist, manifest), 3);
+  assert.equal(packageDist(dist, manifest), 4);
   assert.equal(readFileSync(manifest, 'utf8'), first);
+});
+
+test('the third-party notices ship in every build', () => {
+  const { dist, manifest } = build();
+  packageDist(dist, manifest);
+  const notices = readFileSync(join(dist, 'notices.txt'), 'utf8');
+  assert.equal(notices, read('../THIRD_PARTY_NOTICES.md'));
+  assert.match(notices, /pdf\.js|pdfjs/i);
+  assert.match(readFileSync(manifest, 'utf8'), /^[0-9a-f]{64} {2}notices\.txt$/m);
+  assert.ok(existsSync(join(dist, 'notices.txt.br')));
+  assert.ok(policy.contentTypes['.txt']);
+
+  const without = build();
+  assert.throws(() => packageDist(without.dist, without.manifest, join(scratch, 'none.md')), /notices/);
+  writeFileSync(join(scratch, 'empty.md'), ' \n');
+  assert.throws(() => packageDist(without.dist, without.manifest, join(scratch, 'empty.md')), /notices/);
+  assert.match(read('verify.sh'), /the manifest has no notices\.txt/);
+});
+
+// Every "docker run" a person is told to copy, as one line each.
+function runCommands(text) {
+  return [...text.matchAll(/^docker run (?:.*\\\n)*.*$/gm)].map(([command]) => command.replace(/\\\n\s*/g, ' '));
+}
+
+test('every run command we give limits the log, the memory, the processor and the rights', () => {
+  for (const path of ['README.md', '../docs/SERVER_AND_DEPLOY.md']) {
+    const commands = runCommands(read(path)).filter((command) => !command.includes('--volume'));
+    assert.ok(commands.length > 0, path);
+    for (const command of commands) {
+      for (const flag of [
+        '--read-only',
+        '--cap-drop=ALL',
+        '--security-opt=no-new-privileges',
+        '--pids-limit=100',
+        '--memory=128m',
+        '--cpus 1',
+        '--log-opt max-size=10m',
+        '--log-opt max-file=3',
+      ]) {
+        assert.ok(command.includes(flag), `${path}: ${flag} is missing from: ${command}`);
+      }
+    }
+  }
+  const tested = runCommands(read('container-test.sh').replace(/"\$\(docker run/, '\ndocker run'));
+  assert.ok(tested.some((command) => command.includes('--log-opt max-file=3') && command.includes('--cpus 1')));
+});
+
+test('the proxy is told to limit each address, with samples that do', () => {
+  const guide = read('README.md');
+  assert.match(guide, /### The proxy must limit each address/);
+  assert.match(guide, /\*\*Limit the connections and the request rate of each client\s+address in the proxy\.\*\*/);
+  const nginx = read('proxy/nginx.conf');
+  assert.match(nginx, /^limit_conn_zone \$binary_remote_addr zone=per_address:/m);
+  assert.match(nginx, /^\s+limit_conn per_address \d+;/m);
+  assert.match(nginx, /^limit_req_zone \$binary_remote_addr /m);
+  assert.match(nginx, /^\s+limit_req zone=request_rate /m);
+  const caddy = read('proxy/Caddyfile');
+  assert.match(caddy, /rate_limit \{[^}]*key \{remote_host\}/);
+  assert.match(caddy, /idle 15s/);
+  // What the samples show in the guide is what the files hold.
+  for (const line of ['limit_conn per_address 64;', 'limit_req zone=request_rate burst=300 nodelay;']) {
+    assert.ok(guide.includes(line) && nginx.includes(line), line);
+  }
+});
+
+test('probes ask the port that no visitor can fill', () => {
+  const k8s = read('k8s/app.yaml');
+  assert.match(k8s, /\{ name: health, containerPort: 8081 \}/);
+  assert.equal(k8s.match(/httpGet: \{ path: \/healthz, port: health \}/g)?.length, 2);
+  // The Service and the policy open the app's port only.
+  assert.doesNotMatch(k8s.slice(k8s.indexOf('kind: Service')), /health|8081/);
+  assert.match(read('README.md'), /Point health probes at port 8081 and do not publish it/);
+  for (const file of ['../compose.yaml', 'proxy/compose.yaml', '../Dockerfile']) {
+    assert.doesNotMatch(read(file), /8081/, file);
+  }
+});
+
+test('the compose sample behind a proxy leaves the server no way out', () => {
+  const sample = read('proxy/compose.yaml');
+  const app = sample.slice(sample.indexOf('\n  app:'), sample.indexOf('\nnetworks:'));
+  assert.match(app, /^ {4}networks: \[inside\]$/m);
+  assert.doesNotMatch(app, /ports:|outside|volumes:|network_mode/);
+  assert.match(sample.slice(sample.indexOf('\nnetworks:')), /^ {2}inside:\n {4}internal: true$/m);
+  for (const setting of ['read_only: true', 'cap_drop: [ALL]', 'pids_limit: 100', 'mem_limit: 128m', 'cpus: 1']) {
+    assert.ok(app.includes(setting), setting);
+    assert.ok(read('../compose.yaml').includes(setting), setting);
+  }
+  assert.match(read('README.md'), /### Outgoing connections/);
+});
+
+test('the package manager is pinned by its hash', () => {
+  const { packageManager } = JSON.parse(read('../package.json'));
+  assert.match(packageManager, /^pnpm@\d+\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/);
+});
+
+test('a release runs every browser test that a pull request runs', () => {
+  const release = read('../.github/workflows/release.yml');
+  const verify = release.slice(release.indexOf('\n  verify:'), release.indexOf('\n  build:'));
+  for (const run of ['pnpm test:e2e', 'pnpm exec playwright test --config packages/codecs/e2e/playwright.config.ts']) {
+    assert.ok(read('../.github/workflows/ci.yml').includes(run), run);
+    assert.match(verify, new RegExp(`run: ${run.replace(/[.]/g, '\\.')}$`, 'm'), run);
+  }
+});
+
+test('no worker may come from a blob', () => {
+  const directives = policy.headers['Content-Security-Policy'].split(';').map((part) => part.trim());
+  assert.ok(directives.includes("worker-src 'self'"), directives.join('; '));
 });
 
 test('a build that must not ship is refused', () => {
