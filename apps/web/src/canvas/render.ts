@@ -132,7 +132,8 @@ export class Renderer {
       this.floating.upload(bitmap, bitmap.bounds);
       this.floatingBitmap = bitmap;
     }
-    if (bitmap.width !== frame.width) this.ctx.imageSmoothingEnabled = true;
+    if (bitmap.width !== frame.width || bitmap.height !== frame.height)
+      this.ctx.imageSmoothingEnabled = true;
     this.ctx.drawImage(this.floating.element, frame.x, frame.y, frame.width, frame.height);
   }
 }

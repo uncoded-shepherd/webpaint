@@ -15,6 +15,8 @@ const IDLE: Mode = { kind: 'idle' };
 /** A right press that moves further than this, in CSS pixels, is a stroke. */
 const DRAG_THRESHOLD = 2;
 const SPRAY_INTERVAL = 1000 / 30;
+/** Window pixels a hand may wander between two clicks. */
+const STILL = 5;
 const DOUBLE_CLICK = 400;
 
 const HANDLE_CURSORS: Readonly<Record<RectHandle, string>> = {
@@ -244,6 +246,9 @@ export class PointerInput {
     this.activePointer = -1;
     this.mode = IDLE;
     this.stopSpraying();
+    // A drag is not the first half of a double click.
+    const { x, y } = this.lastClick;
+    if (Math.hypot(event.clientX - x, event.clientY - y) >= STILL) this.lastClick.time = -Infinity;
     const at = this.pixel(event);
     if (mode.kind === 'rightPress') {
       view.setPointer(at);
@@ -384,7 +389,7 @@ export class PointerInput {
     const { lastClick } = this;
     const isNext =
       event.timeStamp - lastClick.time < DOUBLE_CLICK &&
-      Math.hypot(event.clientX - lastClick.x, event.clientY - lastClick.y) < 5;
+      Math.hypot(event.clientX - lastClick.x, event.clientY - lastClick.y) < STILL;
     this.lastClick = {
       time: event.timeStamp,
       x: event.clientX,
