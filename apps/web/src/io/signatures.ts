@@ -6,6 +6,7 @@ import {
   extractInk,
   prefersDarkContrast,
 } from '@app/engine';
+import { storageKey } from '../brand.ts';
 import { codecs } from './codecs.ts';
 import { bytesOf } from './open.ts';
 import { Table } from './database.ts';
@@ -53,6 +54,31 @@ export async function saveSignature(picture: Bitmap): Promise<void> {
 }
 
 export const deleteSignature = (id: string): Promise<void> => table.delete(id);
+export const deleteAllSignatures = (): Promise<void> => table.clear();
+
+const KEEPS = storageKey('keeps-signatures');
+
+/**
+ * Whether a new signature is kept for next time. Off until its owner turns it
+ * on: on a shared computer the next person could sign with it.
+ */
+export function keepsSignatures(): boolean {
+  try {
+    return window.localStorage.getItem(KEEPS) === 'yes';
+  } catch {
+    return false;
+  }
+}
+
+/** Only a yes is remembered. A no is the way it was before anyone chose. */
+export function setKeepsSignatures(keeps: boolean): void {
+  try {
+    if (keeps) window.localStorage.setItem(KEEPS, 'yes');
+    else window.localStorage.removeItem(KEEPS);
+  } catch {
+    // Private windows refuse. The choice still holds while the dialog is open.
+  }
+}
 
 /** The ink of a drawing or a photo, or the words for why there is none. */
 export function signatureFrom(picture: Bitmap, colour: PaintColour): Bitmap | string {

@@ -22,9 +22,37 @@ const banned = [
   ['FileSystemWritableFileStream', SAVE],
 ];
 
+// The content security policy cannot stop the page from going somewhere, and an
+// address is a way out for whatever is put into it. So the page never leaves, never
+// opens a window and never writes its own address. `location.reload()` carries
+// nothing and stays allowed; a link may only point at a blob made on the spot (the
+// download) or, in markup, at a file of the app.
+const NAVIGATION =
+  'The page goes nowhere else and puts nothing into an address (AGENTS.md, hard rule).';
+const navigation = [
+  "MemberExpression[object.name='location'][property.name!='reload']",
+  "MemberExpression[property.name='location']",
+  "MemberExpression[property.value='location']",
+  "AssignmentExpression[left.name='location']",
+  "VariableDeclarator[init.name='location']",
+  "Property[key.name='location']",
+  "MemberExpression[object.name=/^(window|globalThis|self|top|parent)$/][property.name='open']",
+  "MemberExpression[object.name=/^(window|globalThis|self|top|parent)$/][property.value='open']",
+  'Identifier[name=/^(pushState|replaceState)$/]',
+  'Literal[value=/^(pushState|replaceState)$/]',
+  "AssignmentExpression[left.property.name='href']:not([right.callee.property.name='createObjectURL'])",
+  "AssignmentExpression[left.property.value='href']",
+  "CallExpression[callee.property.name='setAttribute'][arguments.0.value=/^(href|action|formaction|ping)$/i]",
+  "JSXAttribute[name.name='href']:not([value.value=/^\\.\\//])",
+  'JSXAttribute[name.name=/^(action|formAction|ping)$/]',
+].map((selector) => ({ selector, message: NAVIGATION }));
+// By scope and not by name: a function of our own may well be called `open`.
+const navigationGlobals = ['open', 'history'].map((name) => ({ name, message: NAVIGATION }));
+
 // One selector per name, so window.fetch, globalThis['fetch'], a destructured
 // alias and a bare call are all the same offence.
 const syntaxWithout = (allowed) => [
+  ...navigation,
   ...banned
     .filter(([name]) => name !== allowed)
     .flatMap(([name, message]) => [
@@ -111,7 +139,10 @@ export default tseslint.config(
     files: ['apps/**/*.{ts,tsx,js,mjs}', 'packages/**/*.{ts,tsx,js,mjs}'],
     // An inline "eslint-disable" would be an exception, and there are none.
     linterOptions: { noInlineConfig: true },
-    rules: { 'no-restricted-syntax': ['error', ...bannedSyntax] },
+    rules: {
+      'no-restricted-syntax': ['error', ...bannedSyntax],
+      'no-restricted-globals': ['error', ...navigationGlobals],
+    },
   },
   {
     // The one exception. pdf.js asks for the font and table files it ships with
@@ -123,7 +154,7 @@ export default tseslint.config(
   {
     files: ['packages/engine/src/**'],
     rules: {
-      'no-restricted-globals': ['error', ...engineGlobals],
+      'no-restricted-globals': ['error', ...engineGlobals, ...navigationGlobals],
       'no-restricted-imports': boundary(
         '^(?!\\.{1,2}/)|(^|/)(codecs|apps|web)(/|$)|\\.\\./\\.\\./\\.\\./',
         'The engine imports nothing outside itself.',

@@ -51,9 +51,19 @@ export interface OpenedDocument {
   readonly textObjects: readonly TextObject[];
   /** `null` when `document.json` was missing or damaged: the artwork still opens. */
   readonly metadata: DocumentMetadata | null;
+  /** The file had text boxes, and they could not be trusted: they are pixels now. */
+  readonly hasFlattenedText: boolean;
 }
 
 const MAXIMUM_TEXT_OBJECTS = 1024;
+/**
+ * Every box is drawn on the page's own thread, at opening and after each stroke.
+ * Boxes that cover the picture a few times over are a day's work; a file whose
+ * boxes cover it a hundred times is made to freeze the editor.
+ */
+const MAXIMUM_TEXT_COVER = 4;
+/** A small picture may still carry a fair amount of text. */
+const TEXT_AREA_FLOOR = 16 * 1024 * 1024;
 const MAXIMUM_METADATA_BYTES = 4 * 1024 * 1024;
 /** We write three entries. Archivers may add a few; a list of thousands is an attack. */
 const MAXIMUM_ENTRIES = 64;
@@ -107,17 +117,42 @@ export async function readDocument(data: Uint8Array): Promise<OpenedDocument> {
     const textObjects = metadata?.textObjects ?? [];
     if (metadata && base && textObjects.length > 0) {
       const canvas = readBase(base, metadata);
-      if (canvas && textObjects.every(({ frame }) => overlaps(frame, canvas.bounds))) {
-        return { canvas, textObjects, metadata };
+      if (
+        canvas &&
+        textObjects.every(({ frame }) => overlaps(frame, canvas.bounds)) &&
+        isAffordable(textObjects, canvas)
+      ) {
+        return { canvas, textObjects, metadata, hasFlattenedText: false };
       }
     }
-    return { canvas: decodePng(finished), textObjects: [], metadata };
+    return {
+      canvas: decodePng(finished),
+      textObjects: [],
+      metadata,
+      hasFlattenedText: base !== undefined || declaresText(files[DOCUMENT_ENTRIES.metadata]),
+    };
   } catch (error) {
     throw asCodecError(error, 'This document is damaged.');
   }
 }
 
 const overlaps = (a: PixelRect, b: PixelRect): boolean => !isEmptyRect(intersectRects(a, b));
+
+function isAffordable(objects: readonly TextObject[], canvas: Bitmap): boolean {
+  const area = objects.reduce((sum, { frame }) => sum + frame.width * frame.height, 0);
+  return area <= Math.max(MAXIMUM_TEXT_COVER * canvas.width * canvas.height, TEXT_AREA_FLOOR);
+}
+
+/** Whether the file says it has text, however little of that can be believed. */
+function declaresText(json: Uint8Array | undefined): boolean {
+  if (!json || json.length > MAXIMUM_METADATA_BYTES) return false;
+  try {
+    const found = fields(JSON.parse(new TextDecoder().decode(json)))['textObjects'];
+    return Array.isArray(found) && found.length > 0;
+  } catch {
+    return false;
+  }
+}
 
 function readBase(png: Uint8Array, metadata: DocumentMetadata): Bitmap | null {
   try {

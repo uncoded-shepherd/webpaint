@@ -148,6 +148,10 @@ export function createEditorStore(
       inkText();
       sync();
     },
+    forgetRecentColours() {
+      recentColours = [];
+      sync();
+    },
     setPalette(next) {
       palette = next;
       sync();

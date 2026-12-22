@@ -10,8 +10,10 @@ import type { Signature } from '../io/signatures.ts';
 import {
   deleteSignature,
   inkColour,
+  keepsSignatures,
   saveSignature,
   savedSignatures,
+  setKeepsSignatures,
   signatureFrom,
 } from '../io/signatures.ts';
 import { useAppState } from '../state/storeContext.ts';
@@ -26,7 +28,7 @@ export function SignatureDialog({ onClose }: { onClose(): void }) {
   const colour = useAppState((state) => state.colours.foreground);
   const pad = useRef<HTMLCanvasElement>(null);
   const [isSigned, setIsSigned] = useState(false);
-  const [keeps, setKeeps] = useState(true);
+  const [keeps, setKeeps] = useState(keepsSignatures);
   const [saved, setSaved] = useState<readonly Signature[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -115,7 +117,14 @@ export function SignatureDialog({ onClose }: { onClose(): void }) {
           {problem}
         </p>
       )}
-      <Toggle label="Keep it in this browser for next time" isOn={keeps} onChange={setKeeps} />
+      <Toggle
+        label="Keep it in this browser for next time"
+        isOn={keeps}
+        onChange={(isOn) => {
+          setKeeps(isOn);
+          setKeepsSignatures(isOn);
+        }}
+      />
       <footer>
         <button
           type="button"

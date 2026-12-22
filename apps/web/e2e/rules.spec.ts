@@ -86,6 +86,19 @@ test.describe('The watch on requests', () => {
     });
   });
 
+  test('Catches a request that carries something in its address', async ({ page }) => {
+    await page.goto('/');
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const image = new Image();
+          image.onerror = image.onload = resolve;
+          // The page itself, which the server has: only the question gives it away.
+          image.src = './?picture=planted';
+        }),
+    );
+  });
+
   test('Catches a file that is not part of the app', async ({ page }) => {
     await page.goto('/');
     await page.evaluate(

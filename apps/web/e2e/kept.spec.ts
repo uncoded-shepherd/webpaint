@@ -1,0 +1,395 @@
+import type { AppPage } from './app.ts';
+import { BLACK, RED } from './app.ts';
+import { APP_NAME } from '../src/brand.ts';
+import { expect, test } from './fixtures.ts';
+import { picture, withMetadata } from './pictures.ts';
+
+// What the app leaves in the browser, and what it lets out of the page.
+
+const shot = {
+  width: 200,
+  height: 120,
+  blocks: [{ x: 20, y: 20, width: 40, height: 40, colour: 'rgb(255 0 0)' }],
+} as const;
+
+async function openShot(app: AppPage, name: string, answer?: string): Promise<void> {
+  const buffer = await picture(app.page, shot);
+  await app.openFile({ name, mimeType: 'image/png', buffer }, answer);
+  await expect.poll(() => app.size()).toEqual({ width: 200, height: 120 });
+}
+async function drawLine(app: AppPage, y = 100): Promise<void> {
+  await app.press('p');
+  await app.drag([
+    { x: 5, y },
+    { x: 60, y },
+  ]);
+}
+
+type Table = 'recovery' | 'signatures';
+/** What is in a table, read past the app. */
+const records = (app: AppPage, table: Table) =>
+  app.page.evaluate(
+    (name) =>
+      new Promise<{ id: string; name?: unknown }[]>((resolve, reject) => {
+        const open = indexedDB.open('webpaint:store');
+        open.onerror = () => {
+          reject(new Error('no database'));
+        };
+        open.onsuccess = () => {
+          const all = open.result.transaction(name).objectStore(name).getAll();
+          all.onsuccess = () => {
+            open.result.close();
+            resolve(all.result as { id: string }[]);
+          };
+        };
+      }),
+    table,
+  );
+const names = async (app: AppPage) => (await records(app, 'recovery')).map(({ name }) => name);
+const DAY = 24 * 60 * 60 * 1000;
+/** Records as another page of this origin, or another version of the app, could leave them. */
+const plant = (app: AppPage, drafts: readonly Record<string, unknown>[]) =>
+  app.page.evaluate(
+    (all) =>
+      new Promise<void>((resolve) => {
+        const open = indexedDB.open('webpaint:store');
+        open.onsuccess = () => {
+          const change = open.result.transaction('recovery', 'readwrite');
+          for (const { age, ...draft } of all) {
+            change.objectStore('recovery').put({
+              document: new Uint8Array(4),
+              pdf: null,
+              ...draft,
+              ...(typeof age === 'number' ? { savedAt: Date.now() - age } : {}),
+            });
+          }
+          change.oncomplete = () => {
+            open.result.close();
+            resolve();
+          };
+        };
+      }),
+    drafts,
+  );
+/** The copy is made every few seconds, and at once when the page is put away. */
+async function keepNow(app: AppPage): Promise<void> {
+  await app.page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+}
+const offer = (app: AppPage) =>
+  app.page.getByRole('dialog', { name: 'Restore your last picture?' });
+
+async function sign(app: AppPage, keep?: boolean): Promise<void> {
+  const { page } = app;
+  await app.press('ControlOrMeta+Alt+s');
+  const dialog = page.getByRole('dialog', { name: 'Signature' });
+  const pad = (await dialog.getByRole('img', { name: 'Sign here' }).boundingBox())!;
+  await page.mouse.move(pad.x + 40, pad.y + 100);
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i += 1) {
+    await page.mouse.move(pad.x + 40 + i * 15, pad.y + 75 + 40 * Math.sin(i));
+  }
+  await page.mouse.up();
+  if (keep !== undefined) await dialog.getByRole('checkbox').setChecked(keep);
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await app.press('Enter');
+}
+
+test('A signature is kept only when its owner says so, and the yes is remembered', async ({
+  app,
+}) => {
+  const { page } = app;
+  const choice = () => page.evaluate(() => localStorage.getItem('webpaint:keeps-signatures'));
+  const toggle = page.getByRole('dialog', { name: 'Signature' }).getByRole('checkbox');
+  await sign(app);
+  await app.press('ControlOrMeta+Alt+s');
+  await expect(toggle).not.toBeChecked();
+  await app.press('Escape');
+  expect(await records(app, 'signatures')).toEqual([]);
+  expect(await choice()).toBeNull();
+
+  await sign(app, true);
+  await expect.poll(async () => (await records(app, 'signatures')).length).toBe(1);
+  expect(await choice()).toBe('yes');
+  await app.download(() => app.press('ControlOrMeta+s'));
+  await app.open();
+  await app.press('ControlOrMeta+Alt+s');
+  await expect(toggle, 'as it was left').toBeChecked();
+  await toggle.setChecked(false);
+  expect(await choice(), 'a no is not written down').toBeNull();
+});
+
+test('An export is not a save: the mark and the copy both stay', async ({ app }) => {
+  await openShot(app, 'plan.png');
+  await drawLine(app);
+  await keepNow(app);
+  await expect.poll(() => names(app)).toEqual(['plan']);
+  await app.export('PNG');
+  await app.export('PDF');
+  await expect(app.page).toHaveTitle(`• ${APP_NAME}`);
+  await expect(app.page.getByText('Not saved')).toBeVisible();
+  expect(await names(app)).toEqual(['plan']);
+});
+
+test('The title of the page never has the name of the file in it', async ({ app }) => {
+  await openShot(app, 'Offer to Jo Doe.png');
+  await expect(app.page.locator('.document-title')).toHaveText('Offer to Jo Doe');
+  await expect(app.page).toHaveTitle(APP_NAME);
+  await drawLine(app);
+  await expect(app.page).toHaveTitle(`• ${APP_NAME}`);
+  const saved = await app.download(() => app.press('ControlOrMeta+s'));
+  expect(saved.name).toBe('Offer to Jo Doe.webpaint');
+  await expect(app.page).toHaveTitle(APP_NAME);
+});
+
+test('The copy outlives a save, and goes with the document or the page', async ({ app }) => {
+  await openShot(app, 'first.png');
+  await drawLine(app);
+  await keepNow(app);
+  await expect.poll(() => names(app)).toEqual(['first']);
+  await app.download(() => app.press('ControlOrMeta+s'));
+  await expect(app.page, 'saving does not nag').toHaveTitle(APP_NAME);
+  await keepNow(app);
+  await app.page.waitForTimeout(300);
+  expect(await names(app), 'the download may never have arrived').toEqual(['first']);
+
+  await openShot(app, 'second.png');
+  await expect.poll(() => names(app), 'another document took its place').toEqual([]);
+  await drawLine(app);
+  await keepNow(app);
+  await expect.poll(() => names(app)).toEqual(['second']);
+  await app.download(() => app.press('ControlOrMeta+s'));
+  await app.open();
+  await app.page.waitForTimeout(600);
+  await expect(offer(app), 'closed with nothing unsaved').toHaveCount(0);
+  await expect.poll(() => names(app)).toEqual([]);
+});
+
+test('A copy is offered for seven days and then deleted', async ({ app }) => {
+  await plant(app, [
+    { id: 'old', name: 'last week', age: 8 * DAY },
+    { id: 'recent', name: 'this week', age: 6 * DAY },
+  ]);
+  await app.open();
+  await expect(offer(app)).toContainText('"this week"');
+  await expect(offer(app)).toContainText('keeps such a copy for 7 days');
+  expect(await names(app)).toEqual(['this week']);
+  await offer(app).getByRole('button', { name: 'Discard' }).click();
+  await expect.poll(() => names(app)).toEqual([]);
+  await expect(offer(app)).toHaveCount(0);
+});
+
+test('Records that are not drafts are deleted, and the real one is still offered', async ({
+  app,
+  context,
+}) => {
+  await openShot(app, 'lost.png');
+  await drawLine(app);
+  await keepNow(app);
+  await expect.poll(() => names(app)).toEqual(['lost']);
+  const [real] = await records(app, 'recovery');
+  await plant(app, [
+    { id: 'no fields' },
+    { id: 'wrong types', name: 5, savedAt: 'now', document: 'bytes' },
+    { id: 'no bytes', name: 'x', age: 0, document: { length: 4 } },
+    { id: 'no time', name: 'x', savedAt: Number.NaN },
+    { id: 'future', name: { toString: 'x' }, savedAt: Date.now() * 2 },
+  ]);
+  // And the real one with a PDF behind it that is no PDF source.
+  await app.page.evaluate(
+    (id) =>
+      new Promise<void>((resolve) => {
+        const open = indexedDB.open('webpaint:store');
+        open.onsuccess = () => {
+          const table = open.result.transaction('recovery', 'readwrite').objectStore('recovery');
+          const get = table.get(id);
+          get.onsuccess = () => {
+            const bad = { data: 'not bytes', pageIndex: -1, pageCount: 'many' };
+            table.put({ ...(get.result as object), pdf: bad }).onsuccess = () => {
+              open.result.close();
+              resolve();
+            };
+          };
+        };
+      }),
+    real!.id,
+  );
+  await app.page.close();
+
+  const { AppPage: Page } = await import('./app.ts');
+  const again = new Page(await context.newPage());
+  await again.open();
+  await expect(offer(again)).toContainText('"lost"');
+  expect(await names(again), 'the others are gone').toEqual(['lost']);
+  await offer(again).getByRole('button', { name: 'Restore' }).click();
+  await expect.poll(() => again.size()).toEqual({ width: 200, height: 120 });
+  expect(await again.pixel(30, 100)).toEqual(BLACK);
+  expect(await again.pixel(30, 30)).toEqual(RED);
+  await expect(again.page.getByRole('group', { name: 'Pages' })).toHaveCount(0);
+  await expect(again.page.getByRole('alert')).toBeEmpty();
+});
+
+test.describe('A database that a newer version of the app has changed', () => {
+  const leave = (tables: readonly string[]) => async (app: AppPage) => {
+    await app.page.addInitScript((names) => {
+      const open = indexedDB.open('webpaint:store', 2);
+      open.onupgradeneeded = () => {
+        const database = open.result;
+        for (const name of [...database.objectStoreNames]) database.deleteObjectStore(name);
+        for (const name of names) database.createObjectStore(name, { keyPath: 'id' });
+      };
+      open.onsuccess = () => {
+        open.result.close();
+      };
+    }, tables);
+    await app.open();
+  };
+
+  test('is still used for the copy of unsaved work', async ({ app }) => {
+    await leave(['recovery', 'signatures'])(app);
+    await drawLine(app, 300);
+    await keepNow(app);
+    await expect.poll(() => names(app)).toEqual(['Untitled']);
+    await expect(app.page.getByRole('alert')).toBeEmpty();
+  });
+
+  test('says so, once, when it cannot hold the copy', async ({ app }) => {
+    await leave(['signatures'])(app);
+    await drawLine(app, 300);
+    await keepNow(app);
+    const message = app.page.getByRole('alert');
+    await expect(message).toContainText('This browser cannot keep a copy of unsaved work.');
+    await expect(message).toContainText('Save the picture as a file');
+    await message.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(message).toBeEmpty();
+    await drawLine(app, 320);
+    await keepNow(app);
+    await app.page.waitForTimeout(400);
+    await expect(message, 'not again').toBeEmpty();
+  });
+});
+
+test('Help removes what is kept on this computer, after one question', async ({ app }) => {
+  const { page } = app;
+  await page.getByRole('button', { name: '#0000ff' }).click();
+  await app.press('x');
+  await sign(app, true);
+  await expect.poll(async () => (await records(app, 'signatures')).length).toBe(1);
+  await plant(app, [{ id: 'left', name: 'left behind', age: DAY }]);
+  await app.click({ x: 700, y: 400 }, 'left', 'Alt');
+  const recent = () =>
+    page.evaluate(() => {
+      const kept = JSON.parse(localStorage.getItem('webpaint:preferences') ?? '{}') as {
+        recentColours?: unknown[];
+      };
+      return kept.recentColours?.length ?? 0;
+    });
+  await expect.poll(recent).toBeGreaterThan(0);
+
+  await app.menu('Help', 'Remove what is kept on this computer…');
+  const question = page.getByRole('dialog', { name: 'Remove what is kept on this computer?' });
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  expect(await names(app)).toContain('left behind');
+  await app.menu('Help', 'Remove what is kept on this computer…');
+  await question.getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByRole('alert')).toContainText('Removed.');
+  expect(await records(app, 'signatures')).toEqual([]);
+  expect(await names(app)).not.toContain('left behind');
+  await expect.poll(recent).toBe(0);
+  expect(await page.evaluate(() => localStorage.getItem('webpaint:keeps-signatures'))).toBeNull();
+  expect(await app.undoDepth(), 'the open picture is as it was').toBe(1);
+
+  await page.getByRole('menuitem', { name: 'Help', exact: true }).click();
+  await page
+    .getByRole('menu', { name: 'Help' })
+    .getByText(/^About/)
+    .click();
+  await expect(page.getByRole('dialog')).toContainText('keeps a copy of unsaved work for 7 days');
+});
+
+test('A captured screen that never plays is let go of', async ({ page, app }) => {
+  await page.addInitScript(() => {
+    const getDisplayMedia = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 180;
+      canvas.getContext('2d')!.fillRect(0, 0, 320, 180);
+      const stream = canvas.captureStream();
+      Object.assign(window, { stream });
+      return Promise.resolve(stream);
+    };
+    Object.defineProperty(MediaDevices.prototype, 'getDisplayMedia', { value: getDisplayMedia });
+    // Hidden behind a sign-in screen, or minimized: no frame ever comes.
+    HTMLMediaElement.prototype.play = () => new Promise(() => undefined);
+  });
+  await app.open();
+  await app.menu('File', 'Capture screen…');
+  await expect(page.getByRole('alert')).toContainText('The screen could not be captured.', {
+    timeout: 12_000,
+  });
+  expect(
+    await page.evaluate(() =>
+      (window as unknown as { stream: MediaStream }).stream.getTracks().map((t) => t.readyState),
+    ),
+    'and the browser stops capturing',
+  ).toEqual(['ended']);
+  expect(await app.size(), 'the picture is as it was').not.toEqual({ width: 320, height: 180 });
+  await expect(page.locator('.busy')).toBeEmpty();
+});
+
+test.describe('A document whose text boxes ask for more memory than a picture may', () => {
+  const frame = (width: number, height: number) => ({ x: 0, y: 0, width, height });
+  for (const [what, frames] of [
+    ['64 boxes of 8192 by 4096', Array.from({ length: 64 }, () => frame(8192, 4096))],
+    ['one box of 20000 by 20000', [frame(20_000, 20_000)]],
+  ] as const) {
+    test(`${what}: opens as a flat picture, says so, and does not stall`, async ({ app }) => {
+      const { page } = app;
+      await app.press('ControlOrMeta+0');
+      await app.press('t');
+      await page.waitForFunction(() => document.fonts.size === 16);
+      await app.click({ x: 200, y: 150 });
+      await page.keyboard.type('Signed');
+      await app.press('ControlOrMeta+Enter');
+      const fingerprint = () => page.evaluate(() => window.__webpaintTest!.fingerprint());
+      const drawn = await fingerprint();
+      const good = await app.download(() => app.press('ControlOrMeta+s'));
+      const hostile = withMetadata(good.bytes, (metadata) => {
+        const [one] = metadata['textObjects'] as Record<string, unknown>[];
+        metadata['textObjects'] = frames.map((box, i) => ({ ...one, id: `box ${i}`, frame: box }));
+      });
+
+      await page.evaluate(() => {
+        const gaps = { longest: 0, last: performance.now() };
+        Object.assign(window, { gaps });
+        setInterval(() => {
+          const now = performance.now();
+          gaps.longest = Math.max(gaps.longest, now - gaps.last);
+          gaps.last = now;
+        }, 5);
+      });
+      await app.openFile({ name: 'hostile.webpaint', mimeType: '', buffer: hostile });
+      await expect(page.getByRole('alert')).toContainText(
+        'The text in this file is part of the picture now.',
+      );
+      await expect(page.getByRole('alert')).toContainText('too large or damaged');
+      expect(await fingerprint(), 'the picture, text and all').toBe(drawn);
+      expect(await page.evaluate(() => window.__webpaintTest!.textObjects())).toEqual([]);
+      await app.frame();
+      await page.waitForTimeout(200);
+      const longest = await page.evaluate(
+        () => (window as unknown as { gaps: { longest: number } }).gaps.longest,
+      );
+      expect(longest, 'the page stayed alive').toBeLessThan(500);
+
+      // And the file as it was written still has its text.
+      await app.openFile({ name: 'good.webpaint', mimeType: '', buffer: good.bytes });
+      await expect
+        .poll(() => page.evaluate(() => window.__webpaintTest!.textObjects().length))
+        .toBe(1);
+    });
+  }
+});
