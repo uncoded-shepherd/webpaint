@@ -198,7 +198,7 @@ func TestEmbeddedApp(t *testing.T) {
 	}
 	s, err := newSite(dist, headersJSON)
 	if err != nil {
-		if os.Getenv("WEBPAINT_REQUIRE_DIST") != "" {
+		if os.Getenv("REQUIRE_DIST") != "" {
 			t.Fatal(err)
 		}
 		t.Skip("no built app in server/dist: ", err)

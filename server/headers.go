@@ -9,11 +9,12 @@ import (
 	"strings"
 )
 
-// policy is deploy/headers.json: the headers on every response, and the
-// Cache-Control value for each path.
+// policy is deploy/headers.json: the headers on every response, the
+// Cache-Control value for each path, and the closed list of file types.
 type policy struct {
 	Headers      map[string]string `json:"headers"`
 	CacheControl map[string]string `json:"cacheControl"`
+	ContentTypes map[string]string `json:"contentTypes"`
 }
 
 // requiredHeaders guards against a damaged headers.json. The server refuses to
@@ -54,6 +55,11 @@ func parsePolicy(data []byte) (*policy, error) {
 	for pattern, value := range p.CacheControl {
 		if !strings.HasPrefix(pattern, "/") || strings.Contains(strings.TrimSuffix(pattern, "/*"), "*") || !printable(value) {
 			return nil, fmt.Errorf("headers.json: bad cacheControl entry %q", pattern)
+		}
+	}
+	for extension, value := range p.ContentTypes {
+		if !strings.HasPrefix(extension, ".") || !printable(value) {
+			return nil, fmt.Errorf("headers.json: bad contentTypes entry %q", extension)
 		}
 	}
 	return &p, nil

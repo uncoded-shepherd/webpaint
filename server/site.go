@@ -23,34 +23,10 @@ const (
 	pagesFile = "_headers"
 	// keepFile only exists so the package compiles without a built app.
 	keepFile = ".keep"
-)
 
-// contentTypes is a closed list. The host's MIME tables are never consulted,
-// and a file with an unlisted extension stops the server from starting, so a
-// new kind of file is always a decision someone made.
-var contentTypes = map[string]string{
-	".avif":        "image/avif",
-	".bcmap":       "application/octet-stream",
-	".css":         "text/css; charset=utf-8",
-	".gif":         "image/gif",
-	".html":        "text/html; charset=utf-8",
-	".icc":         "application/vnd.iccprofile",
-	".ico":         "image/x-icon",
-	".jpg":         "image/jpeg",
-	".js":          "text/javascript; charset=utf-8",
-	".json":        "application/json",
-	".map":         "application/json",
-	".mjs":         "text/javascript; charset=utf-8",
-	".pfb":         "application/octet-stream",
-	".png":         "image/png",
-	".svg":         "image/svg+xml",
-	".ttf":         "font/ttf",
-	".txt":         "text/plain; charset=utf-8",
-	".wasm":        "application/wasm",
-	".webmanifest": "application/manifest+json",
-	".webp":        "image/webp",
-	".woff2":       "font/woff2",
-}
+	htmlType = "text/html; charset=utf-8"
+	textType = "text/plain; charset=utf-8"
+)
 
 // variant is one encoding of a file, ready to send.
 type variant struct {
@@ -109,8 +85,10 @@ func newSite(dist fs.FS, headers []byte) (*site, error) {
 			compressed[name] = body
 			return nil
 		}
-		contentType, known := contentTypes[extension]
+		contentType, known := policy.ContentTypes[extension]
 		if !known {
+			// The host's MIME tables are never asked. A new kind of file is
+			// always a decision someone made in headers.json.
 			return fmt.Errorf("dist has a file of an unknown type: %s", name)
 		}
 		s.files["/"+name] = &file{
@@ -183,7 +161,7 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.URL.Path == healthPath && r.URL.RawPath == "" {
-		header.Set("Content-Type", "text/plain; charset=utf-8")
+		header.Set("Content-Type", textType)
 		header.Set("Cache-Control", "no-store")
 		send(w, r, http.StatusOK, []byte(healthBody))
 		return
@@ -228,9 +206,9 @@ func (s *site) fail(w http.ResponseWriter, r *http.Request, status int, page []b
 	// rollout exists a moment later.
 	header.Set("Cache-Control", "no-store")
 	if page != nil {
-		header.Set("Content-Type", contentTypes[".html"])
+		header.Set("Content-Type", htmlType)
 	} else {
-		header.Set("Content-Type", contentTypes[".txt"])
+		header.Set("Content-Type", textType)
 		page = []byte(strings.ToLower(http.StatusText(status)) + "\n")
 	}
 	send(w, r, status, page)

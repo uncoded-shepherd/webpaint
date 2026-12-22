@@ -31,7 +31,7 @@ var allowedUses = map[string]map[string]bool{
 	"os":            {"Args": true, "Exit": true, "Stdout": true, "Stderr": true, "Interrupt": true},
 	"syscall":       {"SIGTERM": true},
 	"runtime/debug": {"SetMemoryLimit": true},
-	"net":           {"Listen": true, "Listener": true, "Conn": true, "ErrClosed": true, "SplitHostPort": true, "JoinHostPort": true},
+	"net":           {"Listen": true, "Listener": true, "Conn": true, "TCPConn": true, "ErrClosed": true, "SplitHostPort": true, "JoinHostPort": true},
 	"net/http": {
 		"CanonicalHeaderKey": true, "Client": true, "ErrUseLastResponse": true, "Handler": true,
 		"HandlerFunc": true, "MethodGet": true, "MethodHead": true, "NewResponseController": true,

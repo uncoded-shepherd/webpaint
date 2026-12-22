@@ -5,8 +5,9 @@ import (
 	"sync"
 )
 
-// limitedListener stops accepting while max connections are open. The rest
-// wait in the kernel's queue, which costs this process nothing.
+// limitedListener caps what clients can make the process hold: the number of
+// connections, and the unsent bytes on each. Connections past the limit wait
+// in the kernel's queue, which costs this process nothing.
 type limitedListener struct {
 	net.Listener
 	slots  chan struct{}
@@ -32,6 +33,9 @@ func (l *limitedListener) Accept() (net.Conn, error) {
 	if err != nil {
 		<-l.slots
 		return nil, err
+	}
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		tcp.SetWriteBuffer(sendBuffer)
 	}
 	return &limitedConn{Conn: conn, release: func() { <-l.slots }}, nil
 }

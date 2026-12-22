@@ -31,9 +31,12 @@ var headersJSON []byte
 const (
 	defaultAddr = ":8080"
 
-	// maxConns bounds memory: without it, idle connections alone could push
-	// the process past the container's 128 MB limit and get it killed.
-	maxConns = 1024
+	// maxConns and sendBuffer bound memory together. Left alone, the kernel
+	// grows the send buffer of each connection to megabytes and charges it to
+	// the container, so 150 clients that ask for a large file and never read
+	// it are enough to get the process killed at 128 MB.
+	maxConns   = 512
+	sendBuffer = 64 << 10
 
 	// memoryLimit makes the garbage collector work harder before the
 	// container limit is reached. It is a target, not a hard cap.

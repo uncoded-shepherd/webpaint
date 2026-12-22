@@ -14,7 +14,7 @@ func repoFile(t *testing.T, name string) []byte {
 	t.Helper()
 	data, err := os.ReadFile("../" + name)
 	if err != nil {
-		if os.Getenv("WEBPAINT_IMAGE_BUILD") != "" {
+		if os.Getenv("IMAGE_BUILD") != "" {
 			t.Skip("not part of the image build: ", name)
 		}
 		t.Fatal(err)
@@ -67,6 +67,7 @@ func TestADamagedPolicyIsRefused(t *testing.T) {
 		"line break":       {`"nosniff"`, `"nosniff\r\nX-Injected: 1"`},
 		"unclean name":     {`"X-Content-Type-Options"`, `"x-content-type-options"`},
 		"no cache default": {`"/*"`, `"/other/*"`},
+		"bad extension":    {`".wasm"`, `"wasm"`},
 		"inner wildcard":   {`"/sw.js"`, `"/*/sw.js"`},
 		"unknown field":    {`"cacheControl"`, `"extra": {}, "cacheControl"`},
 	} {

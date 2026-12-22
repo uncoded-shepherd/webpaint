@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -172,6 +173,44 @@ func TestConnectionLimit(t *testing.T) {
 	held[0].Close()
 	if !answered(extra, 5*time.Second) {
 		t.Fatal("closing a connection did not free its place")
+	}
+}
+
+// TestStalledReadersAreCheap asks for a large file, never reads it, and counts
+// what the server managed to hand to the kernel.
+func TestStalledReadersAreCheap(t *testing.T) {
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	written := &atomic.Int64{}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		chunk := make([]byte, 4096)
+		for {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+			written.Add(int64(len(chunk)))
+		}
+	})}
+	go server.Serve(limitConns(inner, maxConns))
+	defer server.Close()
+
+	// The receiving side is kept small, so what is counted is the sender's.
+	conn, err := net.Dial("tcp", inner.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.(*net.TCPConn).SetReadBuffer(4096)
+	io.WriteString(conn, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+	last := int64(-1)
+	for now := written.Load(); now != last || now == 0; now = written.Load() {
+		last = now
+		time.Sleep(200 * time.Millisecond)
+	}
+	if last > 512<<10 {
+		t.Errorf("one stalled reader holds %d KB", last>>10)
 	}
 }
 

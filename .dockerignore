@@ -1,0 +1,23 @@
+# Nothing enters the build unless it is listed here.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig*.json
+!apps
+!packages
+!scripts
+!server
+!deploy
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+
+# Never, wherever they are.
+**/node_modules
+**/dist
+**/dist-test
+**/test-results
+**/playwright-report
+**/.env*
+**/*.pem
+**/*.key
