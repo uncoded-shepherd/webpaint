@@ -9,9 +9,10 @@ the engine suite, which runs in Node in milliseconds.**
 | Suite | Tool | Where | Covers |
 |---|---|---|---|
 | Engine | Vitest (Node) | `packages/engine/test` | pixels, tools, selection, undo, text layout, transforms, ink extraction, background removal |
-| Throughput | Vitest bench | `packages/engine/bench` | budgets in ARCHITECTURE §11; a regression over 25% fails |
+| Throughput | Vitest, run alone (`pnpm test:bench`) | `packages/engine/bench` | budgets in ARCHITECTURE §11; CI also measures the previous commit on the same machine and fails when anything is over 25% slower |
+| Rules | Vitest (Node) | `scripts/*.test.ts` | plants a violation of each hard rule and checks that lint catches it; builds the app and searches what ships |
 | Codecs | Vitest (browser mode, Chromium) + Playwright | `packages/codecs/test` | encode/decode round trips, the capability probe, `.webpaint`, PDF |
-| App unit | Vitest (jsdom) | `apps/web/src/**/*.test.ts` | commands table, store, input mapping, coordinate maths |
+| App unit | Vitest (jsdom) | `apps/web/test` | commands table, store, input mapping, coordinate maths |
 | End to end | Playwright: Chromium, WebKit, Firefox | `apps/web/e2e` | real input, real canvas, downloads, clipboard, shortcuts, offline, accessibility |
 | Server | `go test` | `server/` | everything in SERVER_AND_DEPLOY §2 |
 | Deploy | `deploy/verify.sh` + Playwright smoke | release pipeline | identical files and headers on the container and the CDN |
@@ -61,7 +62,7 @@ Plus, where it applies: honours the selection, right-button swaps colours,
 
 ## Hard-rule tests (must exist by the end of M2 and never be deleted)
 
-- **No network:** every E2E test runs with a Playwright `page.on('request')`
+- **No network:** every E2E test imports `test` from `apps/web/e2e/fixtures.ts`, and so runs with a Playwright `page.on('request')`
   listener that fails the test on any request that isn't a same-origin GET for
   a file in the build manifest.
 - **Saves download:** Save and every Export format produce a Playwright

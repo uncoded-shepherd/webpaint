@@ -1,0 +1,148 @@
+import { TOOL_GROUPS, TOOL_KINDS } from '@app/engine';
+import { describe, expect, it, vi } from 'vitest';
+import type { Shortcut } from '../src/commands/command.ts';
+import { COMMANDS, commandById } from '../src/commands/commands.ts';
+import { commandForKey, matchesShortcut, shortcutLabel } from '../src/commands/shortcuts.ts';
+import type { Platform } from '../src/commands/shortcuts.ts';
+import { dot, newContext, newStore } from './context.ts';
+
+const press = (shortcut: Shortcut, platform: Platform) => ({
+  key: shortcut.key,
+  code: shortcut.key,
+  metaKey: platform === 'mac' && shortcut.mod === true,
+  ctrlKey: shortcut.ctrl === true || (platform === 'other' && shortcut.mod === true),
+  altKey: shortcut.alt === true,
+  shiftKey: shortcut.shift === true,
+});
+
+describe('The command table', () => {
+  it('No two commands share an id', () => {
+    const ids = COMMANDS.map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it.each(['mac', 'other'] as const)('Every shortcut reaches its own command on %s', (platform) => {
+    for (const command of COMMANDS) {
+      for (const shortcut of command.shortcuts ?? []) {
+        expect(commandForKey(COMMANDS, press(shortcut, platform), platform)?.id).toBe(command.id);
+      }
+    }
+  });
+
+  it('Every command has a label in every state', () => {
+    const ctx = newContext();
+    const check = () => {
+      for (const { id, label } of COMMANDS) {
+        const text = typeof label === 'string' ? label : label(ctx.store.getState());
+        expect(text.trim(), id).not.toBe('');
+      }
+    };
+    check();
+    dot(ctx);
+    check();
+  });
+
+  it('Every enabled command runs, and the table never offers one that cannot', async () => {
+    for (const command of COMMANDS) {
+      const ctx = newContext();
+      // Something to undo and something to redo.
+      dot(ctx, 4, 4);
+      dot(ctx, 9, 9);
+      commandById('edit.undo').run(ctx);
+      if (command.isEnabled(ctx.store.getState())) await command.run(ctx);
+    }
+  });
+
+  it('An unknown id is a bug, not a no-op', () => {
+    expect(() => commandById('no.such')).toThrow();
+  });
+});
+
+describe('Undo and redo', () => {
+  it('Are off with no history and name the step they would take', () => {
+    const ctx = newContext();
+    const undo = commandById('edit.undo');
+    const redo = commandById('edit.redo');
+    const name = (command: typeof undo) =>
+      typeof command.label === 'string' ? command.label : command.label(ctx.store.getState());
+    expect(undo.isEnabled(ctx.store.getState())).toBe(false);
+    expect(name(undo)).toBe('Undo');
+    dot(ctx);
+    expect(name(undo)).toBe('Undo Pencil');
+    undo.run(ctx);
+    expect(undo.isEnabled(ctx.store.getState())).toBe(false);
+    expect(name(redo)).toBe('Redo Pencil');
+    redo.run(ctx);
+    expect(redo.isEnabled(ctx.store.getState())).toBe(false);
+  });
+
+  it('Wait for a text session that cannot finish', () => {
+    const ctx = newContext();
+    dot(ctx);
+    vi.mocked(ctx.actions.text.finishEditing).mockReturnValue(false);
+    commandById('edit.undo').run(ctx);
+    expect(ctx.store.getState().undoName).toBe('Pencil');
+  });
+});
+
+describe('Tools', () => {
+  it('There is a command for every tool, checked when it is armed', () => {
+    const ctx = newContext();
+    for (const tool of TOOL_KINDS) {
+      const command = commandById(`tools.${tool}`);
+      command.run(ctx);
+      expect(ctx.store.getState().settings.tool).toBe(tool);
+      expect(command.isChecked?.(ctx.store.getState())).toBe(true);
+    }
+  });
+
+  it('The rail never has more than 14 buttons, and no group more than 5', () => {
+    expect(TOOL_GROUPS.flat()).toHaveLength(TOOL_KINDS.length);
+    expect(TOOL_GROUPS.flat().length).toBeLessThanOrEqual(14);
+    for (const group of TOOL_GROUPS) expect(group.length).toBeLessThanOrEqual(5);
+  });
+
+  it('X swaps the colors and is not an undo step', () => {
+    const ctx = newContext();
+    const { foreground, background } = ctx.store.getState().colours;
+    commandById('color.swap').run(ctx);
+    expect(ctx.store.getState().colours).toEqual({
+      foreground: background,
+      background: foreground,
+    });
+    expect(ctx.store.getState().undoName).toBeNull();
+  });
+});
+
+describe('Shortcuts', () => {
+  const key = (init: KeyboardEventInit) => new KeyboardEvent('keydown', init);
+
+  it('Mod is Command on a Mac and Ctrl elsewhere, and only that one', () => {
+    const save: Shortcut = { key: 's', mod: true };
+    expect(matchesShortcut(key({ key: 's', metaKey: true }), save, 'mac')).toBe(true);
+    expect(matchesShortcut(key({ key: 's', ctrlKey: true }), save, 'mac')).toBe(false);
+    expect(matchesShortcut(key({ key: 's', ctrlKey: true }), save, 'other')).toBe(true);
+    expect(matchesShortcut(key({ key: 's', metaKey: true }), save, 'other')).toBe(false);
+  });
+
+  it('An extra modifier is another shortcut', () => {
+    const undo: Shortcut = { key: 'z', mod: true };
+    const event = key({ key: 'Z', ctrlKey: true, shiftKey: true });
+    expect(matchesShortcut(event, undo, 'other')).toBe(false);
+    expect(matchesShortcut(event, { ...undo, shift: true }, 'other')).toBe(true);
+  });
+
+  it('With Alt the physical key counts, since Option types another character', () => {
+    const one: Shortcut = { key: 'Digit1', alt: true };
+    const event = key({ key: '¡', code: 'Digit1', altKey: true });
+    expect(matchesShortcut(event, one, 'mac')).toBe(true);
+  });
+
+  it('Menus show symbols on a Mac and words elsewhere', () => {
+    const shortcut: Shortcut = { key: 'z', mod: true, shift: true };
+    expect(shortcutLabel(shortcut, 'mac')).toBe('⇧⌘Z');
+    expect(shortcutLabel(shortcut, 'other')).toBe('Ctrl+Shift+Z');
+    expect(shortcutLabel({ key: 'KeyT', mod: true, alt: true }, 'other')).toBe('Ctrl+Alt+T');
+    expect(newStore().getState().undoName).toBeNull();
+  });
+});

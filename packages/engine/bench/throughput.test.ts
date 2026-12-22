@@ -1,0 +1,118 @@
+import { afterAll, describe, expect, it } from 'vitest';
+import { Brush } from '../src/pixels/brush.ts';
+import { floodFill, stamp } from '../src/pixels/raster.ts';
+import type { PixelPoint } from '../src/index.ts';
+import {
+  BLACK,
+  Bitmap,
+  PaintEngine,
+  WHITE,
+  colourToPixel,
+  point,
+  toImageData,
+} from '../src/index.ts';
+import { bestOf, writeResults } from './measure.ts';
+
+afterAll(writeResults);
+
+const INK = colourToPixel({ red: 0.2, green: 0.4, blue: 0.9, alpha: 1 });
+
+describe('The throughput guards of the reference', () => {
+  it('A long freehand stroke on a large canvas stays interactive', () => {
+    const path: PixelPoint[] = [];
+    for (let x = 20; x < 1980; x += 4) {
+      path.push(point(x, Math.round(750 + Math.sin(x / 60) * 400)));
+    }
+    let engine: PaintEngine;
+    const ms = bestOf(
+      'freehand stroke, 2000x1500, soft 24 px',
+      5,
+      () => {
+        engine.beginStroke(path[0]!);
+        for (const p of path) engine.continueStroke(p);
+        engine.endStroke();
+      },
+      () => {
+        engine = new PaintEngine(new Bitmap(2000, 1500), {
+          settings: { tool: 'brush', brushShape: 'soft', brushSize: 24 },
+        });
+      },
+    );
+    expect(ms, 'a stroke this slow drops frames on a large canvas').toBeLessThan(500);
+  });
+
+  it('Stamping is not dominated by per-pixel transcendental maths', () => {
+    const bitmap = new Bitmap(1200, 1200);
+    const brush = new Brush('soft', 48);
+    const ms = bestOf('400 soft stamps, 48 px', 5, () => {
+      for (let i = 0; i < 400; i++) {
+        stamp(bitmap, brush, INK, point(100 + ((i * 7) % 1000), 100 + ((i * 13) % 1000)));
+      }
+    });
+    expect(ms).toBeLessThan(400);
+  });
+
+  it('Filling a large region completes promptly', () => {
+    const bitmap = new Bitmap(2000, 1500, WHITE);
+    let colour = WHITE;
+    const ms = bestOf(
+      'flood fill, 2000x1500',
+      5,
+      () => floodFill(bitmap, point(0, 0), colour, { tolerance: 0 }),
+      () => {
+        colour = colour === INK ? BLACK : INK;
+      },
+    );
+    expect(bitmap.pixelAt(1999, 1499)).toBe(colour);
+    expect(ms).toBeLessThan(600);
+  });
+
+  it('Undo capture is proportional to the stroke, not the canvas', () => {
+    const engine = new PaintEngine(new Bitmap(3000, 2000), { settings: { tool: 'pencil' } });
+    engine.beginStroke(point(1500, 1000));
+    engine.endStroke();
+    expect(engine.undoStack.byteCount, 'one dot must not store the canvas').toBeLessThan(4096);
+  });
+
+  it('Building a display image from a large canvas is fast enough to be per-frame', () => {
+    const bitmap = new Bitmap(2000, 1500, INK);
+    const ms = bestOf('20 display images, 2000x1500', 3, () => {
+      for (let i = 0; i < 20; i++) toImageData(bitmap);
+    });
+    expect(ms).toBeLessThan(900);
+  });
+});
+
+// ARCHITECTURE section 11. The rest of each budget (the blit, the browser) is
+// measured end to end, so these leave it room.
+describe('Budgets on a 4K canvas', () => {
+  const WIDTH = 3840;
+  const HEIGHT = 2160;
+
+  it('A brush stamp and the conversion of its dirty rect take under 2 ms', () => {
+    const engine = new PaintEngine(new Bitmap(WIDTH, HEIGHT, WHITE), {
+      settings: { tool: 'brush', brushShape: 'soft', brushSize: 96 },
+    });
+    engine.beginStroke(point(100, 1000));
+    let x = 100;
+    const ms = bestOf('stamp and convert, 4K, soft 96 px', 200, () => {
+      const dirty = engine.continueStroke(point((x += 12), 1000));
+      if (dirty) toImageData(engine.canvas, dirty);
+    });
+    expect(ms).toBeLessThan(2);
+  });
+
+  it('A flood fill of the whole canvas takes under 150 ms', () => {
+    let engine: PaintEngine;
+    const ms = bestOf(
+      'flood fill, 4K',
+      5,
+      () => engine.beginStroke(point(0, 0)),
+      () => {
+        engine = new PaintEngine(new Bitmap(WIDTH, HEIGHT, WHITE), { settings: { tool: 'fill' } });
+      },
+    );
+    expect(engine!.canvas.pixelAt(WIDTH - 1, HEIGHT - 1)).toBe(BLACK);
+    expect(ms).toBeLessThan(150);
+  });
+});

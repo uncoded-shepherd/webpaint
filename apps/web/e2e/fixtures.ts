@@ -1,0 +1,34 @@
+import { test as base, expect } from '@playwright/test';
+
+/**
+ * Import `test` from here, never from @playwright/test. Every test then also
+ * proves that the page asked for nothing but its own files and broke nothing.
+ */
+export const test = base.extend<{ hardRules: undefined }>({
+  hardRules: [
+    async ({ context, baseURL }, use) => {
+      const problems: string[] = [];
+      const own = new URL(baseURL ?? '').origin;
+      context.on('request', (request) => {
+        const url = new URL(request.url());
+        // Made by the page out of its own memory: no request leaves the browser.
+        if (url.protocol === 'blob:') return;
+        if (url.origin !== own || request.method() !== 'GET') {
+          problems.push(`request: ${request.method()} ${request.url()}`);
+        }
+      });
+      context.on('response', (response) => {
+        if (response.status() >= 400) problems.push(`${response.status()}: ${response.url()}`);
+      });
+      context.on('weberror', (error) => problems.push(`error: ${error.error().message}`));
+      context.on('console', (message) => {
+        if (message.type() === 'error') problems.push(`console: ${message.text()}`);
+      });
+      await use(undefined);
+      expect(problems, 'the page broke a hard rule or logged an error').toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+export { expect };
