@@ -5,10 +5,15 @@ import { EMPTY_RECT, unionRects } from '../pixels/geometry.ts';
 import type { TextObject } from '../text/textModel.ts';
 import { utf8Length } from '../text/textModel.ts';
 
-/** Two whole canvases, for an edit that changes the size. */
-export interface CanvasResize {
-  readonly before: Bitmap;
-  readonly after: Bitmap;
+/**
+ * For an edit that replaces the whole canvas, of the same size or another: the
+ * canvas from the other side of the step. Undo and redo trade it for the live
+ * one, so a step holds one canvas and never two.
+ */
+export interface CanvasSwap {
+  readonly canvas: Bitmap;
+  /** Covers the canvas on both sides. */
+  readonly dirty: PixelRect;
 }
 
 /** One undoable step. Only the pixels it changed are kept. */
@@ -17,7 +22,7 @@ export interface PixelEdit {
   readonly name: string;
   readonly before: PixelPatch;
   readonly after: PixelPatch;
-  readonly resize?: CanvasResize;
+  readonly swap?: CanvasSwap;
   /** The number a step badge took, so undoing it gives the number back. */
   readonly badgeNumber?: number;
   /** The text objects on each side, when the step changed them. */
@@ -48,7 +53,7 @@ export function editByteCount(edit: PixelEdit): number {
   return (
     edit.before.pixels.byteLength +
     edit.after.pixels.byteLength +
-    (edit.resize ? edit.resize.before.byteCount + edit.resize.after.byteCount : 0) +
+    (edit.swap?.canvas.byteCount ?? 0) +
     textBytes(edit.textBefore) +
     textBytes(edit.textAfter)
   );
@@ -56,8 +61,6 @@ export function editByteCount(edit: PixelEdit): number {
 
 /** Everything undoing or redoing the step repaints. */
 export function editDirtyRect(edit: PixelEdit): PixelRect {
-  const pixels = edit.resize
-    ? unionRects(edit.resize.before.bounds, edit.resize.after.bounds)
-    : unionRects(edit.before.rect, edit.after.rect);
+  const pixels = edit.swap?.dirty ?? unionRects(edit.before.rect, edit.after.rect);
   return unionRects(pixels, edit.textDirtyRect ?? EMPTY_RECT);
 }

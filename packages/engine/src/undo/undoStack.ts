@@ -76,21 +76,31 @@ export class UndoStack {
 
   /** Take one step back. Returns the canvas to use from now on and the step. */
   undo(canvas: Bitmap): { readonly canvas: Bitmap; readonly edit: PixelEdit } | null {
-    const edit = this.undoable.pop();
-    if (!edit) return null;
-    this.redoable.push(edit);
-    if (edit.resize) return { canvas: edit.resize.before.clone(), edit };
-    canvas.restorePatch(edit.before);
-    return { canvas, edit };
+    return this.step(canvas, this.undoable, this.redoable, 'before');
   }
 
   redo(canvas: Bitmap): { readonly canvas: Bitmap; readonly edit: PixelEdit } | null {
-    const edit = this.redoable.pop();
+    return this.step(canvas, this.redoable, this.undoable, 'after');
+  }
+
+  private step(
+    canvas: Bitmap,
+    from: PixelEdit[],
+    to: PixelEdit[],
+    side: 'before' | 'after',
+  ): { readonly canvas: Bitmap; readonly edit: PixelEdit } | null {
+    const edit = from.pop();
     if (!edit) return null;
-    this.undoable.push(edit);
-    if (edit.resize) return { canvas: edit.resize.after.clone(), edit };
-    canvas.restorePatch(edit.after);
-    return { canvas, edit };
+    if (!edit.swap) {
+      canvas.restorePatch(edit[side]);
+      to.push(edit);
+      return { canvas, edit };
+    }
+    const traded: PixelEdit = { ...edit, swap: { ...edit.swap, canvas } };
+    // The two sides can differ in size, so the running total moves too.
+    this.bytes += editByteCount(traded) - editByteCount(edit);
+    to.push(traded);
+    return { canvas: edit.swap.canvas, edit };
   }
 
   removeAll(): void {

@@ -4,7 +4,8 @@
  * or top edge.
  */
 export function roundAway(value: number): number {
-  return value < 0 ? -Math.floor(-value + 0.5) : Math.floor(value + 0.5);
+  // Subtracting from 0 keeps -0 out of points and rects.
+  return value < 0 ? 0 - Math.floor(-value + 0.5) : Math.floor(value + 0.5);
 }
 
 /** Clamp, with NaN landing on the lower bound so a bad input cannot spread. */

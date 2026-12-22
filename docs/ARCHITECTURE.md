@@ -129,11 +129,14 @@ stays timer-free and deterministic.
 
 ## 6. Undo
 
-- `UndoStack` holds `{ name, before: RectPatch, after: RectPatch, textBefore?,
-  textAfter? }`, scoped to the dirty rect.
-- **Bounded by bytes**: 64 MB by default (the reference's `defaultByteBudget`),
-  with a running byte total. Never recompute it per record.
-- A canvas size change clears history.
+- `UndoStack` holds `{ name, before: PixelPatch, after: PixelPatch, swap?,
+  textBefore?, textAfter? }`, scoped to the dirty rect.
+- **Bounded by bytes**: 12 canvases' worth, held between 32 MB and 256 MB as in
+  the reference, with a running byte total. Never recompute it per record. The
+  newest step is always kept, whatever it weighs.
+- A canvas size change is a step like any other. It holds **one** whole canvas,
+  the one on the other side of the step, which undo and redo trade for the live
+  one. That canvas counts towards the budget.
 - Undo and redo are `Mod+Z` / `Mod+Shift+Z` (also `Ctrl+Y` on Windows).
   The eyedropper and selection changes never enter undo.
 

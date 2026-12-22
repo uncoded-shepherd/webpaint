@@ -155,7 +155,8 @@ transparent), trim borders (`Mod+Shift+T`, tolerance 6/255 by default).
   24), made transparent. It **declines with an explanation** when the edges are
   one region with the middle, and points the user to Instant Alpha. Port it exactly
   from the reference and read `reference/.../docs/BACKGROUND_REMOVAL.md`.
-- A size change **clears undo history**.
+- A size change is **one undo step**, like any other edit, and the steps before it
+  survive (as in the reference).
 - Maximum canvas: **33,554,432 pixels** (the reference's `Bitmap.maximumPixelCount`).
   Refuse larger images with a clear message.
 
