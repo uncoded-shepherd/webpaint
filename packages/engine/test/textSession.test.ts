@@ -59,6 +59,16 @@ describe('Typing', () => {
     expect(isValidTextObject({ id: 'a', frame: pixelRect(0, 0, 9, 9), runs })).toBe(true);
   });
 
+  it('A box is no larger than a picture can be', () => {
+    const runs = [{ text: 'a', style: DEFAULT_TEXT_STYLE }];
+    const sized = (width: number, height: number) =>
+      isValidTextObject({ id: 'a', frame: pixelRect(0, 0, width, height), runs });
+    expect(sized(8192, 4096)).toBe(true);
+    expect(sized(20_000, 1677)).toBe(true);
+    expect(sized(8192, 4097), 'each side is fine, the two together are not').toBe(false);
+    expect(sized(20_000, 20_000)).toBe(false);
+  });
+
   it('A thousand runs are no trouble', () => {
     const session = empty();
     for (let i = 0; i < 1025; i++) {

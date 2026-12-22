@@ -1,8 +1,10 @@
 import { APP_NAME } from '../brand.ts';
 import type { CommandGroup, Shortcut } from '../commands/command.ts';
 import { COMMANDS } from '../commands/commands.ts';
+import { REMOVE_KEPT } from '../commands/help.ts';
 import { shortcutLabel } from '../commands/shortcuts.ts';
 import { useEditor } from '../editor.ts';
+import { KEPT_FOR_DAYS } from '../io/recovery.ts';
 import { Modal } from './Modal.tsx';
 
 const GROUPS: readonly (readonly [CommandGroup, string])[] = [
@@ -76,6 +78,11 @@ export function AboutDialog({ onClose }: { onClose(): void }) {
       <p>A small paint program that runs in this browser.</p>
       <p className="hint">
         Your pictures never leave this computer. Nothing is uploaded, and saving downloads a file.
+      </p>
+      <p className="hint">
+        This browser keeps a copy of unsaved work for {KEPT_FOR_DAYS} days, in case the page closes
+        by accident, and the signatures you ask it to keep. Anyone who uses this browser after you
+        can open them. Help, then “{REMOVE_KEPT}”, deletes them.
       </p>
       {!window.isSecureContext && (
         <p className="hint">

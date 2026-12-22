@@ -106,6 +106,8 @@ export function isValidTextObject({ frame, runs }: TextObject): boolean {
     frame.y >= 0 &&
     frame.x + frame.width <= limit &&
     frame.y + frame.height <= limit &&
+    // Each box is drawn as a picture of its own, so it has to be one that can exist.
+    Bitmap.isSizeSupported(frame.width, frame.height) &&
     runs.length > 0 &&
     runs.length <= 64 * 1024 &&
     runs.every((run) => run.text !== '' && isValidTextStyle(run.style)) &&

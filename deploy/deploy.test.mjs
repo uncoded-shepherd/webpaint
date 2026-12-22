@@ -198,15 +198,33 @@ test('the proxy is told to limit each address, with samples that do', () => {
   assert.match(guide, /### The proxy must limit each address/);
   assert.match(guide, /\*\*Limit the connections and the request rate of each client\s+address in the proxy\.\*\*/);
   const nginx = read('proxy/nginx.conf');
-  assert.match(nginx, /^limit_conn_zone \$binary_remote_addr zone=per_address:/m);
+  assert.match(nginx, /^limit_conn_zone \$client_network zone=per_address:/m);
   assert.match(nginx, /^\s+limit_conn per_address \d+;/m);
-  assert.match(nginx, /^limit_req_zone \$binary_remote_addr /m);
+  assert.match(nginx, /^limit_req_zone \$client_network /m);
+  // One IPv6 customer is one client, whichever of its addresses it uses.
+  const patterns = [...nginx.matchAll(/^ {4}"~(.+)" \$network;$/gm)].map(([, source]) => new RegExp(source));
+  assert.equal(patterns.length, 2);
+  const network = (address) => patterns.map((p) => p.exec(address)?.groups.network).find(Boolean) ?? address;
+  assert.equal(network('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), network('2001:db8:1:2::7'));
+  assert.equal(network('2001:db8::aaaa:bbbb:cccc:dddd'), network('2001:db8::7'));
+  assert.notEqual(network('2001:db8:1:2::7'), network('2001:db8:1:3::7'));
+  assert.equal(network('203.0.113.9'), '203.0.113.9');
+  assert.notEqual(network('203.0.113.9'), network('203.0.113.10'));
   assert.match(nginx, /^\s+limit_req zone=request_rate /m);
   const caddy = read('proxy/Caddyfile');
   assert.match(caddy, /rate_limit \{[^}]*key \{remote_host\}/);
   assert.match(caddy, /idle 15s/);
+  // Caddy cannot limit open connections, so the firewall does: both address
+  // families, both protocols, and the chain a published container port uses.
+  const firewall = read('proxy/limit-addresses.sh');
+  assert.match(firewall, /^limit_family iptables 32$/m);
+  assert.match(firewall, /^limit_family ip6tables 64$/m);
+  assert.match(firewall, /-p tcp --syn -m conntrack --ctorigdstport/);
+  assert.match(firewall, /-p udp -m conntrack --ctstate NEW --ctorigdstport/);
+  assert.match(guide, /limit-addresses\.sh DOCKER-USER 443/);
+  assert.match(guide, /unused for 75 seconds/);
   // What the samples show in the guide is what the files hold.
-  for (const line of ['limit_conn per_address 64;', 'limit_req zone=request_rate burst=300 nodelay;']) {
+  for (const line of ['limit_conn per_address 64;', 'limit_req zone=request_rate burst=1000 nodelay;']) {
     assert.ok(guide.includes(line) && nginx.includes(line), line);
   }
 });

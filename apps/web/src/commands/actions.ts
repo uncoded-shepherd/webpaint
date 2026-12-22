@@ -59,7 +59,14 @@ export interface DialogActions {
   report(message: string, recovery?: string): void;
 }
 
+/** What the app keeps in this browser between visits. */
+export interface KeptActions {
+  /** Asks first. Unsaved work of closed pages, signatures and recent colors. */
+  remove(): Promise<void>;
+}
+
 export interface AppActions {
+  readonly kept: KeptActions;
   readonly files: FileActions;
   readonly clipboard: ClipboardActions;
   readonly view: ViewActions;

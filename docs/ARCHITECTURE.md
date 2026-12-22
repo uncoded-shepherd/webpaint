@@ -21,10 +21,12 @@ agent and CI run thousands of pixel-exact tests in seconds without a browser.
 packages/engine/src/
   pixels/     rgba.ts (premultiplied RGBA8 ops), geometry.ts (PixelPoint/Rect),
               bitmap.ts, brush.ts, raster.ts (lines, curves, ellipses, polygons,
-              spray, scanline flood fill)
+              spray, scanline flood fill), sweep.ts (the coverage of
+              a tip moved along a line)
   colour/     paintColour.ts (sRGB double, hex, HSB), palette.ts (28 swatches)
   tools/      toolKind.ts, toolSettings.ts (all clamps), paintEngine.ts (the
-              gesture state machine), selection.ts, selectionMask.ts,
+              gesture state machine), strokePath.ts (smooths the samples),
+              coverageStroke.ts, selection.ts, selectionMask.ts,
               floatingSelection.ts
   text/       textModel.ts (retained objects, style runs, stable ids), layout.ts
               (line breaking via an injected measurer), see §7
@@ -112,8 +114,8 @@ Port `PaintEngine` from the reference as a discriminated union:
 
 | Gesture | Tools | Commits |
 |---|---|---|
-| `freehand` | pencil, brush (including spray), eraser, clone, soften | continuously; one undo step per stroke |
-| `highlight` | highlighter | recomposites from the pre-stroke snapshot through a coverage buffer |
+| `coverage` | pencil, brush, eraser, highlighter, clone, soften | recomposites from the pre-stroke snapshot through a coverage buffer; one undo step per stroke |
+| `spray` | brush with the spray tip | continuously; one undo step per stroke |
 | `shape` | shape tool, pixelate, spotlight | preview rolled back and redrawn each move |
 | `bend` | curve, second step | preview from the chord's snapshot |
 | `region` | select rect/ellipse | marquee only |

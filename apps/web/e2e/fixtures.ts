@@ -17,6 +17,9 @@ export const test = base.extend<{ hardRules: undefined; app: AppPage }>({
         if (url.origin !== own || request.method() !== 'GET') {
           problems.push(`request: ${request.method()} ${request.url()}`);
         }
+        // No file of the app has a question in its address. A request that has one
+        // carries something out, into the log of our own server if nowhere else.
+        if (url.search !== '') problems.push(`query: ${request.method()} ${request.url()}`);
       });
       context.on('response', (response) => {
         if (response.status() >= 400) problems.push(`${response.status()}: ${response.url()}`);

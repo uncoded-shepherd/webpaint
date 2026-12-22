@@ -5,6 +5,7 @@ import { CodecError } from './errors.ts';
 import { asCodecError, requireFileSize, unreadable } from './limits.ts';
 import { createCanvas } from './native.ts';
 import { PdfAssets } from './pdfAssets.ts';
+import type { PdfWorkerNote } from './pdfWorker.ts';
 import {
   MAXIMUM_PDF_PAGES,
   MAXIMUM_PICTURE_PIXELS,
@@ -66,31 +67,36 @@ export async function openPdf(data: Uint8Array, pageIndex = 0): Promise<OpenedPd
   requireFileSize(data.length);
   checkPdfStreams(data);
 
-  const [pdfjs, { default: workerUrl }] = await Promise.all([
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
-  ]);
-  const port = new Worker(workerUrl, { type: 'module' });
+  const pdfjs = await import('pdfjs-dist');
+  // pdf.js itself, behind a count of the memory it asks for.
+  const port = new Worker(new URL('./pdfWorker.ts', import.meta.url), { type: 'module' });
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let ready: () => void = () => undefined;
+  const started = new Promise<void>((resolve) => (ready = resolve));
   const stopped = new Promise<never>((_, reject) => {
     timer = setTimeout(
       () => reject(new CodecError('unreadable', 'This PDF page takes too long to draw.')),
       DEADLINE_MS,
     );
-    let steps = 0;
-    port.addEventListener(
-      'message',
-      ({ data }: MessageEvent<{ chunk?: { fnArray?: unknown[] } }>) => {
-        steps += data.chunk?.fnArray?.length ?? 0;
-        if (steps > MAXIMUM_STEPS) {
-          reject(new CodecError('tooLarge', 'This PDF page has too many parts to draw.'));
-        }
-      },
-    );
+    const tooMuch = (): void =>
+      reject(new CodecError('tooLarge', 'This PDF page needs too much memory to draw.'));
+    let [steps, pictureBytes] = [0, 0];
+    port.addEventListener('message', ({ data }: MessageEvent<FromWorker>) => {
+      if (data.webpaint === 'ready') ready();
+      if (data.webpaint === 'tooLarge') tooMuch();
+      steps += data.chunk?.fnArray?.length ?? 0;
+      if (steps > MAXIMUM_STEPS) {
+        reject(new CodecError('tooLarge', 'This PDF page has too many parts to draw.'));
+      }
+      // Every picture of the page stays here until the page is drawn.
+      pictureBytes += receivedPictureBytes(data);
+      if (pictureBytes > MAXIMUM_PAGE_PICTURE_BYTES) tooMuch();
+    });
     port.addEventListener('error', () => reject(new Error('The PDF reader did not start.')));
   });
 
   try {
+    await Promise.race([stopped, started]);
     return await Promise.race([stopped, draw(pdfjs, port, data, pageIndex)]);
   } catch (error) {
     if (error instanceof pdfjs.PasswordException) throw lockedPdf(error);
@@ -100,6 +106,47 @@ export async function openPdf(data: Uint8Array, pageIndex = 0): Promise<OpenedPd
     // pdf.js would first wait for the work in hand, which may never end.
     port.terminate();
   }
+}
+
+/** What arrives from the worker: pdf.js's own messages, and the notes of pdfWorker.ts. */
+interface FromWorker {
+  readonly webpaint?: PdfWorkerNote['webpaint'];
+  readonly action?: string;
+  readonly data?: unknown;
+  readonly chunk?: { fnArray?: unknown[]; argsArray?: unknown[] };
+}
+
+/**
+ * All decoded pictures of one page together: the largest single one and a quarter
+ * more. Safari gives up not far above this.
+ */
+const MAXIMUM_PAGE_PICTURE_BYTES = MAXIMUM_PICTURE_PIXELS * 5;
+
+const pictureBytes = (value: unknown): number => {
+  if (value === null || typeof value !== 'object') return 0;
+  const { data, bitmap, width, height } = value as {
+    data?: { byteLength?: unknown };
+    bitmap?: unknown;
+    width?: unknown;
+    height?: unknown;
+  };
+  if (typeof data?.byteLength === 'number') return data.byteLength;
+  return bitmap && typeof width === 'number' && typeof height === 'number' ? width * height * 4 : 0;
+};
+
+/**
+ * The pixels pdf.js just handed over. A picture comes as an object of its own, or,
+ * when it was written into the drawing commands, as an argument of a step.
+ */
+function receivedPictureBytes({ action, data, chunk }: FromWorker): number {
+  let bytes = 0;
+  if ((action === 'obj' || action === 'commonobj') && Array.isArray(data)) {
+    bytes += pictureBytes(data.at(-1));
+  }
+  for (const args of chunk?.argsArray ?? []) {
+    if (Array.isArray(args)) bytes += pictureBytes(args[0]);
+  }
+  return bytes;
 }
 
 async function draw(

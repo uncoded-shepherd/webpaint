@@ -14,6 +14,7 @@ export const newStore = (settings: Partial<ToolSettings> = {}) =>
 export function newContext(store = newStore()): CommandContext {
   const done = () => vi.fn(() => Promise.resolve());
   const actions: AppActions = {
+    kept: { remove: done() },
     files: {
       newDocument: vi.fn(),
       open: vi.fn(),

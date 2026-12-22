@@ -62,7 +62,12 @@ type site struct {
 	policy   *policy
 	files    map[string]*file
 	notFound []byte
-	stall    time.Duration
+	// stall is how long a download may stand still while the port is
+	// crowded, calmStall while it is not. crowded is set once, before the
+	// port opens; without it every moment counts as calm.
+	stall     time.Duration
+	calmStall time.Duration
+	crowded   func() bool
 }
 
 func newSite(dist fs.FS, headers []byte) (*site, error) {
@@ -70,7 +75,7 @@ func newSite(dist fs.FS, headers []byte) (*site, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &site{policy: policy, files: map[string]*file{}, stall: stallTimeout}
+	s := &site{policy: policy, files: map[string]*file{}, stall: stallTimeout, calmStall: calmStallTimeout}
 	compressed := map[string]bool{}
 
 	err = fs.WalkDir(dist, ".", func(name string, entry fs.DirEntry, err error) error {
@@ -250,8 +255,9 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // sendFile copies a file out a chunk at a time. Each chunk gets its own
-// deadline: a client that takes nothing for s.stall is dropped then, not at
+// deadline: a client that takes nothing for too long is dropped then, not at
 // the end of the write timeout, and its place goes to someone who is waiting.
+// How long that is depends on whether anyone is likely to be waiting.
 func (s *site) sendFile(w http.ResponseWriter, r *http.Request, v *variant) {
 	w.Header().Set("Content-Length", strconv.FormatInt(v.size, 10))
 	w.WriteHeader(http.StatusOK)
@@ -268,7 +274,11 @@ func (s *site) sendFile(w http.ResponseWriter, r *http.Request, v *variant) {
 			// Short of the promised length, net/http drops the connection.
 			return
 		}
-		deadline := time.Now().Add(s.stall)
+		patience := s.calmStall
+		if s.crowded != nil && s.crowded() {
+			patience = s.stall
+		}
+		deadline := time.Now().Add(patience)
 		if deadline.After(end) {
 			deadline = end
 		}

@@ -1,0 +1,231 @@
+// What pdf.js may hold in memory while it reads one PDF.
+//
+// The check in pdfGuard.ts measures a file before pdf.js sees it, but pdf.js sizes
+// many things by numbers found deep inside: a picture written into the drawing
+// commands, a JPEG's own header, the row length of packed data, the table of a
+// sampled function, a font's tables, a shading's grid. No check in front can follow
+// every one of them without being a second PDF reader. They all end in the same
+// few calls, though: a typed array, an ArrayBuffer or an Array of a given length,
+// or the browser's own unpacker, which pdf.js lets run to the end of the data
+// whatever it needs of it. Those calls are counted here, inside the worker pdf.js runs in, and the one
+// that goes too far fails.
+//
+// Not counted: lists that grow one entry at a time, text, and the memory of the
+// two WebAssembly decoders. The first two are bounded by the time a page may
+// take and by the number of its drawing steps; the decoders' pictures are sized
+// in pdfGuard.ts.
+//
+// Where each kind of thing in a PDF ends up:
+// - Fonts and their tables, CMaps, color profiles: the packed part is measured in
+//   pdfGuard.ts; the tables made from it are typed arrays, counted here.
+// - Color lookup tables: 256 entries at the most, by the format.
+// - Functions: a sampled one is an Array as long as its own numbers say, counted
+//   here; a calculated one has a small stack in pdf.js.
+// - Shadings and patterns: their grids are typed arrays, counted here; the
+//   canvases they are drawn on are counted in pdf.ts.
+// - Soft masks, and pictures inside any of the above: unpacked through the calls
+//   counted here, and the pixels handed to the page are added up in pdf.ts.
+// - Type 3 glyphs and forms used many times: every use is drawing steps, which
+//   pdf.ts counts, and what a use unpacks is counted here each time.
+
+export interface ArrayLimits {
+  /** The largest single piece. */
+  readonly one: number;
+  /** All large pieces that are still in use, as far as can be told. */
+  readonly live: number;
+  /** All small pieces ever made: they cannot be followed one by one. */
+  readonly small: number;
+  /** What one packed part may unpack to in the browser's unpacker. The same as in pdfGuard.ts. */
+  readonly unpacked: number;
+}
+
+const MB = 1024 * 1024;
+/**
+ * The largest picture pdf.js is allowed (twice the largest canvas) with 16 bits for
+ * each of four channels is 512 MB in one piece. A piece that grows is made again
+ * at twice the size each time, and the old ones count until the browser has taken
+ * them back, so three times that is what one such picture can come to.
+ */
+export const PDF_ARRAY_LIMITS: ArrayLimits = {
+  one: 512 * MB,
+  live: 1536 * MB,
+  small: 512 * MB,
+  unpacked: 256 * MB,
+};
+
+/** Pieces from this size on are followed until they are let go. */
+const LARGE = 256 * 1024;
+/** Packed bytes handed to the browser's unpacker at a time: 4 MB unpacked at the most. */
+const FEED = 4096;
+/** A list entry, which is a number or a reference. */
+const BYTES_PER_ENTRY = 8;
+
+const TYPED = [
+  'Int8Array',
+  'Uint8Array',
+  'Uint8ClampedArray',
+  'Int16Array',
+  'Uint16Array',
+  'Int32Array',
+  'Uint32Array',
+  'Float16Array',
+  'Float32Array',
+  'Float64Array',
+  'BigInt64Array',
+  'BigUint64Array',
+] as const;
+
+type Scope = Record<string, unknown>;
+type Constructor = new (...args: unknown[]) => object;
+
+export class ArrayBudget {
+  private limits: ArrayLimits;
+  private readonly refuse: () => void;
+  private live = 0;
+  private small = 0;
+  private over = false;
+  // Tells when a piece is gone without holding on to it. A weak reference would
+  // keep every piece until the running task ends, which can be a whole page.
+  private readonly gone = new FinalizationRegistry<number>((bytes) => (this.live -= bytes));
+
+  constructor(limits: ArrayLimits, refuse: () => void) {
+    this.limits = limits;
+    this.refuse = refuse;
+  }
+
+  /** Before the piece is made. Throws when it is one too many. */
+  charge(bytes: number): void {
+    if (!(bytes >= 0)) return;
+    if (bytes < LARGE) {
+      this.small += bytes;
+      if (this.small > this.limits.small) this.fail();
+      return;
+    }
+    // What was let go a moment ago may still be counted: the limits leave room for that.
+    if (bytes > this.limits.one || this.live + bytes > this.limits.live) this.fail();
+  }
+
+  /** After it was made. */
+  follow(piece: object, bytes: number): void {
+    if (!(bytes >= LARGE)) return;
+    this.gone.register(piece, bytes);
+    this.live += bytes;
+  }
+
+  /** A piece the browser's unpacker made, of whatever size, and all of its part so far. */
+  unpacked(piece: Uint8Array, soFar: number): void {
+    if (soFar > this.limits.unpacked || this.live + piece.byteLength > this.limits.live)
+      this.fail();
+    this.gone.register(piece, piece.byteLength);
+    this.live += piece.byteLength;
+  }
+
+  private fail(): never {
+    if (!this.over) {
+      this.over = true;
+      this.refuse();
+    }
+    // Whatever catches this, every later piece fails the same way.
+    this.limits = { one: -1, live: -1, small: -1, unpacked: -1 };
+    throw new RangeError('This PDF needs more memory than a page may take.');
+  }
+}
+
+/** What a constructor is about to allocate, in elements. Views of existing memory are free. */
+function requested(first: unknown, isBuffer: (value: unknown) => boolean): number {
+  if (typeof first === 'number') return first;
+  if (first === null || typeof first !== 'object' || isBuffer(first)) return 0;
+  const { length } = first as { length?: unknown };
+  return typeof length === 'number' ? length : 0;
+}
+
+/**
+ * Replaces the array constructors of `scope` with ones that ask the budget first.
+ * Must run before pdf.js is loaded, so that pdf.js finds these.
+ */
+export function limitArrays(scope: Scope, budget: ArrayBudget): void {
+  const NativeBuffer = scope['ArrayBuffer'] as Constructor;
+  const NativeShared = scope['SharedArrayBuffer'] as Constructor | undefined;
+  const isBuffer = (value: unknown): boolean =>
+    value instanceof NativeBuffer || (NativeShared !== undefined && value instanceof NativeShared);
+
+  const counted = (Native: Constructor, bytesPerElement: number): Constructor => {
+    const Counted = class extends Native {
+      constructor(...args: unknown[]) {
+        const bytes = requested(args[0], isBuffer) * bytesPerElement;
+        budget.charge(bytes);
+        super(...args);
+        budget.follow(this, bytes);
+      }
+
+      // Arrays that arrive in a message were made by the browser, not by this class.
+      static override [Symbol.hasInstance](value: unknown): boolean {
+        return value instanceof Native;
+      }
+    };
+    Object.defineProperty(Counted, 'name', { value: Native.name });
+    return Counted;
+  };
+
+  for (const name of TYPED) {
+    const Native = scope[name] as (Constructor & { BYTES_PER_ELEMENT: number }) | undefined;
+    if (Native) scope[name] = counted(Native, Native.BYTES_PER_ELEMENT);
+  }
+  scope['ArrayBuffer'] = counted(NativeBuffer, 1);
+
+  type Unpacker = new (format: string) => {
+    readable: ReadableStream<Uint8Array>;
+    writable: WritableStream;
+  };
+  const NativeUnpacker = scope['DecompressionStream'] as Unpacker | undefined;
+  if (NativeUnpacker) {
+    const Native = NativeUnpacker;
+    scope['DecompressionStream'] = class DecompressionStream {
+      readonly readable: ReadableStream<Uint8Array>;
+      readonly writable: WritableStream;
+
+      constructor(format: string) {
+        const native = new Native(format);
+        const feed = native.writable.getWriter();
+        let soFar = 0;
+        // Fed a little at a time, and no faster than the result is taken: given all
+        // of the data at once, the browser unpacks all of it before anyone can count.
+        this.writable = new WritableStream<Uint8Array>({
+          async write(data) {
+            for (let at = 0; at < data.byteLength; at += FEED) {
+              await feed.ready;
+              feed.write(data.subarray(at, at + FEED)).catch(() => undefined);
+            }
+          },
+          close: () => feed.close(),
+          abort: (reason) => feed.abort(reason),
+        });
+        // The reader is only handed the next piece once this one has been counted.
+        this.readable = native.readable.pipeThrough(
+          new TransformStream<Uint8Array, Uint8Array>({
+            transform(piece, controller) {
+              soFar += piece.byteLength;
+              budget.unpacked(piece, soFar);
+              controller.enqueue(piece);
+            },
+          }),
+        );
+      }
+    };
+  }
+
+  // Array is also called without "new", which a class does not allow. Sharing the
+  // prototype keeps every list a plain one.
+  const NativeArray = scope['Array'] as Constructor & { prototype: object };
+  const CountedArray = function (this: unknown, ...args: unknown[]): object {
+    const entries = args.length === 1 && typeof args[0] === 'number' ? args[0] : 0;
+    const bytes = entries * BYTES_PER_ENTRY;
+    budget.charge(bytes);
+    const list = Reflect.construct(NativeArray, args, new.target ?? NativeArray) as object;
+    budget.follow(list, bytes);
+    return list;
+  };
+  Object.setPrototypeOf(CountedArray, NativeArray);
+  CountedArray.prototype = NativeArray.prototype;
+  scope['Array'] = CountedArray;
+}

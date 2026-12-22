@@ -241,7 +241,13 @@ didn't come from a PDF exports as one page at one point per pixel.
 **[WEB] Crash recovery:** the current document autosaves to IndexedDB in the
 user's own browser every few seconds while it has unsaved changes, and is
 offered for restore on the next visit. This is recovery, not saving. It stays in
-the browser and is cleared when the user saves or discards.
+the browser. A save does not clear it, because a download can fail without the
+page hearing of it; an export never counts as a save. The copy goes when the
+page is closed with nothing unsaved, when another document replaces it, when the
+user discards it, or seven days after it was made. Help has an action that
+removes everything kept in the browser (copies, signatures, recent colors). A
+signature is kept only when the user turns that on. The page title is the app
+name and the unsaved mark, never the file name.
 
 **Unsaved-changes guard:** `beforeunload` prompts if there are changes since the
 last download.

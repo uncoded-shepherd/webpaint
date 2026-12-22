@@ -18,6 +18,9 @@ const shot = {
   ],
 } as const;
 
+/** The name of the document, in the app's own bar. */
+const named = (app: AppPage) => app.page.locator('.document-title');
+
 async function openShot(app: AppPage, name = 'Screenshot 1.png') {
   await app.openFile({
     name,
@@ -33,7 +36,7 @@ test('A screenshot is opened, drawn on, undone and downloaded as PNG', async ({ 
   expect(await app.pixel(130, 70)).toEqual(BLUE);
   expect(await app.pixel(100, 10)).toEqual(WHITE);
   expect(await app.undoDepth()).toBe(0);
-  expect(await app.page.title()).toContain('Screenshot 1');
+  await expect(named(app)).toHaveText('Screenshot 1');
 
   await app.press('p');
   await app.drag([
@@ -173,7 +176,7 @@ test('Every format on offer is what it says, and opens again', async ({ app, bro
     // AVIF is written by us, but not every browser can read it.
     if (format === 'AVIF' && browserName !== 'chromium') continue;
     await app.openFile({ name: `again.${extension}`, mimeType: '', buffer: file.bytes });
-    await expect(app.page, format).toHaveTitle(/again/);
+    await expect(named(app), format).toHaveText('again');
     await expect(app.page.getByRole('alert')).toBeEmpty();
     const { width, height } = await app.size();
     if (format === 'ICO') expect(width).toBe(height);
@@ -181,7 +184,7 @@ test('Every format on offer is what it says, and opens again', async ({ app, bro
     expect(alpha, format).toBe(255);
     expect(red, format).toBeGreaterThan(200);
     await openShot(app, 'all.png');
-    await expect(app.page).toHaveTitle(/all/);
+    await expect(named(app)).toHaveText('all');
   }
 });
 
@@ -236,15 +239,12 @@ test('A PDF: sign page 2, and pages 1 and 3 come out as they were', async ({ app
   expect(saved.bytes.includes(pdf.streams[0]!), 'page 1').toBe(true);
   expect(saved.bytes.includes(pdf.streams[2]!), 'page 3').toBe(true);
   await app.openFile({ name: 'again.pdf', mimeType: '', buffer: saved.bytes });
-  await expect(app.page).toHaveTitle(/again/);
+  await expect(named(app)).toHaveText('again');
   expect(await app.size()).toEqual({ width: 400, height: 200 });
   await expect(pages).toContainText('Page 1 of 3');
 });
 
-test('Work left behind by a crash is offered back, and forgotten once saved', async ({
-  app,
-  context,
-}) => {
+test('Work left behind by a crash is offered back, to one page only', async ({ app, context }) => {
   await openShot(app, 'lost.png');
   await app.press('p');
   await app.drag([
@@ -273,8 +273,7 @@ test('Work left behind by a crash is offered back, and forgotten once saved', as
   await expect(third.page.getByRole('dialog')).toHaveCount(0);
   await third.page.close();
 
-  await again.download(() => again.press('ControlOrMeta+s'));
-  await expect.poll(() => drafts(again)).toBe(0);
+  expect(await drafts(again), 'the copy is now the copy of this page').toBe(1);
 });
 
 /** The copy is made every few seconds, and at once when the page is put away. */
@@ -406,7 +405,7 @@ for (const how of ['drop', 'paste'] as const) {
     );
     if (how === 'drop') {
       // Not a picture to lay on this one: a file to open.
-      await expect(app.page).toHaveTitle(/scan/);
+      await expect(named(app)).toHaveText('scan');
     } else {
       await expect(app.page.getByTestId('region')).toHaveText(/ × /);
     }

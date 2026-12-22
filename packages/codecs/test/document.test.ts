@@ -293,6 +293,48 @@ describe('a hostile archive', () => {
   });
 });
 
+describe('text boxes that ask for more memory than a picture may', () => {
+  const sized = (count: number, width: number, height: number) =>
+    withMetadata(withText, (metadata) => {
+      const [one] = metadata['textObjects'] as Record<string, unknown>[];
+      metadata['textObjects'] = Array.from({ length: count }, (_, i) => ({
+        ...one,
+        id: `box ${i}`,
+        frame: { x: 0, y: 0, width, height },
+      }));
+    });
+  const flat = async (data: Uint8Array) => {
+    const opened = await readDocument(data);
+    expect(opened.textObjects).toEqual([]);
+    expect(opened.canvas.equals(p.rgb), 'the finished picture, text drawn on').toBe(true);
+    expect(opened.hasFlattenedText).toBe(true);
+    expect(opened.metadata?.foreground).toEqual(plain.foreground);
+  };
+
+  it('64 boxes of 8192 by 4096 are flattened', async () => {
+    await flat(await sized(64, 8192, 4096));
+  });
+  it('one box of 20000 by 20000 is flattened', async () => {
+    await flat(await sized(1, 20_000, 20_000));
+  });
+  it('boxes are counted together, up to 16 megapixels on a small picture', async () => {
+    const kept = await readDocument(await sized(4, 2048, 2048));
+    expect(kept.textObjects).toHaveLength(4);
+    expect(kept.hasFlattenedText).toBe(false);
+    await flat(await sized(5, 2048, 2048));
+  });
+  it('says nothing about text that was never there or is in order', async () => {
+    expect((await readDocument(await writeDocument(plain))).hasFlattenedText).toBe(false);
+    expect((await readDocument(await writeDocument(withText))).hasFlattenedText).toBe(false);
+    const none = await changed(plain, (files) => delete files['document.json']);
+    expect((await readDocument(none)).hasFlattenedText).toBe(false);
+  });
+  it('says so when the text is dropped for any other reason', async () => {
+    const lost = await changed(withText, (files) => delete files['base.png']);
+    expect((await readDocument(lost)).hasFlattenedText).toBe(true);
+  });
+});
+
 describe('the writer', () => {
   it("enforces the reader's limits", async () => {
     const boxes = Array.from({ length: 1025 }, (_, i) => box(`${i}`));

@@ -391,6 +391,7 @@ test('A signature is drawn, kept, put on the page in Color 1 and deleted', async
     await page.mouse.move(pad.x + 40 + i * 15, pad.y + 75 + 40 * Math.sin(i));
   }
   await page.mouse.up();
+  await dialog.getByRole('checkbox', { name: 'Keep it in this browser for next time' }).check();
   await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
   await expect(dialog).toBeHidden();
   const region = page.getByTestId('region');
@@ -499,6 +500,7 @@ test('The signature dialog: three ways in, a photo, and ink that can be seen', a
   // White ink is no ink on paper.
   await page.getByRole('button', { name: '#FFFFFF', exact: true }).click();
   await page.getByRole('button', { name: 'Signature', exact: true }).click();
+  await dialog.getByRole('checkbox', { name: 'Keep it in this browser for next time' }).check();
   await importPhoto('rgb(240 240 240)', 'rgb(30 30 60)');
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId('region')).toHaveText(/ × /);
