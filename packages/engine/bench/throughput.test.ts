@@ -83,6 +83,64 @@ describe('The throughput guards of the reference', () => {
   });
 });
 
+describe('Gestures on large canvases', () => {
+  it('Shape preview redraws without copying the whole canvas each time', () => {
+    let engine: PaintEngine;
+    const ms = bestOf(
+      '60 shape previews, 2000x1500',
+      5,
+      () => {
+        engine.beginStroke(point(100, 100));
+        for (let i = 0; i < 60; i++) engine.continueStroke(point(200 + i * 20, 200 + i * 15));
+        engine.endStroke();
+      },
+      () => {
+        engine = new PaintEngine(new Bitmap(2000, 1500), {
+          settings: { tool: 'shape', shapeKind: 'ellipse', brushSize: 4 },
+        });
+      },
+    );
+    expect(ms).toBeLessThan(900);
+  });
+
+  it.each(['highlighter', 'clone', 'soften'] as const)(
+    'A %s stroke on an 8K canvas costs what it paints, not what the canvas holds',
+    (kind) => {
+      let engine: PaintEngine;
+      const ms = bestOf(
+        `300 ${kind} moves, 7680x4320`,
+        3,
+        () => {
+          for (let i = 0; i < 300; i++) engine.continueStroke(point(1000 + i * 4, 1000 + (i % 7)));
+        },
+        () => {
+          engine = new PaintEngine(new Bitmap(7680, 4320), {
+            settings: {
+              tool: kind === 'highlighter' ? kind : 'clone',
+              cloneMode: kind === 'soften' ? 'soften' : 'clone',
+              brushSize: 24,
+            },
+          });
+          engine.setCloneSource(point(3000, 3000));
+          engine.beginStroke(point(1000, 1000));
+        },
+      );
+      expect(ms).toBeLessThan(120);
+    },
+  );
+
+  it('Dragging a spotlight on a 4K canvas repaints only what changed', () => {
+    const engine = new PaintEngine(new Bitmap(3840, 2160), { settings: { tool: 'spotlight' } });
+    engine.beginStroke(point(1000, 600));
+    engine.continueStroke(point(1200, 800));
+    let i = 0;
+    const ms = bestOf('spotlight move, 4K, 600x400', 50, () => {
+      engine.continueStroke(point(1600 + (++i % 9), 1000 + (i % 5)));
+    });
+    expect(ms).toBeLessThan(16);
+  });
+});
+
 // ARCHITECTURE section 11. The rest of each budget (the blit, the browser) is
 // measured end to end, so these leave it room.
 describe('Budgets on a 4K canvas', () => {

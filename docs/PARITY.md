@@ -38,13 +38,13 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 - [ ] Flow shows only for spray
 - [x] Highlighter: arming raises a smaller size to 4 and gives it back on leaving (web/editorStore)
 - [ ] Highlighter: overlapping passes within one stroke never darken; opacity 0.05 to 1; preset inks
-- [ ] Clone: click sets the source, drag paints; the offset is aligned across strokes
+- [x] Clone: click sets the source, drag paints; the offset is aligned across strokes (effects)
 - [ ] Clone: reads the canvas from before the stroke, skips sources off the canvas, honors the selection, opacity 0.1 to 1
-- [ ] Soften: second mode of the Clone cell; holding still changes nothing more; strength 0.15 to 0.85
+- [x] Soften: second mode of the Clone cell; holding still changes nothing more; strength 0.15 to 0.85 (effects)
 - [x] Eraser: paints Colour 2, and Colour 1 with the right button (paintEngine)
 - [ ] Shape: `U` arms it, `A` arms it with Arrow, `Alt+1` to `Alt+9` pick the first nine
 - [ ] Text: see section 6
-- [ ] Step badge: 1, 2, 3 in Colour 1 with a contrasting numeral, sized by the brush size
+- [x] Step badge: 1, 2, 3 in Colour 1 with a contrasting numeral, sized by the brush size (shapes)
 - [ ] Step badge: the options set the next number and restart at 1
 - [x] Fill: iterative scanline fill; the UI tolerance stops at 32; a fill with the color already there does nothing (raster, tools, paintEngine)
 - [x] Eyedropper: Colour 1, or Colour 2 with the right button; never an undo step (paintEngine)
@@ -52,8 +52,8 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 - [ ] Select: rectangle, ellipse and lasso
 - [ ] Select: Instant Alpha with a tolerance; `Shift` adds, `Alt` subtracts; Make transparent applies it
 - [ ] The marching ants follow the pixel mask
-- [ ] Pixelate: block size 4 to 48
-- [ ] Spotlight: dims the outside 10 to 90% (default 45%), 10 px corner radius, keeps alpha, ignores drags under 8 px
+- [x] Pixelate: block size 4 to 48 (effects)
+- [x] Spotlight: dims the outside 10 to 90% (default 45%), 10 px corner radius, keeps alpha, ignores drags under 8 px (effects)
 - [x] Every tool has its own key and is armed by it (tools, web/commands)
 
 Selections and floating content:
@@ -66,14 +66,14 @@ Selections and floating content:
 
 ## 4. Shapes
 
-- [ ] All 15: line, curve, arrow, rectangle, rounded rectangle, ellipse, triangle, right triangle, diamond, pentagon, hexagon, five-point star, six-point star, speech bubble, polygon
-- [ ] Curve: chord, then a bend that lies on the curve (raster has the curve; the tool is missing)
+- [x] All 15: line, curve, arrow, rectangle, rounded rectangle, ellipse, triangle, right triangle, diamond, pentagon, hexagon, five-point star, six-point star, speech bubble, polygon (shapes)
+- [x] Curve: chord, then a bend that lies on the curve (shapes)
 - [ ] Polygon: a corner per click, closes on the first corner or `Enter`; under 3 corners leaves nothing
 - [ ] Pending shapes: no undo step until finished, then exactly one; `Escape` leaves no trace; any other action commits
-- [ ] The speech bubble's outline is open where the tail joins
-- [ ] Regular shapes stretch with the drag rect
-- [ ] Options: weight, solid/dashed/dotted, outline/fill/both, corner radius, Edges
-- [ ] Colors: outline, fill and both use the pair as in the spec; right-drag swaps it
+- [x] The speech bubble's outline is open where the tail joins (shapes)
+- [x] Regular shapes stretch with the drag rect (tools, shapes)
+- [x] Options: weight, solid/dashed/dotted, outline/fill/both, corner radius, Edges (shapes)
+- [x] Colors: outline, fill and both use the pair as in the spec; right-drag swaps it (shapes)
 - [ ] `Shift`: 45-degree lines, squares, circles
 
 ## 5. Color
@@ -188,7 +188,15 @@ Beyond the lines marked [WEB] in the spec:
 - **The last gap of a brush stroke** is drawn once, on release. The reference draws it again, which darkens the end of a translucent stroke.
 - **A press while a stroke is open** (the release was lost) lands that stroke where it was. The reference also draws a line to the new press.
 - **Settings are read at the press.** Changing them during a stroke affects the next one.
-- **The undo budget** follows the canvas like the reference's (12 canvases, 32 to 256 MB). A step that replaces the whole canvas holds one canvas and not two.
+- **A drag that ends where it began** draws nothing for a shape and for Pixelate. The reference leaves a dot, and a step in the history.
+- **A translucent shape is one tone.** The reference darkens it where its pieces overlap: corners, dots along a dashed line, the arrow's head.
+- **Dashes run on** round corners, along curves and along ellipses, and an arrow's shaft takes them. The reference starts the pattern again at every short piece, so a dashed curve looks solid.
+- **Smooth edges** also cover curves, ellipses, rounded corners and shapes with no outline.
+- **A shape with no outline fills the whole drag.** The reference leaves a margin as wide as the brush, and nothing at all with a large one.
+- **A fill always meets its outline**, also with thick and rounded ones.
+- **A polygon closes from its last corner.** With `Enter`, the reference also keeps the side that was following the pointer.
+- **A badge dropped off the canvas** uses up no number.
+- **The undo budget** follows the canvas like the reference's (12 canvases, 32 to 256 MB). A step that changes the whole canvas holds one canvas and not two.
 
 ## Not ported
 
