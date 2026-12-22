@@ -59,10 +59,14 @@ let asked: Request[];
 const network = vi.fn((request: Request) => Promise.resolve(new Response(`net ${request.url}`)));
 const worker = {
   registration: { scope: HOME, installing: null, waiting: null },
-  clients: { claim: vi.fn(() => Promise.resolve()) },
+  clients: {
+    claim: vi.fn(() => Promise.resolve()),
+    matchAll: () => Promise.resolve(pages),
+  },
   skipWaiting: vi.fn(() => Promise.resolve()),
 } as Record<string, unknown>;
 const locks: { name: string }[] = [];
+const pages: { url: string }[] = [];
 
 type Handler = (event: object) => void;
 async function send(kind: string, event: object = {}): Promise<void> {
@@ -93,6 +97,7 @@ beforeEach(async () => {
   stores = new Map();
   asked = [];
   locks.length = 0;
+  pages.length = 0;
   network.mockClear();
   vi.stubGlobal('self', worker);
   vi.stubGlobal('__BUILD_LIST__', list);
@@ -237,10 +242,21 @@ describe('Tidying up', () => {
   });
 
   it('Takes the older build, and nothing of anybody else', async () => {
-    await send('onactivate');
+    await say('tidy');
     expect([...stores.keys()]).toEqual([
       ...['app:offline:/app/:one', 'app:offline:/other/:zero', 'somebody else'],
     ]);
+  });
+
+  it('Waits for a page that is still loading, and does nothing on taking over', async () => {
+    pages.push({ url: `${HOME}healthz` });
+    pages.push({ url: `${HOME}?from=somewhere` });
+    await send('onactivate');
+    await say('tidy');
+    expect(stores.has(older)).toBe(true);
+    locks.push({ name: 'app:offline:/app/:one:page' });
+    await say('tidy');
+    expect(stores.has(older)).toBe(false);
   });
 
   it('Waits for the pages that still need it', async () => {

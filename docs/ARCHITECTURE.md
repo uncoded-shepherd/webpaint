@@ -258,7 +258,8 @@ SHA-256, so a file that changes on its way to the browser is not kept.
   "Reload to update" in the status bar lets it take over; with unsaved work there is
   no button. If all tabs are closed, it takes over by itself.
 - **Two versions at once.** Each build has a cache of its own, and each open page holds
-  a lock with its build's name. A cache is deleted when its lock is free, so an older
+  a lock with its build's name. A cache is deleted when its lock is
+  free and no page is still loading, so an older
   tab can still load its later files from it after the server has dropped them.
 - **The page and the worker know their build** by a hash over all the files, which the
   build step writes into both.

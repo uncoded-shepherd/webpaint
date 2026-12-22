@@ -268,6 +268,7 @@ test.describe('After one visit', () => {
     context,
     site,
     mayFail,
+    browserName,
   }) => {
     await visit(page, site);
     mayFail.now = true;
@@ -291,6 +292,8 @@ test.describe('After one visit', () => {
     await goOffline(context, site, mayFail);
     expect((await get('notices.txt'))[1]).toMatch(/licen[sc]e/i);
     for (const path of ['healthz', 'some/page', 'assets/other.js', 'index.html', 'sw.js']) {
+      // Without a network Firefox shows what its own cache has, and that has these two.
+      if (/^(?:index|sw)\./.test(path) && browserName === 'firefox') continue;
       expect(await get(path), path).toBe('no network');
     }
     await get('');
@@ -554,8 +557,16 @@ test.describe('A new version', () => {
       await goOnline(context, site, 'next');
       await page.close();
       const later = await context.newPage();
-      await open(later, site.url);
-      await expect(updateButton(later)).toBeVisible();
+      // WebKit may have found it before the first tab closed. Then this one finds the
+      // new version in charge, at the latest when it loads again.
+      await expect(async () => {
+        await open(later, site.url);
+        await expect
+          .poll(async () => (await updateButton(later).count()) > 0 || (await isNext(later)), {
+            timeout: 5000,
+          })
+          .toBe(true);
+      }).toPass();
     });
   }
 

@@ -26,7 +26,10 @@ interface WorkerScope {
   onfetch: (event: Fetching) => void;
   onmessage: (event: Asking) => void;
   readonly registration: ServiceWorkerRegistration;
-  readonly clients: { claim(): Promise<void> };
+  readonly clients: {
+    claim(): Promise<void>;
+    matchAll(options: { includeUncontrolled: true }): Promise<readonly { readonly url: string }[]>;
+  };
   skipWaiting(): Promise<void>;
 }
 const scope = self as unknown as WorkerScope;
@@ -156,9 +159,14 @@ async function tidy(): Promise<void> {
   const { installing, waiting } = scope.registration;
   // One of the caches is theirs. The next page tidies up.
   if (installing || waiting) return;
+  const pages = (await scope.clients.matchAll({ includeUncontrolled: true })).filter(
+    ({ url }) => new URL(url).pathname === home.pathname,
+  );
   const { held = [] } = await navigator.locks.query();
-  const inUse = new Set(held.map(({ name }) => name));
-  for (const name of names) if (!inUse.has(pageLock(name))) await caches.delete(name);
+  const inUse = held.map(({ name }) => name).filter((name) => name?.startsWith(ours));
+  // A page that has no lock yet is still loading, and may be an old one.
+  if (inUse.length < pages.length) return;
+  for (const name of names) if (!inUse.includes(pageLock(name))) await caches.delete(name);
 }
 
 /** The app's page, unless parts of the build are gone: then the server's own page has to do. */
@@ -192,7 +200,9 @@ scope.oninstall = (event) => {
 
 scope.onactivate = (event) => {
   // Also the page that installed it, or going offline would need a second visit.
-  event.waitUntil(scope.clients.claim().then(tidy));
+  // Nothing is deleted here: a page may be on its way with the older build's address
+  // of its script in it. Pages ask for that once they run.
+  event.waitUntil(scope.clients.claim());
 };
 
 scope.onfetch = (event) => {
