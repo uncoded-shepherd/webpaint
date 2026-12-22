@@ -770,6 +770,10 @@ input[type='range']:focus-visible {
 .shapes > .choice-item {
   min-height: 32px;
 }
+.choice-word {
+  font-size: 11px;
+  line-height: 14px;
+}
 .choice-item > input {
   position: absolute;
   inset: 0;
@@ -929,6 +933,27 @@ input[aria-invalid='true'] {
   background: var(--panel);
   box-shadow: var(--shadow);
   transform: translateX(-50%);
+}
+
+/* The tool a key has armed, by name: the eyes are on the picture and not on the rail. */
+.tool-note {
+  position: absolute;
+  z-index: 9;
+  top: 16px;
+  right: 8px;
+  left: 8px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.tool-note > span {
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-size: 15px;
+  font-weight: 600;
 }
 
 /* Status bar */
@@ -1279,10 +1304,10 @@ input[aria-invalid='true'] {
     box-shadow: var(--shadow);
   }
   /* Low until more is asked for: the picture under it is what the size is chosen for. */
-  .options[data-folded] > :nth-child(n + 3):not(.hint) {
+  .options[data-folded] > :nth-child(n + 3):not(.hint, .unfolded) {
     display: none;
   }
-  .options:has(> :nth-child(n + 3):not(.hint)) .fold {
+  .options:has(> :nth-child(n + 3):not(.hint, .unfolded)) .fold {
     display: block;
   }
   .picker,
@@ -1320,6 +1345,14 @@ input[aria-invalid='true'] {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .tool-note > span {
+    animation: appear 120ms ease-out;
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
   .swatch,
   .icon-button,
   .button {

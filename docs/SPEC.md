@@ -68,9 +68,17 @@ modes, brush engines, accounts, cloud storage, telemetry.
 | `K` | Fill | Iterative scanline flood fill. The UI tolerance runs 0–32 per channel; the engine accepts 0–255. Filling with the colour already there is a no-op. |
 | `I` | Eyedropper | Samples into Colour 1, or Colour 2 with the right button. **Hold `Alt` with any tool** to sample without switching. Never enters undo. |
 | **Select & effects** | | |
-| `M` | Select | Modes: rectangle, ellipse, lasso, **Instant Alpha** (select a connected colour with a tolerance; `Shift`-click adds, `Alt`-click subtracts; **Make transparent** applies it). Marching ants follow the actual pixel mask. |
+| `M` | Select | Modes: rectangle, ellipse, lasso, **Magic wand** (Instant Alpha in the reference: select a connected colour with a tolerance; `Shift`-click adds, `Alt`-click subtracts; **Make transparent** applies it). Marching ants follow the actual pixel mask. |
 | `R` | Pixelate | Mosaic with block size 4–48. Label it as obscuring, not redaction. |
 | `S` | Spotlight | Drag a box and the outside dims by 10–90% (default 45%). Corner radius 10px. It **scales colour channels instead of compositing black**, so alpha survives. Drags under 8px in either dimension do nothing. |
+
+**[WEB]** A row of icons in the options says the name of the chosen one beside its
+label, and each icon has its name as a tooltip. The four modes of Select have a word
+below the icon as well: Box, Oval, Lasso, Wand. The panel of the Magic wand has Make
+transparent from the start, off until something is selected, and says so.
+
+**[WEB]** When a key arms another tool or mode, its name shows over the canvas for
+about a second, and a screen reader hears it once. A click on the rail does without.
 
 **[WEB]** Until the user picks one, the size of the brush, spray can, highlighter,
 eraser, outline, badge and text follows the picture that is opened or made: 2px and 36pt
@@ -164,7 +172,7 @@ transparent), trim borders (`Mod+Shift+T`, tolerance 6/255 by default).
 
 - **Remove Background**: flood selection seeded from all four corners (tolerance
   24), made transparent. It **declines with an explanation** when the edges are
-  one region with the middle, and points the user to Instant Alpha. Port it exactly
+  one region with the middle, and points the user to the Magic wand. Port it exactly
   from the reference and read `reference/.../docs/BACKGROUND_REMOVAL.md`.
 - A size change is **one undo step**, like any other edit, and the steps before it
   survive (as in the reference).

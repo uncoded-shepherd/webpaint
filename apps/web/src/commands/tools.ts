@@ -1,5 +1,13 @@
 import type { CloneMode, ToolKind } from '@app/engine';
-import { TOOL_GROUPS, TOOL_INFO, sizeKeyOf, sizeOf, steppedBrushSize } from '@app/engine';
+import {
+  SELECTION_NAMES,
+  SHAPE_NAMES,
+  TOOL_GROUPS,
+  TOOL_INFO,
+  sizeKeyOf,
+  sizeOf,
+  steppedBrushSize,
+} from '@app/engine';
 import type { AppState, EditorStore } from '../state/store.ts';
 import type { Command, CommandContext } from './command.ts';
 import { pickShape } from './shape.ts';
@@ -9,6 +17,16 @@ function arm({ store, actions }: CommandContext, tool: ToolKind): boolean {
   if (store.engine.settings.tool !== tool) store.noteChange(store.engine.commitPendingShape());
   store.selectTool(tool);
   return true;
+}
+
+/** The armed tool in words, with the mode where that decides what a drag does. */
+export function nameOfArmed(settings: AppState['settings']): string {
+  const { tool, shapeKind, selectionKind, cloneMode } = settings;
+  const { displayName } = TOOL_INFO[tool];
+  if (tool === 'clone') return cloneMode === 'soften' ? 'Soften' : displayName;
+  if (tool === 'select') return `${displayName}: ${SELECTION_NAMES[selectionKind]}`;
+  if (tool !== 'shape') return displayName;
+  return shapeKind === 'arrow' ? SHAPE_NAMES.arrow : `${displayName}: ${SHAPE_NAMES[shapeKind]}`;
 }
 
 /** Shows all the shapes at once, even where the options were closed by hand: they are the tool. */

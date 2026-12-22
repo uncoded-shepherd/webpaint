@@ -122,7 +122,7 @@ export const TOOL_INFO: Readonly<Record<ToolKind, ToolInfo>> = {
     displayName: 'Select',
     shortcut: 'm',
     tip: 'Drag a marquee',
-    choices: 'Modes: rectangle, ellipse, lasso, Instant Alpha',
+    choices: 'Modes: rectangle, ellipse, lasso, Magic wand',
   },
   pixelate: {
     displayName: 'Pixelate',
@@ -155,10 +155,10 @@ export const isRegionDrag = (tool: ToolKind): boolean =>
 export const SELECTION_KINDS = ['rectangle', 'ellipse', 'lasso', 'instantAlpha'] as const;
 export type SelectionKind = (typeof SELECTION_KINDS)[number];
 export const SELECTION_NAMES: Readonly<Record<SelectionKind, string>> = {
-  rectangle: 'Rectangular selection',
-  ellipse: 'Elliptical selection',
-  lasso: 'Lasso selection',
-  instantAlpha: 'Instant Alpha',
+  rectangle: 'Rectangle',
+  ellipse: 'Ellipse',
+  lasso: 'Lasso',
+  instantAlpha: 'Magic wand',
 };
 
 export const SHAPE_KINDS = [

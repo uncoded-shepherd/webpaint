@@ -20,7 +20,7 @@ import {
   sizeRange,
   sizeStops,
 } from '@app/engine';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { commandById } from '../commands/commands.ts';
 import { useEditor } from '../editor.ts';
 import { useAppState, useStore } from '../state/storeContext.ts';
@@ -582,17 +582,27 @@ const SELECTION_ICONS = {
   lasso: 'lasso',
   instantAlpha: 'instantAlpha',
 } as const satisfies Record<string, IconName>;
+/** Short enough to stand below the icons, all four in one row. */
+const SELECTION_WORDS = {
+  rectangle: 'Box',
+  ellipse: 'Oval',
+  lasso: 'Lasso',
+  instantAlpha: 'Wand',
+} as const;
 const SELECTION_HINTS = {
   rectangle: 'Drag a box. Drag inside it to move what it holds.',
   ellipse: 'Drag an oval. Hold Shift for a circle.',
   lasso: 'Draw round an area. It closes by itself.',
-  instantAlpha: 'Click a color to select all of it that touches. Shift adds, Alt takes away.',
+  instantAlpha:
+    'Click a color to select all of it that touches. Shift adds, Alt takes away. Then Make transparent.',
 } as const;
 
 function SelectOptions() {
   const editor = useEditor();
   const [{ selectionKind, selectionTolerance }, update] = useSettings();
   const hasSelection = useAppState((state) => state.hasSelection && !state.hasFloating);
+  const isWand = selectionKind === 'instantAlpha';
+  const reasonId = useId();
   return (
     <>
       <Choice
@@ -602,12 +612,13 @@ function SelectOptions() {
           value,
           label: SELECTION_NAMES[value],
           icon: SELECTION_ICONS[value],
+          word: SELECTION_WORDS[value],
         }))}
         onChange={(value) => {
           update({ selectionKind: value });
         }}
       />
-      {selectionKind === 'instantAlpha' && (
+      {isWand && (
         <Match
           value={selectionTolerance}
           onChange={(value) => {
@@ -616,13 +627,16 @@ function SelectOptions() {
         />
       )}
       <Hint>{SELECTION_HINTS[selectionKind]}</Hint>
-      {hasSelection && (
-        <div className="button-row">
+      {/* What the wand is for, so in its panel from the start, on a phone too. */}
+      {(hasSelection || isWand) && (
+        <div className={isWand ? 'button-row unfolded' : 'button-row'}>
           {(['edit.invertSelection', 'edit.makeTransparent'] as const).map((id) => (
             <button
               key={id}
               type="button"
               className="button"
+              disabled={!hasSelection}
+              aria-describedby={hasSelection ? undefined : reasonId}
               onClick={() => {
                 editor.run(commandById(id));
               }}
@@ -631,6 +645,11 @@ function SelectOptions() {
             </button>
           ))}
         </div>
+      )}
+      {isWand && !hasSelection && (
+        <p className="hint" id={reasonId}>
+          Select an area first
+        </p>
       )}
     </>
   );

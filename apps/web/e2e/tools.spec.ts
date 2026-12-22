@@ -68,6 +68,49 @@ for (const [where, viewport] of [
   });
 }
 
+for (const width of [390, 1440]) {
+  test(`The modes of Select have words that fit at ${width} px`, async ({ app }) => {
+    await app.page.setViewportSize({ width, height: 800 });
+    await app.press('m');
+    if (!(await options(app).isVisible())) await rail(app, 'Select').click();
+    const mode = options(app).getByRole('group', { name: 'Mode', exact: true });
+    for (const word of ['Box', 'Oval', 'Lasso', 'Wand']) {
+      const label = mode.getByText(word, { exact: true });
+      await expect(label).toBeInViewport({ ratio: 1 });
+      const fits = await label.evaluate((element) => {
+        const outer = element.parentElement!.getBoundingClientRect();
+        const inner = element.getBoundingClientRect();
+        return inner.left >= outer.left && inner.right <= outer.right;
+      });
+      expect(fits, word).toBe(true);
+    }
+    await mode.getByRole('radio', { name: 'Magic wand' }).check();
+    await expect(mode.locator('.field-value')).toHaveText('Magic wand');
+    await expect(
+      options(app).getByRole('button', { name: 'Make transparent' }),
+      'on a phone without asking for more',
+    ).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test('A key names the tool it arms over the canvas, and lets the pointer through', async ({
+  app,
+}) => {
+  const note = app.page.locator('.tool-note');
+  await expect(note).toBeEmpty();
+  await rail(app, 'Brush').click();
+  await rail(app, 'Pencil').click();
+  await expect(note).toBeEmpty();
+  await app.press('m');
+  await expect(note).toHaveText('Select: Rectangle');
+  const stage = (await app.page.locator('.stage').boundingBox())!;
+  const shown = (await note.locator('span').boundingBox())!;
+  expect(shown.y).toBeGreaterThanOrEqual(stage.y);
+  expect(Math.abs(shown.x + shown.width / 2 - stage.x - stage.width / 2)).toBeLessThan(2);
+  expect(await note.evaluate((element) => getComputedStyle(element).pointerEvents)).toBe('none');
+  await expect(note).toBeEmpty({ timeout: 3000 });
+});
+
 test('The menu has all the shapes under Shapes', async ({ app }) => {
   const { page } = app;
   await page.getByRole('menuitem', { name: 'Tools', exact: true }).click();

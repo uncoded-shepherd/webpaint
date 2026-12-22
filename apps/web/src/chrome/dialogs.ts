@@ -24,9 +24,12 @@ export interface DialogState {
   readonly busy: string | null;
   /** Something to know in passing, on the status line for a while. */
   readonly hint: string | null;
+  /** The tool a key has just armed. */
+  readonly armed: { readonly id: number; readonly name: string } | null;
 }
 
 const HINT_SHOWN_FOR = 8000;
+const ARMED_SHOWN_FOR = 1200;
 
 /** Which dialog is open, and what the app has to say. Chrome draws it. */
 export class Dialogs implements DialogActions {
@@ -37,11 +40,13 @@ export class Dialogs implements DialogActions {
     question: null,
     busy: null,
     hint: null,
+    armed: null,
   };
   private readonly listeners = new Set<() => void>();
   private answer: ((isYes: boolean | null) => void) | null = null;
   private messages = 0;
   private hintTimer: ReturnType<typeof setTimeout> | undefined;
+  private armedTimer: ReturnType<typeof setTimeout> | undefined;
 
   readonly getState = (): DialogState => this.state;
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -108,6 +113,16 @@ export class Dialogs implements DialogActions {
   /** For a hint that is no longer true. */
   unsay(hint: string): void {
     if (this.state.hint === hint) this.update({ hint: null });
+  }
+
+  /** Shows the name of a tool by the canvas for a moment. */
+  nameTool(name: string): void {
+    clearTimeout(this.armedTimer);
+    this.armedTimer = setTimeout(() => {
+      this.update({ armed: null });
+    }, ARMED_SHOWN_FOR);
+    this.messages += 1;
+    this.update({ armed: { id: this.messages, name } });
   }
 
   setBusy(busy: string | null): void {
