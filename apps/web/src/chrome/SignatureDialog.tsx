@@ -132,9 +132,13 @@ export function SignatureDialog({ onClose }: { onClose(): void }) {
           title="A photo or a scan of your signature on paper"
           onClick={() => {
             pickFile((file) => {
-              codecs.decodeImage([file]).then(take, (error: unknown) => {
-                setProblem(openingProblem(error).join(' '));
-              });
+              // The file may be the one that is too much for the browser.
+              editor.recovery
+                .keepNow()
+                .then(() => codecs.decodeImage([file]))
+                .then(take, (error: unknown) => {
+                  setProblem(openingProblem(error).join(' '));
+                });
             }, 'image/*');
           }}
         >

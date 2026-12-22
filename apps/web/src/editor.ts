@@ -63,7 +63,11 @@ export class Editor implements CommandContext {
       },
     );
     const text = this.text.editor;
-    const landAll = (): boolean => land(this);
+    const landAll = (): boolean => {
+      this.view.finishPress();
+      return land(this);
+    };
+    const keepWork = (): Promise<void> => this.recovery.keepNow();
     this.view = new CanvasView({
       store,
       text,
@@ -85,17 +89,20 @@ export class Editor implements CommandContext {
         this.view.zoomToFit();
         this.view.refreshPicture();
       },
-      keepWork: () => this.recovery.keepNow(),
+      keepWork,
       onNewDocument: () => {
         this.recovery.letGo();
       },
     });
-    this.clipboard = new Clipboard({ store, dialogs, view: this.view, land: landAll });
+    this.clipboard = new Clipboard({ store, dialogs, view: this.view, land: landAll, keepWork });
     this.recovery = new Recovery({
       store,
       dialogs,
       files: this.files,
       isBusy: () => this.view.isBusy,
+      finishPress: () => {
+        this.view.finishPress();
+      },
     });
     this.actions = {
       kept: { remove: () => this.removeKept() },

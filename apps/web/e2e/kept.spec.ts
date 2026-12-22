@@ -168,6 +168,75 @@ test('The copy outlives a save, and goes with the document or the page', async (
   await expect.poll(() => names(app)).toEqual([]);
 });
 
+/** The worker that reads files gets them, and is never heard of again. */
+const hangReader = () => {
+  const post = Worker.prototype.postMessage as (...args: unknown[]) => void;
+  Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest) {
+    const { call = '' } = message as { call?: string };
+    if (/^(?:decodeImage|openPdf|readDocument)$/.test(call)) {
+      document.documentElement.dataset['handed'] = call;
+    } else {
+      post.call(this, message, ...rest);
+    }
+  };
+};
+const HANDED = { png: 'decodeImage', pdf: 'openPdf', paste: 'decodeImage' } as const;
+
+for (const how of ['png', 'pdf', 'paste'] as const) {
+  test(`The work is kept before a file is read, and while one hangs: ${how}`, async ({
+    app,
+    context,
+  }) => {
+    const { page } = app;
+    await page.addInitScript(hangReader);
+    await page.reload();
+    await app.open();
+    await drawLine(app, 100);
+    await app.move({ x: 5, y: 200 });
+    await page.mouse.down();
+    await app.move({ x: 60, y: 200 });
+    // The button is still down.
+    await page.evaluate((kind) => {
+      const data = new DataTransfer();
+      const [start, type] =
+        kind === 'pdf'
+          ? [[0x25, 0x50, 0x44, 0x46, 0x2d], 'application/pdf']
+          : [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'image/png'];
+      data.items.add(new File([new Uint8Array(start)], 'a', { type }));
+      window.dispatchEvent(
+        kind === 'paste'
+          ? // Firefox lets no page say what is on the clipboard of such an event.
+            Object.assign(new Event('paste', { cancelable: true }), { clipboardData: data })
+          : new DragEvent('drop', { dataTransfer: data, cancelable: true }),
+      );
+    }, how);
+    // Opening takes the place of the picture. Pasting does not, and does not ask.
+    if (how === 'pdf') await page.getByRole('button', { name: 'Discard' }).press('Enter');
+    await expect(page.locator('html')).toHaveAttribute('data-handed', HANDED[how]);
+    expect(await records(app, 'recovery'), 'kept before the file was handed over').toHaveLength(1);
+    await page.mouse.up();
+
+    // The file is still being read, and the user draws on.
+    await drawLine(app, 300);
+    const before = (await records(app, 'recovery'))[0] as { savedAt?: number };
+    await keepNow(app);
+    await expect
+      .poll(async () => ((await records(app, 'recovery'))[0] as { savedAt?: number }).savedAt)
+      .toBeGreaterThan(before.savedAt!);
+    await page.close();
+
+    const { AppPage: Page } = await import('./app.ts');
+    const again = new Page(await context.newPage());
+    await again.open();
+    await offer(again).getByRole('button', { name: 'Restore' }).click();
+    for (const y of [100, 200, 300]) {
+      // The picture is made smaller to fit, so a line may be a row off.
+      const rows = () => Promise.all([y - 1, y, y + 1].map((at) => again.pixel(30, at)));
+      await expect.poll(rows).toContainEqual(BLACK);
+    }
+  });
+}
+
 test('A copy is offered for seven days and then deleted', async ({ app }) => {
   await plant(app, [
     { id: 'old', name: 'last week', age: 8 * DAY },

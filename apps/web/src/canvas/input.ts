@@ -271,15 +271,20 @@ export class PointerInput {
   /** The browser took the pointer away: keep what was drawn, as if it had been released. */
   private readonly onCancel = (event: PointerEvent): void => {
     this.touches.delete(event.pointerId);
-    if (event.pointerId !== this.activePointer) return;
+    if (event.pointerId === this.activePointer) this.finishPress();
+  };
+
+  /** Keep what was drawn. The button may still be down, but means nothing any more. */
+  finishPress(): void {
     const { mode, view } = this;
+    if (mode.kind === 'idle') return;
     this.activePointer = -1;
     this.mode = IDLE;
     this.stopSpraying();
     if (mode.kind === 'stroke') this.endStroke();
     if (mode.kind === 'text') view.textLayer?.cancel();
     this.showCursor();
-  };
+  }
 
   private endStroke(at?: PixelPoint, isConstrained = false): void {
     const { view } = this;
