@@ -12,6 +12,7 @@ import {
   rectArea,
   unionRects,
 } from '../src/index.ts';
+import { unionDirty } from '../src/pixels/geometry.ts';
 import { SprayRandom } from '../src/pixels/sprayRandom.ts';
 import { at, blockText, engineWith, hex, sameOutside } from './helpers.ts';
 
@@ -123,6 +124,11 @@ describe('Every selection and floating command, in any order', () => {
       () => engine.paste(new Bitmap(below(30) + 1, below(30) + 1, 0xff00a000)),
       () => engine.stamp(new Bitmap(below(90) + 1, below(30) + 1, 0x80000000)),
       () => engine.removeBackground().dirty,
+      () => {
+        const left = engine.removeBackground().dirty;
+        return unionDirty(left, engine.clearClosedAreas(below(2) === 0 ? somewhere() : undefined));
+      },
+      () => engine.clearClosedAreas(below(2) === 0 ? somewhere() : undefined),
       () => engine.trimBorders().dirty,
       () => (below(4) === 0 ? engine.cropToSelection().dirty : null),
       () => (below(4) === 0 ? engine.selectAll() : engine.deselect()),

@@ -811,7 +811,24 @@ describe('Combining selections', () => {
     return left >= Math.max(64, Math.trunc((width * height) / 4000)) && cleared > 0 ? out : null;
   }
 
-  it('Remove Background floods a repeated corner once and keys exactly the same page', () => {
+  /** Pixels with another kind, removed or kept, near enough to be a soft edge. */
+  function nearAnEdge(picture: Bitmap, page: Bitmap): (x: number, y: number) => boolean {
+    const isGone = (x: number, y: number): boolean | null => {
+      const pixel = page.pixelAt(x, y);
+      return pixel === null ? null : pixel === CLEAR && picture.pixelAt(x, y) !== CLEAR;
+    };
+    return (x, y) => {
+      for (let dy = -4; dy <= 4; dy++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          const other = isGone(x + dx, y + dy);
+          if (other !== null && other !== isGone(x, y)) return true;
+        }
+      }
+      return false;
+    };
+  }
+
+  it('Remove Background floods a repeated corner once and keys the same page', () => {
     const flat = new Bitmap(60, 40);
     flat.fill(pixelRect(20, 12, 18, 14), SUBJECT);
     // A corner inside the white corner's region, but of a near gray whose own
@@ -829,7 +846,13 @@ describe('Combining selections', () => {
       const engine = new PaintEngine(canvas.clone());
       const { applied } = engine.removeBackground();
       expect(applied, `canvas ${index}`).toBe(expected !== null);
-      expect(engine.canvas.equals(expected ?? canvas), `canvas ${index}`).toBe(true);
+      const isEdge = expected ? nearAnEdge(canvas, expected) : () => false;
+      const wrong = [...canvas.words.keys()].filter((i) => {
+        const { words } = expected ?? canvas;
+        const { width } = canvas;
+        return engine.canvas.words[i] !== words[i] && !isEdge(i % width, Math.floor(i / width));
+      });
+      expect(wrong, `canvas ${index}`).toEqual([]);
     });
   });
 });

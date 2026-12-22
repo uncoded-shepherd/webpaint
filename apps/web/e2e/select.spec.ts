@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import type { AppPage, At } from './app.ts';
 import { BLACK, RED, WHITE } from './app.ts';
 import { expect, test } from './fixtures.ts';
@@ -334,6 +335,151 @@ test('Remove background clears the paper, and says when there is none', async ({
   await app.menu('Image', 'Remove background');
   await expect(app.page.getByRole('alert')).toContainText('no plain background');
   expect(await app.pixel(0, 0)).toEqual(WHITE);
+});
+
+/** Two red frames on white, with white inside, after Remove background. */
+async function openFrames(app: AppPage) {
+  const frame = (x: number) => [
+    { x, y: 20, width: 60, height: 60, colour: 'rgb(255 0 0)' },
+    { x: x + 10, y: 30, width: 40, height: 40, colour: '#fff' },
+  ];
+  await app.openFile({
+    name: 'frames.png',
+    mimeType: 'image/png',
+    buffer: await picture(app.page, {
+      width: 200,
+      height: 120,
+      blocks: [...frame(20), ...frame(120)],
+    }),
+  });
+  await expect.poll(() => app.size()).toEqual({ width: 200, height: 120 });
+  await app.menu('Image', 'Remove background');
+}
+const areas = (app: AppPage) => app.page.getByRole('group', { name: 'Closed-in areas' });
+/** What lies over the picture at the middle of a canvas pixel. */
+const marked = async (app: AppPage, at: At): Promise<boolean> => {
+  await app.frame();
+  const place = await app.where(at);
+  return app.page.evaluate(({ x, y }) => {
+    const layer = document.querySelector<HTMLCanvasElement>('.layer.overlay')!;
+    const box = layer.getBoundingClientRect();
+    const dpr = window.devicePixelRatio;
+    const { data } = layer
+      .getContext('2d')!
+      .getImageData(Math.floor((x - box.left) * dpr), Math.floor((y - box.top) * dpr), 1, 1);
+    return data[3]! > 0;
+  }, place);
+};
+
+test('Remove background asks about closed-in areas, and clears them in the same step', async ({
+  app,
+}) => {
+  await openFrames(app);
+  await expect(areas(app).getByRole('status')).toHaveText(
+    '2 closed-in areas have the background color too',
+  );
+  expect(await app.pixel(50, 50)).toEqual(WHITE);
+  expect(await marked(app, { x: 50, y: 50 })).toBe(true);
+  expect(await marked(app, { x: 25, y: 25 })).toBe(false);
+  expect(await marked(app, { x: 100, y: 5 })).toBe(false);
+  await areas(app).getByRole('button', { name: 'Clear them too' }).click();
+  await expect(areas(app)).toBeHidden();
+  expect(await app.pixel(50, 50)).toEqual(CLEAR);
+  expect(await app.pixel(150, 50)).toEqual(CLEAR);
+  expect(await app.pixel(25, 25)).toEqual(RED);
+  expect(await app.undoDepth()).toBe(1);
+  await app.press('ControlOrMeta+z');
+  expect(await app.pixel(50, 50)).toEqual(WHITE);
+  expect(await app.pixel(1, 1)).toEqual(WHITE);
+});
+
+test('A tap on a marked area clears that one; a drag there is a stroke', async ({ app }) => {
+  await openFrames(app);
+  await app.press('p');
+  await app.click({ x: 50, y: 50 });
+  expect(await app.pixel(50, 50)).toEqual(CLEAR);
+  expect(await app.pixel(150, 50)).toEqual(WHITE);
+  expect(await app.undoDepth()).toBe(1);
+  await expect(areas(app).getByRole('status')).toHaveText(
+    '1 closed-in area has the background color too',
+  );
+  // An area that is gone is a place to draw like any other, and so is a drag.
+  await app.drag([
+    { x: 140, y: 50 },
+    { x: 160, y: 50 },
+  ]);
+  expect(await app.pixel(150, 50)).toEqual(BLACK);
+  expect(await app.pixel(150, 60)).toEqual(WHITE);
+  await expect(areas(app)).toBeHidden();
+  expect(await app.undoDepth()).toBe(2);
+});
+
+test('Closed-in areas are kept by the button, Escape, undo and the next edit', async ({ app }) => {
+  await openFrames(app);
+  const after = await app.page.evaluate(() => window.__webpaintTest!.fingerprint());
+  await areas(app).getByRole('button', { name: 'Keep them' }).click();
+  await expect(areas(app)).toBeHidden();
+  expect(await marked(app, { x: 50, y: 50 })).toBe(false);
+  const again = async () => {
+    await app.press('ControlOrMeta+z');
+    await app.menu('Image', 'Remove background');
+    await expect(areas(app)).toBeVisible();
+  };
+  await again();
+  await app.press('Escape');
+  await expect(areas(app)).toBeHidden();
+  expect(await app.page.evaluate(() => window.__webpaintTest!.fingerprint())).toBe(after);
+  await again();
+  await app.press('ControlOrMeta+z');
+  await expect(areas(app)).toBeHidden();
+  await app.menu('Image', 'Remove background');
+  await app.menu('Image', 'Invert colors');
+  await expect(areas(app)).toBeHidden();
+});
+
+test('On a phone the panel fits, clear of the options, and a finger hits a small area', async ({
+  app,
+}) => {
+  await openFrames(app);
+  await app.press('ControlOrMeta+z');
+  await app.page.setViewportSize({ width: 390, height: 844 });
+  await app.press('b');
+  await expect(app.page.locator('.options')).toBeVisible();
+  await app.page.getByRole('menuitem', { name: 'Menu', exact: true }).click();
+  const all = app.page.getByRole('menu').first();
+  await all.getByText('Image', { exact: true }).click();
+  await app.page.getByText('Remove background', { exact: true }).click();
+  await expect(areas(app)).toBeVisible();
+  await expect(app.page.locator('.options')).toBeHidden();
+  const { x, y, width, height } = (await areas(app).boundingBox())!;
+  expect(x).toBeGreaterThanOrEqual(0);
+  expect(x + width).toBeLessThanOrEqual(390);
+  const { violations } = await new AxeBuilder({ page: app.page }).analyze();
+  expect(violations).toEqual([]);
+  for (const button of await areas(app).getByRole('button').all()) {
+    const box = (await button.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(36);
+    expect(box.y + box.height).toBeLessThanOrEqual(y + height);
+  }
+  // Eight pixels beside the area is still a finger on it.
+  const edge = await app.where({ x: 30, y: 50 });
+  await app.canvas.evaluate((host, at) => {
+    for (const type of ['pointerdown', 'pointerup']) {
+      host.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId: 7,
+          pointerType: 'touch',
+          isPrimary: true,
+          clientX: at.x - 8,
+          clientY: at.y,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }
+  }, edge);
+  expect(await app.pixel(50, 50)).toEqual(CLEAR);
+  expect(await app.pixel(150, 50)).toEqual(WHITE);
 });
 
 test('Snap to grid pulls a marquee onto the grid', async ({ app }) => {
