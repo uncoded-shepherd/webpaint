@@ -12,22 +12,22 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 
 ## 1. Principles
 
-- [ ] All 13 tools, both loaded colors and the palette are on screen at all times
+- [x] All 13 tools, both loaded colors and the palette are on screen at all times (e2e/details)
 - [x] The rail never has more than 14 buttons and no group more than 5 (web/commands)
-- [ ] Nearest-neighbor display above 100%, a live footprint ring
+- [x] Nearest-neighbor display above 100%, a live footprint ring (e2e/drawing, e2e/details)
 - [x] Integer coordinates, Bresenham for the pencil (raster)
-- [ ] Pixelate is described as a mosaic, not as redaction
-- [ ] Escape gets out of everything
+- [x] Pixelate is described as a mosaic, not as redaction (e2e/effects)
+- [x] Escape gets out of everything (e2e/polish, e2e/select, e2e/shapes, e2e/text)
 
 ## 2. Window layout
 
 - [x] Full-window editor: canvas area, tool rail, options panel from the rail button, status line with size, zoom and pointer position (e2e/chrome, e2e/view)
 - [x] The rail moves between left and bottom with `Mod+Alt+T`, and stays there on the next visit (e2e/chrome)
 - [x] Menu bar: File, Edit, View, Image, Tools, Text, Help; every command is in it (e2e/chrome, e2e/text)
-- [ ] A command is enabled only when it can run (the table is tested in web/commands; the menu is missing)
+- [x] A command is enabled only when it can run (web/commands, e2e/details)
 - [x] Right-click opens the context menu; a right-button drag paints with Colour 2; `Ctrl`-click always opens the menu (e2e/drawing)
-- [ ] Transparency shows over a checkerboard
-- [ ] Light and dark follow the system; reduced motion is respected
+- [x] Transparency shows over a checkerboard (e2e/polish)
+- [x] Light and dark follow the system; reduced motion is respected (e2e/chrome, e2e/polish)
 
 ## 3. Tools
 
@@ -38,21 +38,21 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 - [x] Spray keeps going while the pointer holds still (e2e/drawing)
 - [x] Flow shows only for spray (e2e/chrome)
 - [x] Highlighter: arming raises a smaller size to 4 and gives it back on leaving (web/editorStore)
-- [ ] Highlighter: overlapping passes within one stroke never darken; opacity 0.05 to 1 (effects); preset inks are missing
+- [x] Highlighter: overlapping passes within one stroke never darken; opacity 0.05 to 1 (effects, e2e/effects)
 - [x] Clone: click sets the source, drag paints; the offset is aligned across strokes (effects)
 - [x] Clone: reads the canvas from before the stroke, skips sources off the canvas, honors the selection, opacity 0.1 to 1 (effects, selection)
 - [x] Soften: second mode of the Clone cell; holding still changes nothing more; strength 0.15 to 0.85 (effects)
 - [x] Eraser: paints Colour 2, and Colour 1 with the right button (paintEngine)
-- [ ] Shape: `U` arms it, `A` arms it with Arrow, `Alt+1` to `Alt+9` pick the first nine
+- [x] Shape: `U` arms it, `A` arms it with Arrow, `Alt+1` to `Alt+9` pick the first nine (e2e/shapes)
 - [x] Text: see section 6
 - [x] Step badge: 1, 2, 3 in Colour 1 with a contrasting numeral, sized by the brush size (shapes)
-- [ ] Step badge: the options set the next number and restart at 1
+- [x] Step badge: the options set the next number and restart at 1 (e2e/effects)
 - [x] Fill: iterative scanline fill; the UI tolerance stops at 32; a fill with the color already there does nothing (raster, tools, paintEngine)
 - [x] Eyedropper: Colour 1, or Colour 2 with the right button; never an undo step (paintEngine)
 - [x] Hold `Alt` with any tool to sample without switching (e2e/drawing)
 - [x] Select: rectangle, ellipse and lasso (selection)
-- [ ] Select: Instant Alpha with a tolerance; `Shift` adds, `Alt` subtracts; Make transparent applies it (the engine does all of it, selection; the keys are missing)
-- [ ] The marching ants follow the pixel mask
+- [x] Select: Instant Alpha with a tolerance; `Shift` adds, `Alt` subtracts; Make transparent applies it (selection, e2e/select)
+- [x] The marching ants follow the pixel mask (e2e/select)
 - [x] Pixelate: block size 4 to 48 (effects)
 - [x] Spotlight: dims the outside 10 to 90% (default 45%), 10 px corner radius, keeps alpha, ignores drags under 8 px (effects)
 - [x] Every tool has its own key and is armed by it (tools, web/commands)
@@ -60,31 +60,31 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 Selections and floating content:
 
 - [x] Dragging inside a marquee lifts it and moves it, backfilled with Colour 2 (selection)
-- [ ] Floating: drag moves, arrows nudge 1 px, handles resize, `Shift` keeps proportions (the engine does all of it, floating; the arrow keys are missing)
-- [ ] Floating: `Enter` lands it, `Escape` discards it
+- [x] Floating: drag moves, arrows nudge 1 px, handles resize, `Shift` keeps proportions (floating, e2e/select)
+- [x] Floating: `Enter` lands it, `Escape` discards it (e2e/select)
 - [x] Floating content keeps its original pixels, so shrinking and growing back loses nothing (floating)
-- [ ] Snap to grid (`Mod+Shift+'`) at 8/16/32/64, off by default (the engine does it, selection and shapes; the command is missing)
+- [x] Snap to grid (`Mod+Shift+'`) at 8/16/32/64, off by default (selection, shapes, e2e/select, e2e/shapes)
 
 ## 4. Shapes
 
 - [x] All 15: line, curve, arrow, rectangle, rounded rectangle, ellipse, triangle, right triangle, diamond, pentagon, hexagon, five-point star, six-point star, speech bubble, polygon (shapes)
 - [x] Curve: chord, then a bend that lies on the curve (shapes)
-- [ ] Polygon: a corner per click, closes on the first corner or `Enter`; under 3 corners leaves nothing
-- [ ] Pending shapes: no undo step until finished, then exactly one; `Escape` leaves no trace; any other action commits
+- [x] Polygon: a corner per click, closes on the first corner or `Enter`; under 3 corners leaves nothing (e2e/shapes)
+- [x] Pending shapes: no undo step until finished, then exactly one; `Escape` leaves no trace; any other action commits (e2e/shapes)
 - [x] The speech bubble's outline is open where the tail joins (shapes)
 - [x] Regular shapes stretch with the drag rect (tools, shapes)
 - [x] Options: weight, solid/dashed/dotted, outline/fill/both, corner radius, Edges (shapes)
 - [x] Colors: outline, fill and both use the pair as in the spec; right-drag swaps it (shapes)
-- [ ] `Shift`: 45-degree lines, squares, circles
+- [x] `Shift`: 45-degree lines, squares, circles (shapes, e2e/details)
 
 ## 5. Color
 
-- [ ] Colour 1 and 2 overlap in the rail
+- [x] Colour 1 and 2 overlap in the rail (e2e/details)
 - [x] `X` swaps the colors (web/commands)
 - [x] The palette is the reference's 28 swatches (colour)
 - [x] The bottom bar shows 28 swatches, the side rail 14; click sets Colour 1, right-click Colour 2 (e2e/chrome)
-- [ ] Recent colors in the color popover (`Mod+Shift+C`), with hex
-- [ ] Own HSB and hex picker with alpha; "Pick from screen" where the browser has it
+- [x] Recent colors in the color popover (`Mod+Shift+C`), with hex (e2e/chrome)
+- [x] Own HSB and hex picker with alpha; "Pick from screen" where the browser has it (e2e/details, e2e/chrome)
 
 ## 6. Text
 
@@ -100,70 +100,70 @@ Selections and floating content:
 
 ## 7. Canvas and view
 
-- [ ] Zoom 25% to 1600%: `Mod+=`, `Mod+-`, `Mod+0`, `Mod+9`, pinch and `Mod`-scroll at the pointer; never the page zoom
+- [x] Zoom 25% to 1600%: `Mod+=`, `Mod+-`, `Mod+0`, `Mod+9`, pinch and `Mod`-scroll at the pointer; never the page zoom (e2e/view, e2e/drawing)
 - [x] Pan by `Space`-drag and by scrolling (e2e/view)
 - [x] Nearest neighbor above 100% (e2e/drawing)
 - [x] Pixel grid (`Mod+'`) from 4x (e2e/view)
-- [ ] The footprint ring shows the pixels the next stroke covers; above 4x the pixel under the pointer is outlined
-- [ ] `Escape` abandons whatever is in flight (strokes are tested in paintEngine; the rest is missing)
+- [x] The footprint ring shows the pixels the next stroke covers; above 4x the pixel under the pointer is outlined (e2e/drawing, e2e/details)
+- [x] `Escape` abandons whatever is in flight (paintEngine, e2e/polish, e2e/shapes, e2e/select)
 
 ## 8. Image commands
 
-- [ ] Flip both ways, rotate 90 degrees either way and 180 (transform; the commands are missing)
+- [x] Flip both ways, rotate 90 degrees either way and 180 (transform, e2e/select)
 - [x] Invert colors, honoring the selection (paintEngine, selection)
 - [x] Clear image (paintEngine)
-- [ ] Image size (scaling: transform; the dialog is missing)
-- [ ] Crop to selection (`Mod+K`), to the shape of a lasso (imageCommands; the key is missing)
-- [ ] Trim borders (`Mod+Shift+T`), tolerance 6 (transform, imageCommands; the key is missing)
-- [ ] Remove Background: from the corners, tolerance 24, declines with an explanation (imageCommands; the message is missing)
+- [x] Image size (transform, e2e/select)
+- [x] Crop to selection (`Mod+K`), to the shape of a lasso (imageCommands, e2e/select)
+- [x] Trim borders (`Mod+Shift+T`), tolerance 6 (transform, imageCommands, e2e/select)
+- [x] Remove Background: from the corners, tolerance 24, declines with an explanation (imageCommands, e2e/select)
 - [x] A size change is one undo step and the steps before it survive (paintEngine)
 - [x] A canvas holds at most 33,554,432 pixels (pixels)
-- [ ] Larger images are refused with a clear message
+- [x] Larger images are refused with a clear message (e2e/files)
 
 ## 9. Clipboard, drag and drop
 
-- [ ] `Mod+V` pastes floating, centered or at the selection
-- [ ] `Mod+Shift+V` pastes and grows the canvas
-- [ ] A dropped image lands at the pointer, growing the canvas, never wholly off it
-- [ ] Copy and Cut write PNG; `Mod+Alt+C` copies the whole image
-- [ ] Share where the browser can, hidden where it cannot
+- [x] `Mod+V` pastes floating, centered or at the selection (e2e/files, e2e/select)
+- [x] `Mod+Shift+V` pastes and grows the canvas (e2e/files)
+- [x] A dropped image lands at the pointer, growing the canvas, never wholly off it (e2e/files, e2e/select)
+- [x] Copy and Cut write PNG; `Mod+Alt+C` copies the whole image (e2e/files, e2e/select)
+- [x] Share where the browser can, hidden where it cannot (e2e/files)
 
 ## 10. Signature
 
-- [ ] Opens from the header, the Tools menu and `Ctrl+Mod+S`
-- [ ] Sign in a pad or import a photo or scan
+- [x] Opens from the header, the Tools menu and `Ctrl+Mod+S` (e2e/select)
+- [x] Sign in a pad or import a photo or scan (e2e/select)
 - [x] Ink is keyed as the reference's `InkExtractor` does it (inkExtractor)
 - [x] Arrives floating, at most 40% of the canvas, inset from the lower right, never growing the canvas (floating)
-- [ ] The ink takes Colour 1; a light Colour 1 falls back to black
-- [ ] A nearly blank or nearly dark image is reported, not keyed (inkExtractor; the message is missing)
-- [ ] Saved signatures stay in this browser and can be deleted
+- [x] The ink takes Colour 1; a light Colour 1 falls back to black (e2e/select)
+- [x] A nearly blank or nearly dark image is reported, not keyed (inkExtractor, e2e/select)
+- [x] Saved signatures stay in this browser and can be deleted (e2e/select)
 
 ## 11. Files
 
-- [ ] Open by picker, drop or paste, decoded in the browser
-- [ ] Opens PNG, JPEG, GIF, WebP, AVIF, BMP, TIFF, ICO, PDF, `.webpaint`, and HEIC where the browser can (decoding tested in codecs/images, codecs/pdf and codecs/document; the open command is missing)
-- [ ] Save (`Mod+S`) downloads `<name>.webpaint`
-- [ ] Export (`Mod+Shift+E`): format, scale and quality, then a download
-- [ ] Exports PNG (encoding tested in codecs/images; the dialog is missing)
-- [ ] Exports JPEG, flattened onto Colour 2 (encoding tested in codecs/images; the dialog is missing)
-- [ ] Exports WebP only where the browser really does (encoding tested in codecs/images; the dialog is missing)
-- [ ] Exports AVIF (encoding tested in codecs/images; the dialog is missing)
-- [ ] Exports GIF (encoding tested in codecs/images; the dialog is missing)
-- [ ] Exports TIFF (encoding tested in codecs/images; the dialog is missing)
-- [ ] Exports BMP, flattened onto Colour 2 (encoding tested in codecs/images; the dialog is missing)
-- [ ] Exports ICO, 16 to 256 (encoding tested in codecs/bmpIco; the dialog is missing)
-- [ ] Exports PDF (writing tested in codecs/pdf; the dialog is missing)
-- [ ] Only formats this browser can encode are offered (the list is tested in codecs/images; the dialog is missing)
+- [x] Open by picker, drop or paste, decoded in the browser (e2e/files)
+- [ ] Opens PNG, JPEG, GIF, WebP, AVIF, BMP, TIFF, ICO, PDF, `.webpaint`, and HEIC where the browser can (all but HEIC in codecs/images, codecs/pdf, codecs/document and e2e/files; no test opens a HEIC, which only Safari reads)
+- [x] Save (`Mod+S`) downloads `<name>.webpaint` (e2e/files)
+- [x] Export (`Mod+Shift+E`): format, scale and quality, then a download (e2e/files, e2e/details)
+- [x] Exports PNG (codecs/images, e2e/files)
+- [x] Exports JPEG, flattened onto Colour 2 (codecs/images, e2e/files)
+- [x] Exports WebP only where the browser really does (codecs/images, e2e/files)
+- [x] Exports AVIF (codecs/images, e2e/files)
+- [x] Exports GIF (codecs/images, e2e/files)
+- [x] Exports TIFF (codecs/images, e2e/files)
+- [x] Exports BMP, flattened onto Colour 2 (codecs/images, e2e/files, e2e/details)
+- [x] Exports ICO, 16 to 256 (codecs/bmpIco, e2e/files)
+- [x] Exports PDF (codecs/pdf, e2e/files)
+- [x] Only formats this browser can encode are offered (codecs/images, e2e/files)
 - [x] `.webpaint` is a zip of `canvas.png`, `base.png` and `document.json` (codecs/document, codecs/images)
-- [ ] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo (the first three are tested in codecs/pdf; the page control is missing)
-- [ ] Crash recovery in this browser, offered on the next visit, cleared by saving or discarding
+- [x] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo (codecs/pdf, e2e/files)
+- [x] Crash recovery in this browser, offered on the next visit, cleared by saving or discarding (e2e/files)
 - [x] Leaving with unsaved changes asks first (e2e/chrome)
 - [x] Nothing in the build can write to the file system (rules, build)
 
 ## 12. Keyboard
 
-- [ ] The reference's shortcuts with `Mod`, remapped where the browser reserves the key
-- [ ] Every shortcut runs its command in all three browsers
+- [x] The reference's shortcuts with `Mod`, remapped where the browser reserves the key (web/commands, e2e/keys)
+- [x] Every shortcut runs its command in all three browsers (e2e/keys)
 - [x] Tool keys do nothing while typing in a field (web/keyboard, e2e/chrome)
 
 Remapped, because a browser keeps the reference's key for itself or it means something else off a Mac:
@@ -174,15 +174,15 @@ Remapped, because a browser keeps the reference's key for itself or it means som
 
 ## 13. Web versions of native features
 
-- [ ] Capture Screen
-- [ ] Print (`Mod+P`) prints just the picture
+- [x] Capture Screen (e2e/files)
+- [x] Print (`Mod+P`) prints just the picture (e2e/files)
 
 ## 14. Platforms
 
-- [ ] Chrome and Edge, Safari and Firefox pass the end-to-end suite (all three run it; the suite is still small)
+- [x] Chrome and Edge, Safari and Firefox pass the end-to-end suite (the whole suite runs in Chromium, WebKit and Firefox)
 - [ ] Installs as a web app and works offline after the first load
-- [ ] Touch and pen paint
-- [ ] Every control by keyboard with a visible focus ring, labeled, at WCAG AA contrast
+- [x] Touch and pen paint (e2e/drawing in Chromium, the one browser that lets a test send touches; pen in e2e/details)
+- [ ] Every control by keyboard with a visible focus ring, labeled, at WCAG AA contrast (e2e/details, e2e/chrome, e2e/polish for the first screen, the colors and the dialogs; the scan of every screen is missing)
 - [x] The app loads nothing but its own files (rules, build, e2e fixture on every test)
 
 ## Where we differ from the reference
@@ -212,6 +212,7 @@ Beyond the lines marked [WEB] in the spec:
 - **Text is laid out by our own rules** for line heights and line breaks, so that every browser gives the same box. The reference leaves it to AppKit.
 - **Saving finishes an open text box**, like every command on the whole picture. The reference saves around it and leaves it open.
 - **A text too long for a document** is refused as it is typed or pasted. The reference keeps the box open with text it cannot save.
+- **A WebP or AVIF saved in Firefox** also opens in a new tab. The browser does that with every download of a kind it can show, and no page can stop it.
 
 ## Not ported
 

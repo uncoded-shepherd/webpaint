@@ -84,8 +84,11 @@ export function AboutDialog({ onClose }: { onClose(): void }) {
         </p>
       )}
       <p className="hint">
-        Free software under the MIT license. The licenses of the parts it is made of are in the file
-        THIRD_PARTY_NOTICES that comes with it.
+        Free software under the MIT license.{' '}
+        <a href="./notices.txt" target="_blank" rel="noreferrer">
+          Licenses
+        </a>{' '}
+        of the parts it is made of.
       </p>
     </Modal>
   );

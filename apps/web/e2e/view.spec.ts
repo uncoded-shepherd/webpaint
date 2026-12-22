@@ -89,8 +89,6 @@ const overlayInk = (at: { x: number; y: number; reach: number }) =>
 
 test('Below 100% pixels are averaged, from 100% each is itself', async ({ app }) => {
   await app.press('p');
-  await app.press('b');
-  await app.page.getByRole('slider', { name: 'Size' }).fill('3');
   await app.press('ControlOrMeta+0');
   await app.drag([
     { x: 500, y: 300 },
@@ -108,8 +106,10 @@ test('Below 100% pixels are averaged, from 100% each is itself', async ({ app })
       return count;
     });
   expect(await greys(), 'at 100%').toBe(0);
-  await app.press('ControlOrMeta+-');
-  expect(await app.zoom()).toBeLessThan(1);
+  // On a screen with two device pixels to one of the page, 67% is still more than
+  // one device pixel to each pixel of the picture.
+  const dpr = await app.page.evaluate(() => window.devicePixelRatio);
+  while ((await app.zoom()) * dpr >= 1) await app.press('ControlOrMeta+-');
   expect(await greys(), 'below').toBeGreaterThan(50);
 });
 

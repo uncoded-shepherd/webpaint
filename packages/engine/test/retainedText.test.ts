@@ -50,6 +50,30 @@ describe('Retained text', () => {
     expect(isBlank(engine.renderedCanvas(text.id))).toBe(true);
   });
 
+  it('A part of the picture is what the whole shows there', () => {
+    const canvas = new Bitmap(220, 100, WHITE);
+    canvas.fill(pixelRect(30, 20, 90, 40), 0xff8040c0);
+    const texts = [object(), object('B', pixelRect(100, 30, 80, 60)), object('C')];
+    const engine = engineOver({}, texts, canvas);
+    for (const rect of [
+      canvas.bounds,
+      pixelRect(20, 15, 130, 50),
+      pixelRect(119, 49, 101, 51),
+      pixelRect(0, 0, 3, 3),
+    ]) {
+      for (const hidden of [undefined, 'B']) {
+        const part = engine.renderedPart(rect, hidden)!;
+        expect(part.width).toBe(rect.width);
+        expect([...part.words]).toEqual([...engine.renderedCanvas(hidden).extract(rect).pixels]);
+      }
+    }
+    expect(engine.renderedPart(pixelRect(210, 90, 50, 50))!.bounds).toEqual(
+      pixelRect(0, 0, 10, 10),
+    );
+    expect(engine.renderedPart(pixelRect(220, 0, 5, 5))).toBeNull();
+    expect(engine.canvas.equals(canvas), 'the picture under the text is untouched').toBe(true);
+  });
+
   it('A live text session is one reversible edit', () => {
     const engine = engineOver({}, []);
     const before = engine.textObjects;

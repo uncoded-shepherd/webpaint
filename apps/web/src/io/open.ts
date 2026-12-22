@@ -89,7 +89,10 @@ export function openingProblem(error: unknown): [message: string, recovery: stri
       case 'tooLarge':
         return ['That picture is too large.', 'It can have about 33 million pixels at most.'];
       case 'locked':
-        return ['That PDF has a password.', 'Remove the password in another app first.'];
+        return [
+          'This PDF is locked or protected.',
+          'Save a copy without the protection, then open that.',
+        ];
       case 'empty':
         return ['That PDF has no pages.', 'Try another file.'];
       default:
