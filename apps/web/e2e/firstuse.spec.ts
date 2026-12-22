@@ -204,4 +204,9 @@ test('On a phone the options open folded, and leave the picture in view', async 
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(tip, 'next to the picture there is room').toBeVisible();
   await expect(more).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 760 });
+  await app.press('t');
+  await expect(size(app), 'the size matters before the font').toBeVisible();
+  await expect(options.getByText('Font', { exact: true })).toBeHidden();
 });

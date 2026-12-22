@@ -54,12 +54,6 @@ export function TextOptions() {
   };
   return (
     <>
-      <FontChoice
-        name={style.fontName}
-        onChange={(fontName) => {
-          update({ fontName });
-        }}
-      />
       <Slider
         label="Size"
         value={style.pointSize}
@@ -69,6 +63,12 @@ export function TextOptions() {
         show={() => `${Math.round(style.pointSize * 10) / 10} px`}
         onChange={(pointSize) => {
           update({ pointSize });
+        }}
+      />
+      <FontChoice
+        name={style.fontName}
+        onChange={(fontName) => {
+          update({ fontName });
         }}
       />
       <div className="button-row" role="group" aria-label="Style">
