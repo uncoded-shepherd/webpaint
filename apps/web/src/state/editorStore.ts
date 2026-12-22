@@ -1,5 +1,12 @@
 import type { ColourPair, DirtyRect, PaintEngine, Palette } from '@app/engine';
-import { STANDARD_PALETTE, colourForButton, coloursEqual, sizeRange } from '@app/engine';
+import {
+  DEFAULT_TOOL_SETTINGS,
+  STANDARD_PALETTE,
+  colourForButton,
+  coloursEqual,
+  sizeRange,
+  startingSizes,
+} from '@app/engine';
 import type { AppState, DirtyListener, EditorStore, PageInfo, Preferences } from './store.ts';
 
 const RECENT_COLOURS = 14;
@@ -19,6 +26,7 @@ export function createEditorStore(
   let palette: Palette = STANDARD_PALETTE;
   let documentName = 'Untitled';
   let isUnsaved = false;
+  let isExported = false;
   let isEditingText = false;
   let isOptionsOpen = true;
   let areOptionsDocked = false;
@@ -26,6 +34,10 @@ export function createEditorStore(
   let { showsPixelGrid, railEdge, recentColours } = preferences;
   /** The size to go back to when the highlighter, which cannot be thin, is put down. */
   let sizeBeforeHighlighter: number | null = null;
+  /** Until a size is chosen it follows the picture, as it was when it was opened. */
+  let hasChosenSize = engine.settings.brushSize !== DEFAULT_TOOL_SETTINGS.brushSize;
+  let hasChosenTextSize = false;
+  let picture = { width: engine.canvas.width, height: engine.canvas.height };
   let state = snapshot();
 
   function snapshot(): AppState {
@@ -48,6 +60,7 @@ export function createEditorStore(
       isOptionsOpen,
       documentName,
       isUnsaved,
+      isExported,
       page,
       showsPixelGrid,
       railEdge,
@@ -71,7 +84,10 @@ export function createEditorStore(
   function note(dirty: DirtyRect, isEdit: boolean): void {
     if (dirty) {
       revision += 1;
-      if (isEdit) isUnsaved = true;
+      if (isEdit) {
+        isUnsaved = true;
+        isExported = false;
+      }
       for (const listener of [...dirtyListeners]) listener(dirty);
     }
     // Even with nothing dirty: a deselected empty marquee still has to take the
@@ -118,7 +134,9 @@ export function createEditorStore(
           sizeBeforeHighlighter = null;
         }
         const floor = sizeRange(tool).min;
-        if (brushSize < floor) {
+        if (!hasChosenSize) {
+          ({ brushSize } = startingSizes(tool, picture));
+        } else if (brushSize < floor) {
           sizeBeforeHighlighter = brushSize;
           brushSize = floor;
         }
@@ -130,8 +148,27 @@ export function createEditorStore(
     },
     updateSettings(patch) {
       // A size picked by hand is the size wanted, also after the highlighter.
-      if (patch.brushSize !== undefined) sizeBeforeHighlighter = null;
+      if (patch.brushSize !== undefined) {
+        sizeBeforeHighlighter = null;
+        hasChosenSize = true;
+      }
+      const { pointSize } = engine.settings.textStyle;
+      if (patch.textStyle && patch.textStyle.pointSize !== pointSize) hasChosenTextSize = true;
       engine.updateSettings(patch);
+      sync();
+    },
+    showTextStyle(textStyle) {
+      engine.updateSettings({ textStyle });
+      sync();
+    },
+    followPicture() {
+      const { canvas, settings } = engine;
+      picture = { width: canvas.width, height: canvas.height };
+      const { brushSize, pointSize } = startingSizes(settings.tool, picture);
+      engine.updateSettings({
+        ...(!hasChosenSize && { brushSize }),
+        ...(!hasChosenTextSize && { textStyle: { ...settings.textStyle, pointSize } }),
+      });
       sync();
     },
     setColours(colours: ColourPair) {
@@ -191,6 +228,11 @@ export function createEditorStore(
     },
     markSaved() {
       isUnsaved = false;
+      isExported = false;
+      sync();
+    },
+    markExported() {
+      isExported = true;
       sync();
     },
   };

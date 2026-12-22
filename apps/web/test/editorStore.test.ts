@@ -1,4 +1,4 @@
-import { Bitmap, EMPTY_RECT, STANDARD_PALETTE, createPalette, point } from '@app/engine';
+import { Bitmap, EMPTY_RECT, STANDARD_PALETTE, WHITE, createPalette, point } from '@app/engine';
 import { describe, expect, it, vi } from 'vitest';
 import { newStore } from './context.ts';
 
@@ -114,4 +114,66 @@ describe('Arming tools', () => {
     store.selectTool('brush');
     expect(store.getState().settings.brushSize).toBe(9);
   });
+});
+
+describe('Sizes that follow the picture', () => {
+  const open = (store: ReturnType<typeof newStore>, width: number, height: number) => {
+    store.noteChange(store.engine.reset(new Bitmap(width, height, WHITE)));
+    store.followPicture();
+  };
+  const sizes = (store: ReturnType<typeof newStore>) => {
+    const { brushSize, textStyle } = store.getState().settings;
+    return [brushSize, textStyle.pointSize];
+  };
+
+  it('A large picture starts larger, and the next small one as ever', () => {
+    const store = newStore({ tool: 'brush' });
+    open(store, 3600, 2400);
+    expect(sizes(store)).toEqual([6, 108]);
+    store.selectTool('highlighter');
+    expect(sizes(store)).toEqual([12, 108]);
+    store.selectTool('badge');
+    expect(sizes(store)).toEqual([18, 108]);
+    store.selectTool('eraser');
+    expect(sizes(store)).toEqual([6, 108]);
+    open(store, 1200, 800);
+    expect(sizes(store)).toEqual([2, 36]);
+    store.selectTool('badge');
+    expect(sizes(store)).toEqual([2, 36]);
+  });
+
+  it('A size picked by hand stays, each of the two on its own', () => {
+    const store = newStore({ tool: 'brush' });
+    store.updateSettings({ brushSize: 9 });
+    open(store, 3600, 2400);
+    expect(sizes(store)).toEqual([9, 108]);
+    const { textStyle } = store.getState().settings;
+    store.updateSettings({ textStyle: { ...textStyle, isBold: true } });
+    open(store, 1200, 800);
+    expect(sizes(store), 'bold is no size').toEqual([9, 36]);
+    store.updateSettings({ textStyle: { ...textStyle, pointSize: 50 } });
+    open(store, 3600, 2400);
+    expect(sizes(store)).toEqual([9, 50]);
+  });
+
+  it('The size of the text at the caret was not picked', () => {
+    const store = newStore();
+    store.showTextStyle({ ...store.getState().settings.textStyle, pointSize: 50 });
+    open(store, 1200, 800);
+    expect(sizes(store)).toEqual([2, 36]);
+  });
+});
+
+it('An export is no save, and is over with the next change', () => {
+  const store = newStore();
+  store.noteChange(store.engine.beginStroke(point(4, 4)));
+  store.noteChange(store.engine.endStroke());
+  store.markExported();
+  expect(store.getState()).toMatchObject({ isUnsaved: true, isExported: true });
+  store.noteChange(store.engine.beginStroke(point(9, 9)));
+  store.noteChange(store.engine.endStroke());
+  expect(store.getState()).toMatchObject({ isUnsaved: true, isExported: false });
+  store.markExported();
+  store.markSaved();
+  expect(store.getState()).toMatchObject({ isUnsaved: false, isExported: false });
 });

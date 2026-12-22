@@ -7,6 +7,7 @@ import type {
   PixelRect,
   PixelSize,
   PointerButton,
+  TextStyle,
   ToolKind,
   ToolSettings,
 } from '@app/engine';
@@ -48,6 +49,8 @@ export interface AppState {
   readonly documentName: string;
   /** Changed since the last download. */
   readonly isUnsaved: boolean;
+  /** Went out as a picture, and has not changed since. That is not a save. */
+  readonly isExported: boolean;
   readonly page: PageInfo | null;
   /** Lines between pixels, once they are big enough. Not the snap grid. */
   readonly showsPixelGrid: boolean;
@@ -88,6 +91,10 @@ export interface EditorStore {
   /** Arm a tool; pressing the armed one again toggles its options. */
   selectTool(tool: ToolKind): void;
   updateSettings(patch: Partial<ToolSettings>): void;
+  /** The style at the caret, for the controls. Nobody chose its size for what comes next. */
+  showTextStyle(style: TextStyle): void;
+  /** Another picture is in: sizes that were not chosen by hand start at what suits it. */
+  followPicture(): void;
   setColours(colours: ColourPair): void;
   /** Put the color of a button, just sampled or mixed, on top of the recent ones. */
   rememberColour(button: PointerButton): void;
@@ -106,4 +113,6 @@ export interface EditorStore {
   setRailEdge(edge: RailEdge): void;
   /** Call after a download went out. */
   markSaved(): void;
+  /** Call after an export went out. The document stays unsaved. */
+  markExported(): void;
 }

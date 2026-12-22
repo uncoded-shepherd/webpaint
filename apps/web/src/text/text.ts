@@ -13,10 +13,11 @@ export class Text {
     private readonly store: EditorStore,
     isMac: boolean,
     report: (message: string, recovery?: string) => void,
+    mention: (text: string) => void,
   ) {
     const rasterizer = new CanvasTextRasterizer((name) => void this.fonts.load(name));
     store.engine.textRasterizer = rasterizer;
-    this.editor = new TextEditor({ store, measurer: rasterizer, isMac, report });
+    this.editor = new TextEditor({ store, measurer: rasterizer, isMac, report, mention });
     this.fonts.onLoad(() => {
       rasterizer.forget();
     });

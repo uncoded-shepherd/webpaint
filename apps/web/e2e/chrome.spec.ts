@@ -176,6 +176,7 @@ test('On a phone the text is not typed under the options', async ({ app }) => {
   // They are one tap away, for the text that is being typed.
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   await expect(options).toBeVisible();
+  await options.getByRole('button', { name: 'More' }).click();
   await options.getByRole('button', { name: 'Bold' }).click();
   await options.getByRole('button', { name: 'Close options' }).click();
   await page.keyboard.type(' too');

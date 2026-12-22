@@ -608,6 +608,19 @@ button.swatch:hover {
   width: 15px;
   height: 15px;
 }
+.fold {
+  display: none;
+  min-height: 26px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--accent);
+}
+.fold:hover {
+  background: var(--hover);
+}
 .hint {
   color: var(--muted);
   font-size: 12px;
@@ -1250,6 +1263,13 @@ input[aria-invalid='true'] {
     background: var(--panel);
     box-shadow: var(--shadow);
   }
+  /* Low until more is asked for: the picture under it is what the size is chosen for. */
+  .options[data-folded] > :nth-child(n + 3):not(.hint) {
+    display: none;
+  }
+  .options:has(> :nth-child(n + 3):not(.hint)) .fold {
+    display: block;
+  }
   .picker,
   [data-rail='bottom'] .picker {
     top: 52px;
@@ -1264,6 +1284,10 @@ input[aria-invalid='true'] {
   }
   .status-bar {
     gap: 10px;
+  }
+  /* A hint is there for a moment, and is no use cut short. */
+  .status-bar:has([data-hint]) > span:not(.busy) {
+    display: none;
   }
   .selection-bar kbd,
   .status-bar .pointer,

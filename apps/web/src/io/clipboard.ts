@@ -19,7 +19,7 @@ export class Clipboard implements ClipboardActions {
   constructor(private readonly options: ClipboardOptions) {}
 
   async copy(): Promise<void> {
-    const picture = this.options.store.engine.selectedContent();
+    const picture = this.options.store.engine.copySelection();
     if (picture) await this.write(picture);
   }
 

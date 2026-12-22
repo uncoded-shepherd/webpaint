@@ -36,6 +36,8 @@ export interface CanvasViewOptions {
   readonly store: EditorStore;
   readonly text: TextActions;
   onContextMenu(x: number, y: number): void;
+  /** A drag took the selected part off the picture. */
+  onLift(): void;
 }
 
 const ANTS_FRAME = 1000 / 30;

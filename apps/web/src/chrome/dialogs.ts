@@ -22,7 +22,11 @@ export interface DialogState {
   readonly question: Question | null;
   /** What a slow job is doing, in words. */
   readonly busy: string | null;
+  /** Something to know in passing, on the status line for a while. */
+  readonly hint: string | null;
 }
+
+const HINT_SHOWN_FOR = 8000;
 
 /** Which dialog is open, and what the app has to say. Chrome draws it. */
 export class Dialogs implements DialogActions {
@@ -32,10 +36,12 @@ export class Dialogs implements DialogActions {
     message: null,
     question: null,
     busy: null,
+    hint: null,
   };
   private readonly listeners = new Set<() => void>();
   private answer: ((isYes: boolean | null) => void) | null = null;
   private messages = 0;
+  private hintTimer: ReturnType<typeof setTimeout> | undefined;
 
   readonly getState = (): DialogState => this.state;
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -89,6 +95,14 @@ export class Dialogs implements DialogActions {
     this.answer = null;
     this.update({ question: null });
     answer?.(isYes);
+  }
+
+  mention(hint: string): void {
+    clearTimeout(this.hintTimer);
+    this.hintTimer = setTimeout(() => {
+      this.update({ hint: null });
+    }, HINT_SHOWN_FOR);
+    this.update({ hint });
   }
 
   setBusy(busy: string | null): void {

@@ -155,6 +155,62 @@ describe('Floating content on the canvas', () => {
     expect(engine.floating!.frame).toEqual(pixelRect(-5, 70, 20, 20));
   });
 
+  describe('Pasting the same picture again', () => {
+    const place = (engine: ReturnType<typeof engineWith>, picture: Bitmap): number[] => {
+      engine.paste(picture.clone());
+      const { x, y } = engine.floating!.frame;
+      return [x, y];
+    };
+
+    it('goes a step further each time, and never out of the picture', () => {
+      const engine = engineWith({}, 100);
+      expect(place(engine, black(20))).toEqual([40, 40]);
+      expect(place(engine, black(20))).toEqual([56, 56]);
+      expect(place(engine, black(20))).toEqual([72, 72]);
+      for (let i = 0; i < 20; i++) {
+        const [x, y] = place(engine, black(20));
+        expect(Math.min(x!, y!)).toBeGreaterThanOrEqual(0);
+        expect(Math.max(x!, y!)).toBeLessThanOrEqual(80);
+      }
+      expect(place(engine, red(20)), 'another picture').toEqual([40, 40]);
+    });
+
+    it('lands beside what was copied, but takes the place of what was cut', () => {
+      const engine = engineWith({ tool: 'select' }, 100);
+      const select = () => sweep(engine, at(12, 30), at(31, 49));
+      select();
+      const copied = engine.copySelection()!;
+      expect(place(engine, copied)).toEqual([28, 46]);
+      engine.discardFloating();
+      select();
+      expect(place(engine, copied), 'the one before was thrown away').toEqual([28, 46]);
+      engine.discardFloating();
+      // Nothing is selected after a cut, so it goes to the middle: where this one was.
+      sweep(engine, at(40, 40), at(59, 59));
+      const cut = engine.copySelection()!;
+      engine.deleteSelection();
+      expect(place(engine, cut)).toEqual([40, 40]);
+    });
+
+    it('steps further in a larger picture, and stays where there is no room', () => {
+      const engine = engineWith({}, 2400);
+      place(engine, black(20));
+      expect(place(engine, black(20))).toEqual([1222, 1222]);
+      const full = engineWith({}, 20);
+      place(full, black(20));
+      expect(place(full, black(20))).toEqual([0, 0]);
+    });
+
+    it('starts over in another document, and a drop goes to its point', () => {
+      const engine = engineWith({}, 100);
+      place(engine, black(20));
+      engine.paste(black(20), { centredOn: at(50, 50) });
+      expect(engine.floating!.frame).toEqual(pixelRect(40, 40, 20, 20));
+      engine.reset(new Bitmap(100, 100, WHITE));
+      expect(place(engine, black(20))).toEqual([40, 40]);
+    });
+  });
+
   it('Paste switches to the select tool so the content can be moved', () => {
     const engine = engineWith({ tool: 'pencil' }, 40);
     engine.paste(black(8));

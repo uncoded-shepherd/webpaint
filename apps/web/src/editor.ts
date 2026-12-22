@@ -35,6 +35,7 @@ export class Editor implements CommandContext {
   readonly platform: Platform = /Mac|iPhone|iPad/.test(navigator.platform) ? 'mac' : 'other';
   private showContextMenu: ((at: MenuPoint) => void) | null = null;
   private isShiftHeld = false;
+  private hasSeenLift = false;
 
   constructor(readonly store: EditorStore) {
     const { dialogs } = this;
@@ -45,9 +46,16 @@ export class Editor implements CommandContext {
     dock();
     if (!wide.matches) store.setOptionsOpen(false);
     wide.addEventListener('change', dock);
-    this.text = new Text(store, this.platform === 'mac', (message, recovery) => {
-      dialogs.report(message, recovery);
-    });
+    this.text = new Text(
+      store,
+      this.platform === 'mac',
+      (message, recovery) => {
+        dialogs.report(message, recovery);
+      },
+      (text) => {
+        dialogs.mention(text);
+      },
+    );
     const text = this.text.editor;
     const landAll = (): boolean => land(this);
     this.view = new CanvasView({
@@ -55,6 +63,11 @@ export class Editor implements CommandContext {
       text,
       onContextMenu: (x, y) => {
         this.showContextMenu?.({ x, y });
+      },
+      onLift: () => {
+        // Once is enough: after that it is how the tool works.
+        if (!this.hasSeenLift) dialogs.mention('The gap is filled with Color 2.');
+        this.hasSeenLift = true;
       },
     });
     this.text.attach(this.view);

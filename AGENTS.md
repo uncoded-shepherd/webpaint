@@ -67,7 +67,7 @@ screenshots or marketing copy.
 6. **Every mutating engine call returns the dirty rect it touched,** and it is the
    smallest honest rect. That rect scopes both redraw and undo capture.
 7. **Escape abandons whatever is in flight**, leaving no undo step for anything
-   that had not committed.
+   that had not committed. The one exception is typed text: one undo brings it back.
 8. **Release both paths from one build:** the Docker image (Go server) and the
    CDN bundle serve byte-identical files with identical headers, as checked by
    `deploy/verify.sh`. Headers live only in `deploy/headers.json`.

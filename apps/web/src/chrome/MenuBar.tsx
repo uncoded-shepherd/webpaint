@@ -187,6 +187,8 @@ export function HeaderButton({ id, icon }: { readonly id: string; readonly icon:
 function DocumentName() {
   const name = useAppState((state) => state.documentName);
   const isUnsaved = useAppState((state) => state.isUnsaved);
+  const isExported = useAppState((state) => state.isExported);
+  const { files } = useEditor();
   useEffect(() => {
     // Never the file name: titles go into the browser's history, and with sync
     // on to its maker's servers.
@@ -195,7 +197,11 @@ function DocumentName() {
   return (
     <div className="document-name">
       <span className="document-title">{name}</span>
-      {isUnsaved && <span className="unsaved">Not saved</span>}
+      {isUnsaved && (
+        <span className="unsaved" title={isExported ? files.whySave() : undefined}>
+          {isExported ? 'Exported' : 'Not saved'}
+        </span>
+      )}
     </div>
   );
 }
