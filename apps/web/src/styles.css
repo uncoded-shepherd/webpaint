@@ -107,6 +107,17 @@ kbd {
   fill: currentcolor;
 }
 
+/* For screen readers. Out of the grid and the flow, so that it takes no place. */
+.only-heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Layout */
 
 .app {

@@ -27,6 +27,7 @@ export function App() {
 
   return (
     <main aria-label={APP_NAME} className="app" data-rail={edge} onClick={giveBackKeyboard}>
+      <h1 className="only-heard">{APP_NAME}</h1>
       <MenuBar />
       <ToolRail />
       <ToolOptions />

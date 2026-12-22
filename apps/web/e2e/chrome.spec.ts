@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { APP_NAME } from '../src/brand.ts';
 import { COMMANDS } from '../src/commands/commands.ts';
 import { RED, WHITE } from './app.ts';
 import { expect, test } from './fixtures.ts';
@@ -103,6 +104,15 @@ test('The options are those of the tool and stay next to the canvas', async ({ a
   await brush.click();
   await brush.click();
   await expect(options).toBeVisible();
+});
+
+test('The page has a heading that is heard and not seen', async ({ app }) => {
+  const heading = app.page.getByRole('heading', { level: 1 });
+  await expect(heading).toHaveText(APP_NAME);
+  const box = (await heading.boundingBox())!;
+  expect(box.width * box.height).toBeLessThanOrEqual(1);
+  // It takes no row of the layout: the menus still start at the top.
+  expect((await app.page.locator('.menu-bar').boundingBox())!.y).toBe(0);
 });
 
 test('On a phone the options lie over the canvas until the first stroke', async ({ app }) => {
@@ -234,5 +244,31 @@ test.describe('In a narrow window', () => {
     await app.press('Escape');
     await app.menu('Menu', 'View', 'Actual size');
     expect(await app.zoom()).toBe(1);
+  });
+
+  test('With a mouse, no menu title moves as the pointer passes or others open', async ({
+    app,
+  }) => {
+    const { page } = app;
+    await page.getByRole('menuitem', { name: 'Menu', exact: true }).click();
+    const title = (name: string) => page.locator(`[data-submenu="${name}"]`);
+    const top = async (name: string) => Math.round((await title(name).boundingBox())!.y);
+    const names = ['File', 'Edit', 'View', 'Image', 'Tools', 'Text', 'Help'];
+    const before = await Promise.all(names.map(top));
+    for (const name of names) await title(name).hover();
+    expect(await Promise.all(names.map(top)), 'passing over them').toEqual(before);
+
+    await title('Text').click();
+    await expect(page.getByRole('menu', { name: 'Text', exact: true })).toBeVisible();
+    await title('View').click();
+    // The list is longer than the window by now, so get there as a person would.
+    await title('Help').hover();
+    const place = await top('Help');
+    await title('Help').click();
+    await expect(page.getByRole('menu', { name: 'Help', exact: true })).toBeVisible();
+    expect(await top('Help'), 'still under the pointer').toBe(place);
+    await title('Text').click();
+    await expect(page.getByRole('menu', { name: 'Text', exact: true })).toBeHidden();
+    await expect(page.getByRole('menu', { name: 'View', exact: true })).toBeVisible();
   });
 });
