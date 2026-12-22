@@ -72,6 +72,26 @@ export const PDF_ARRAY_LIMITS: ArrayLimits = {
 };
 
 /**
+ * Safari takes two to three times as much memory for the same lists and arrays, gives it
+ * back later, and on a phone the tab is gone at little more than 1 GB. An
+ * ordinary document stays below a quarter of these.
+ */
+export const WEBKIT_ARRAY_LIMITS: ArrayLimits = {
+  one: 256 * MB,
+  live: 512 * MB,
+  small: 256 * MB,
+  unpacked: 128 * MB,
+  grown: 256 * MB,
+};
+
+/**
+ * On a phone every browser is this one. Nothing in the language tells how much memory
+ * there is, so what the browser says of itself has to do.
+ */
+export const isWebKit = (agent: string): boolean =>
+  agent.includes('AppleWebKit/') && !/Chrom(?:e|ium)\//.test(agent);
+
+/**
  * Drawing steps on one page. Parts can repeat each other, so a small file can ask for
  * billions, and pdf.js keeps every one in memory.
  */
@@ -181,6 +201,11 @@ export class ArrayBudget {
   /** One drawing step inside a pattern or a glyph, which pdf.js holds until it has them all. */
   step(): void {
     if (++this.steps > MAXIMUM_STEPS) this.fail('tooManySteps');
+  }
+
+  /** One past the size it is told to draw, which pdf.js would leave out and not mention. */
+  refusePicture(): never {
+    this.fail();
   }
 
   private fail(why: Refusal = 'tooLarge'): never {

@@ -4,6 +4,8 @@ import type { Refusal } from './pdfBudget.ts';
 import {
   ArrayBudget,
   PDF_ARRAY_LIMITS,
+  WEBKIT_ARRAY_LIMITS,
+  isWebKit,
   limitArrays,
   limitCollections,
   limitLists,
@@ -18,7 +20,8 @@ export interface PdfWorkerNote {
   readonly webpaint: 'ready' | Refusal;
 }
 
-const budget = new ArrayBudget(PDF_ARRAY_LIMITS, (webpaint) => scope.postMessage({ webpaint }));
+const limits = isWebKit(navigator.userAgent) ? WEBKIT_ARRAY_LIMITS : PDF_ARRAY_LIMITS;
+const budget = new ArrayBudget(limits, (webpaint) => scope.postMessage({ webpaint }));
 limitArrays(scope, budget);
 limitCollections(scope, budget);
 limitLists(Array.prototype, budget);

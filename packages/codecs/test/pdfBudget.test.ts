@@ -3,6 +3,8 @@ import {
   ArrayBudget,
   MAXIMUM_STEPS,
   PDF_ARRAY_LIMITS,
+  WEBKIT_ARRAY_LIMITS,
+  isWebKit,
   limitArrays,
   limitCollections,
   limitLists,
@@ -34,6 +36,26 @@ describe('the memory pdf.js may ask for', () => {
     expect(PDF_ARRAY_LIMITS.one).toBe(MAXIMUM_PICTURE_PIXELS * 8);
     expect(PDF_ARRAY_LIMITS.live).toBe(PDF_ARRAY_LIMITS.one * 3);
     expect(PDF_ARRAY_LIMITS.small).toBeLessThanOrEqual(PDF_ARRAY_LIMITS.one);
+  });
+
+  it('is less in Safari, and in every browser of a phone made by Apple', () => {
+    for (const [key, most] of Object.entries(WEBKIT_ARRAY_LIMITS)) {
+      expect(most, key).toBeLessThan(PDF_ARRAY_LIMITS[key as keyof typeof PDF_ARRAY_LIMITS]);
+    }
+    // The largest picture it is allowed there, in three pieces.
+    expect(WEBKIT_ARRAY_LIMITS.live).toBeGreaterThanOrEqual((MAXIMUM_PICTURE_PIXELS / 2) * 4 * 3);
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like';
+    const phone =
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like';
+    expect(isWebKit(`${mac} Gecko) Version/18.5 Safari/605.1.15`)).toBe(true);
+    expect(isWebKit(`${phone} Gecko) CriOS/137.0.7151.79 Mobile/15E148 Safari/604.1`)).toBe(true);
+    expect(isWebKit(`${phone} Gecko) FxiOS/139.0 Mobile/15E148 Safari/605.1.15`)).toBe(true);
+    const others = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko)';
+    expect(isWebKit(`${others} Chrome/137.0.0.0 Safari/537.36`)).toBe(false);
+    expect(isWebKit(`${others} HeadlessChrome/137.0.0.0 Safari/537.36`)).toBe(false);
+    expect(isWebKit(`${others} Chrome/137.0.0.0 Safari/537.36 Edg/137.0.0.0`)).toBe(false);
+    const firefox = 'Mozilla/5.0 (X11; Linux x86_64; rv:139.0) Gecko/20100101 Firefox/139.0';
+    expect(isWebKit(firefox)).toBe(false);
   });
 
   it('refuses one piece that is too large, of any kind, before it is made', () => {

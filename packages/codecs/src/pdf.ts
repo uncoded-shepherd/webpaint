@@ -5,8 +5,9 @@ import { CodecError } from './errors.ts';
 import { asCodecError, requireFileSize } from './limits.ts';
 import { createCanvas } from './native.ts';
 import { PdfAssets } from './pdfAssets.ts';
-import { MAXIMUM_STEPS } from './pdfBudget.ts';
+import { MAXIMUM_STEPS, isWebKit } from './pdfBudget.ts';
 import { DrawnSteps, heldBytes } from './pdfSteps.ts';
+import { MAXIMUM_STEP_MS, StepBudget, countPaths, watchCanvas } from './pdfDrawing.ts';
 import type { PdfWorkerNote } from './pdfWorker.ts';
 import {
   MAXIMUM_PDF_PAGES,
@@ -25,9 +26,10 @@ const DEADLINE_MS = 30_000;
 /**
  * For the page of the app, which ends this worker then: a single step of the drawing can
  * take as long as it likes, and no timer in here gets a turn before it is over.
- * Later than the end from inside, because ending a worker that draws can crash WebKit.
+ * Later than the end from inside, because ending a worker that draws can crash WebKit:
+ * long enough for any step pdfDrawing.ts lets through, on a machine three times slower.
  */
-const DRAWING_DEADLINE_MS = DEADLINE_MS + 3000;
+const DRAWING_DEADLINE_MS = DEADLINE_MS + 3 * MAXIMUM_STEP_MS;
 const TOO_LONG = 'This PDF page takes too long to draw.';
 /** Steps, with those of a pattern or a glyph counted again each time it is drawn, and letters. */
 const MAXIMUM_DRAWN_STEPS = 5_000_000;
@@ -162,9 +164,12 @@ interface FromWorker {
 }
 
 /**
- * All decoded pictures of one page together: the largest single one and a quarter
- * more. Safari gives up not far above this.
+ * The largest single picture. In Safari it is half as large, which is still more than a
+ * phone's camera takes: two copies of it are in memory at once, and those of the canvas.
  */
+const maximumPicturePixels = (): number =>
+  isWebKit(navigator.userAgent) ? MAXIMUM_PICTURE_PIXELS / 2 : MAXIMUM_PICTURE_PIXELS;
+/** All decoded pictures of one page together: the largest single one and a quarter more. */
 const MAXIMUM_PAGE_PICTURE_BYTES = MAXIMUM_PICTURE_PIXELS * 5;
 /** And all of what the drawing steps say, glyphs, dashes and names. */
 const MAXIMUM_PAGE_LIST_BYTES = 256 * 1024 * 1024;
@@ -206,6 +211,13 @@ async function draw(
   pageIndex: number,
   end: number,
 ): Promise<OpenedPdf> {
+  const budget = new StepBudget(end, (why) =>
+    why === 'tooLarge' ? tooManyParts() : new CodecError('unreadable', TOO_LONG),
+  );
+  const scope = globalThis as unknown as Record<string, unknown>;
+  countPaths(scope);
+  // For the line our patch adds to this half of pdf.js.
+  scope['pdfDrawing'] = budget;
   const document = await pdfjs.getDocument({
     // pdf.js hands its copy to the worker, which leaves the original empty.
     data: data.slice(),
@@ -220,11 +232,13 @@ async function draw(
     // The bundled files come through PdfAssets, never from an address.
     useWorkerFetch: false,
     BinaryDataFactory: PdfAssets,
-    CanvasFactory,
+    CanvasFactory: class extends CanvasFactory {
+      protected override readonly budget = budget;
+    },
     FilterFactory,
     // One decoder for every browser.
     isImageDecoderSupported: false,
-    maxImageSize: MAXIMUM_PICTURE_PIXELS,
+    maxImageSize: maximumPicturePixels(),
     canvasMaxAreaInBytes: EngineBitmap.maximumPixelCount * 4,
   }).promise;
 
@@ -254,6 +268,7 @@ async function draw(
     pixels(width * renderScale),
     pixels(height * renderScale),
   );
+  watchCanvas(context, budget);
   // Paper is white. A page has no background of its own.
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, canvas.width, canvas.height);
@@ -294,7 +309,8 @@ const MAXIMUM_LIVE_PIXELS = EngineBitmap.maximumPixelCount * 4;
 const MINIMUM_PIXELS = 4096;
 
 /** pdf.js makes its helper canvases through this. Its own version needs a page to live in. */
-class CanvasFactory {
+abstract class CanvasFactory {
+  protected abstract readonly budget: StepBudget;
   // pdf.js makes one factory for a document, so this is the count for all of it.
   private live = 0;
   private readonly sizes = new WeakMap<OffscreenCanvas, number>();
@@ -318,6 +334,7 @@ class CanvasFactory {
     this.claim(null, width, height);
     const made = createCanvas(width, height);
     this.sizes.set(made.canvas, Math.max(width * height, MINIMUM_PIXELS));
+    watchCanvas(made.context, this.budget);
     return made;
   }
 
