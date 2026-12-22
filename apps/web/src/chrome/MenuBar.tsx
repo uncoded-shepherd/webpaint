@@ -14,7 +14,12 @@ import { Menu, menuItems } from './Menu.tsx';
 
 const inGroup = (group: CommandGroup) => COMMANDS.filter((command) => command.group === group);
 
-/** Shapes are one tool with many kinds, so they get a submenu and not fifteen lines. */
+/** Shapes are one tool with many kinds: a submenu in its place, and not fifteen lines. */
+const SHAPES: MenuItem = {
+  kind: 'submenu',
+  label: 'Shapes',
+  items: menuItems(inGroup('shape')),
+};
 const MENUS: readonly { readonly label: string; readonly items: readonly MenuItem[] }[] = [
   { label: 'File', items: menuItems(inGroup('file')) },
   { label: 'Edit', items: menuItems(inGroup('edit')) },
@@ -23,9 +28,10 @@ const MENUS: readonly { readonly label: string; readonly items: readonly MenuIte
   {
     label: 'Tools',
     items: [
-      ...menuItems(inGroup('tools')),
+      ...menuItems(inGroup('tools')).map((item) =>
+        item.kind === 'command' && item.command.id === 'tools.shape' ? SHAPES : item,
+      ),
       { kind: 'separator', id: 'before more' } as const,
-      { kind: 'submenu', label: 'Shapes', items: menuItems(inGroup('shape')) } as const,
       ...menuItems(inGroup('color')),
     ],
   },

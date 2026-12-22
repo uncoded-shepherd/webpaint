@@ -156,10 +156,51 @@ describe('Tools', () => {
     }
   });
 
-  it('The rail never has more than 14 buttons, and no group more than 5', () => {
+  it('Shapes opens on all of them, and A and Shapes keep out of each other', () => {
+    const ctx = newContext();
+    const { store } = ctx;
+    const shape = () => store.getState().settings.shapeKind;
+    const isOpen = () => store.getState().isOptionsOpen;
+    store.setOptionsDocked(true);
+    store.setOptionsOpen(false);
+    commandById('shape.arrow').run(ctx);
+    expect(isOpen(), 'closed by hand stays closed').toBe(false);
+    commandById('tools.brush').run(ctx);
+    commandById('tools.shape').run(ctx);
+    expect([shape(), isOpen()], 'the shapes are what the button is for').toEqual([
+      'rectangle',
+      true,
+    ]);
+    commandById('shape.star5').run(ctx);
+    commandById('shape.arrow').run(ctx);
+    expect(shape()).toBe('arrow');
+    commandById('tools.shape').run(ctx);
+    expect([shape(), isOpen()]).toEqual(['star5', true]);
+    commandById('tools.shape').run(ctx);
+    expect(shape()).toBe('star5');
+  });
+
+  it('[ and ] change the size of the tool in hand, and of no other', () => {
+    const ctx = newContext(newStore({ tool: 'pencil' }));
+    const sizes = () => {
+      const { pencilSize, brushSize, spraySize } = ctx.store.getState().settings;
+      return [pencilSize, brushSize, spraySize];
+    };
+    const [smaller, larger] = [commandById('tools.smaller'), commandById('tools.larger')];
+    expect(larger.isEnabled(ctx.store.getState())).toBe(true);
+    larger.run(ctx);
+    expect(sizes()).toEqual([2, 2, 17]);
+    commandById('tools.spray').run(ctx);
+    larger.run(ctx);
+    expect(sizes()).toEqual([2, 2, 19]);
+    commandById('tools.brush').run(ctx);
+    smaller.run(ctx);
+    expect(sizes()).toEqual([2, 1, 19]);
+  });
+
+  it('A group on the rail has at most 6 tools', () => {
     expect(TOOL_GROUPS.flat()).toHaveLength(TOOL_KINDS.length);
-    expect(TOOL_GROUPS.flat().length).toBeLessThanOrEqual(14);
-    for (const group of TOOL_GROUPS) expect(group.length).toBeLessThanOrEqual(5);
+    for (const group of TOOL_GROUPS) expect(group.length).toBeLessThanOrEqual(6);
   });
 
   it('X swaps the colors and is not an undo step', () => {

@@ -166,7 +166,7 @@ export const imageCommands: readonly Command[] = [
       if (!applied) {
         ctx.actions.dialogs.report(
           'There is no plain background to remove.',
-          'Use Select with Instant Alpha to pick the area yourself.',
+          'Use Select with the Magic wand to pick the area yourself.',
         );
       }
     },

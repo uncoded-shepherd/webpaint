@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ToolSettings } from '../src/index.ts';
 import {
   BRUSH_SHAPES,
+  PENCIL_SHAPES,
   DEFAULT_TOOL_SETTINGS,
   SHAPE_KINDS,
   TOOL_GROUPS,
@@ -12,11 +13,12 @@ import {
   isClosedShape,
   pictureScale,
   startingSizes,
-  isSpraying,
   nibOf,
   sizeRange,
   sizeStops,
   steppedBrushSize,
+  sizeKeyOf,
+  sizeOf,
   updateToolSettings,
 } from '../src/index.ts';
 import { engineWith } from './helpers.ts';
@@ -34,13 +36,14 @@ describe('Tool set', () => {
 
   it('Every tool appears exactly once in the rail groups', () => {
     expect(TOOL_GROUPS.flat().toSorted()).toEqual(TOOL_KINDS.toSorted());
-    for (const group of TOOL_GROUPS) expect(group.length).toBeLessThanOrEqual(5);
+    for (const group of TOOL_GROUPS) expect(group.length).toBeLessThanOrEqual(6);
   });
 
   it('Shapes are one tool, and the rail stays small enough to scan', () => {
     expect(SHAPE_KINDS.length).toBeGreaterThan(8);
     expect(TOOL_KINDS.length).toBeLessThanOrEqual(14);
-    for (const retired of ['magnifier', 'airbrush', ...SHAPE_KINDS]) {
+    // An arrow is a shape too, whatever button it has on the rail.
+    for (const retired of ['magnifier', ...SHAPE_KINDS]) {
       expect(TOOL_KINDS).not.toContain(retired);
     }
   });
@@ -71,6 +74,13 @@ describe('Size stops', () => {
     expect(sizeStops('highlighter')).toEqual([4, 6, 14, 28]);
     expect(sizeStops('brush')).toEqual([2, 6, 14, 28]);
   });
+
+  it('The pencil can go back to one pixel, and the spray can has the three of the classic', () => {
+    expect(sizeStops('pencil')).toEqual([1, 2, 6, 14, 28]);
+    expect(sizeStops('spray')).toEqual([9, 17, 25]);
+    expect(DEFAULT_TOOL_SETTINGS.pencilSize).toBe(1);
+    expect(sizeStops('spray')).toContain(DEFAULT_TOOL_SETTINGS.spraySize);
+  });
 });
 
 describe('Size ranges follow the armed tool', () => {
@@ -82,7 +92,7 @@ describe('Size ranges follow the armed tool', () => {
   it.each(sized)('Every size offered for %s paints at that size', (tool) => {
     const { min, max } = sizeRange(tool);
     for (let size = min; size <= max; size++) {
-      expect(nibOf(createToolSettings({ tool, brushSize: size })).size).toBe(size);
+      expect(nibOf(createToolSettings({ tool, [sizeKeyOf(tool)]: size })).size).toBe(size);
     }
   });
 
@@ -104,6 +114,8 @@ describe('Clamps', () => {
   const cases: [keyof ToolSettings, number, number][] = [
     ['brushSize', 0, 1],
     ['brushSize', 7.9, 7],
+    ['pencilSize', 0, 1],
+    ['spraySize', -3, 1],
     ['fillTolerance', -1, 0],
     ['fillTolerance', 999, 255],
     ['cornerRadius', -5, 0],
@@ -143,14 +155,43 @@ describe('Clamps', () => {
   });
 });
 
-describe('Spray tip', () => {
-  it('Only the brush sprays, however the tip is set', () => {
-    expect(BRUSH_SHAPES).toContain('spray');
-    for (const tool of TOOL_KINDS) {
-      const settings = createToolSettings({ tool, brushShape: 'spray', brushSize: 12 });
-      expect(isSpraying(settings)).toBe(tool === 'brush');
-      if (tool !== 'brush') expect(nibOf(settings).shape).not.toBe('spray');
+describe('Each to its own size', () => {
+  it('The pencil and the spray can keep theirs, the other tools share one', () => {
+    const settings = createToolSettings({ brushSize: 7, pencilSize: 3, spraySize: 40 });
+    for (const tool of sized) {
+      const wanted = tool === 'pencil' ? 3 : tool === 'spray' ? 40 : 7;
+      expect(sizeOf({ ...settings, tool }), tool).toBe(wanted);
+      expect(nibOf({ ...settings, tool }).size, tool).toBe(wanted);
     }
+  });
+
+  it('A calligraphy tip is for the pencil and the brush alone', () => {
+    expect(BRUSH_SHAPES).toEqual(['round', 'square', 'soft', 'slash', 'backslash']);
+    expect(PENCIL_SHAPES).toEqual(['round', 'square', 'slash', 'backslash']);
+    for (const tool of sized) {
+      const { shape } = nibOf(
+        createToolSettings({ tool, brushShape: 'slash', pencilShape: 'backslash', pencilSize: 5 }),
+      );
+      expect(shape === 'slash', tool).toBe(tool === 'brush');
+      expect(shape === 'backslash', tool).toBe(tool === 'pencil');
+    }
+  });
+});
+
+describe('A setting from when the spray was a tip of the brush', () => {
+  it('opens the spray can at that size, and leaves the brush its own', () => {
+    const old = createToolSettings({ tool: 'brush', brushShape: 'spray', brushSize: 33 });
+    expect(old).toMatchObject({ tool: 'spray', spraySize: 33, brushSize: 2, brushShape: 'round' });
+    const picked = updateToolSettings(createToolSettings({ brushSize: 9 }), {
+      brushShape: 'spray',
+    });
+    expect(picked).toMatchObject({ tool: 'spray', spraySize: 17, brushSize: 9 });
+  });
+
+  it('means nothing for another tool', () => {
+    expect(
+      createToolSettings({ tool: 'eraser', brushShape: 'spray', brushSize: 33 }),
+    ).toMatchObject({ tool: 'eraser', brushSize: 33, brushShape: 'round' });
   });
 });
 
@@ -176,7 +217,11 @@ describe('Sizes a tool starts with', () => {
       [1280, 800],
       [32, 32],
     ] as const) {
-      expect(startingSizes('brush', { width, height })).toEqual({ brushSize: 2, pointSize: 36 });
+      expect(startingSizes('brush', { width, height })).toEqual({
+        brushSize: 2,
+        spraySize: 17,
+        pointSize: 36,
+      });
       expect(startingSizes('highlighter', { width, height }).brushSize).toBe(4);
       expect(startingSizes('badge', { width, height }).brushSize).toBe(2);
     }
@@ -187,6 +232,7 @@ describe('Sizes a tool starts with', () => {
     expect(pictureScale({ width: 2400, height: 3600 })).toBe(3);
     expect(pictureScale({ width: 1900, height: 1000 })).toBe(1.5);
     expect(pictureScale({ width: 400, height: 9000 })).toBe(1);
+    expect(startingSizes('spray', { width: 3600, height: 2400 }).spraySize).toBe(51);
     // The largest picture there is still gets a size the slider has.
     expect(startingSizes('highlighter', { width: 32768, height: 1024 }).brushSize).toBe(10);
     expect(startingSizes('badge', { width: 5792, height: 5792 }).brushSize).toBeLessThanOrEqual(96);

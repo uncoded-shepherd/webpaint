@@ -115,7 +115,7 @@ Port `PaintEngine` from the reference as a discriminated union:
 | Gesture | Tools | Commits |
 |---|---|---|
 | `coverage` | pencil, brush, eraser, highlighter, clone, soften | recomposites from the pre-stroke snapshot through a coverage buffer; one undo step per stroke |
-| `spray` | brush with the spray tip | continuously; one undo step per stroke |
+| `spray` | spray can | continuously; one undo step per stroke |
 | `shape` | shape tool, pixelate, spotlight | preview rolled back and redrawn each move |
 | `bend` | curve, second step | preview from the chord's snapshot |
 | `region` | select rect/ellipse | marquee only |

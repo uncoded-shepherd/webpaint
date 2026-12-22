@@ -2,18 +2,23 @@ import type { PixelRect } from './geometry.ts';
 import { rectArea } from './geometry.ts';
 import { roundAway } from './numbers.ts';
 
-export const BRUSH_SHAPES = ['round', 'square', 'soft', 'spray'] as const;
+/** The last two are the slanted nibs of a calligraphy pen, `/` and `\`. */
+export const BRUSH_SHAPES = ['round', 'square', 'soft', 'slash', 'backslash'] as const;
 export type BrushShape = (typeof BRUSH_SHAPES)[number];
+/** A pencil is hard, so it has no soft tip. */
+export const PENCIL_SHAPES = ['round', 'square', 'slash', 'backslash'] as const;
+export type PencilShape = (typeof PENCIL_SHAPES)[number];
+type MaskShape = 'round' | 'square' | 'soft';
 
 /** A brush tip and the coverage (0-255) of every pixel under it. */
 export class Brush {
-  readonly shape: BrushShape;
+  readonly shape: MaskShape;
   readonly size: number;
   /** The pixels the tip reaches, around a stamp at (0, 0). */
   readonly extent: PixelRect;
   readonly mask: Uint8Array;
 
-  constructor(shape: BrushShape = 'round', size = 1) {
+  constructor(shape: MaskShape = 'round', size = 1) {
     this.shape = shape;
     this.size = Math.max(1, Math.trunc(size));
     this.extent = Brush.extentFor(this.size);
@@ -36,7 +41,7 @@ export class Brush {
   }
 }
 
-function buildMask(shape: BrushShape, size: number, extent: PixelRect): Uint8Array {
+function buildMask(shape: MaskShape, size: number, extent: PixelRect): Uint8Array {
   const mask = new Uint8Array(rectArea(extent));
   if (size === 1 || shape === 'square') return mask.fill(255);
 
@@ -52,7 +57,7 @@ function buildMask(shape: BrushShape, size: number, extent: PixelRect): Uint8Arr
       const distance = Math.sqrt(dx * dx + dy * dy);
       let coverage: number;
       if (shape !== 'soft') {
-        // Spray reaches a round area; which pixels in it land is the spray
+        // The spray can reaches a round area; which pixels in it land is the spray
         // raster's decision, step by step, from the density.
         coverage = distance <= radius - 0.25 ? 255 : 0;
       } else if (distance <= inner) coverage = 255;

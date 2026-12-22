@@ -142,6 +142,23 @@ describe('Sizes that follow the picture', () => {
     expect(sizes(store)).toEqual([2, 36]);
   });
 
+  it('The spray can follows too, on its own, and the pencil stays at 1 px', () => {
+    const store = newStore({ tool: 'pencil' });
+    const both = () => {
+      const { pencilSize, spraySize } = store.getState().settings;
+      return [pencilSize, spraySize];
+    };
+    open(store, 3600, 2400);
+    store.selectTool('spray');
+    expect(both()).toEqual([1, 51]);
+    store.updateSettings({ spraySize: 30, pencilSize: 4 });
+    expect(store.getState().settings.brushSize, 'not picked with it').toBe(6);
+    open(store, 1200, 800);
+    expect(both()).toEqual([4, 30]);
+    store.selectTool('brush');
+    expect(store.getState().settings.brushSize).toBe(2);
+  });
+
   it('A size picked by hand stays, each of the two on its own', () => {
     const store = newStore({ tool: 'brush' });
     store.updateSettings({ brushSize: 9 });
