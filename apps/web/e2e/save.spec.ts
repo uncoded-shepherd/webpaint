@@ -1,5 +1,5 @@
 import type { AppPage } from './app.ts';
-import { KINDS, RED, pickKind } from './app.ts';
+import { KINDS, RED, WHITE, pickKind } from './app.ts';
 import { expect, test } from './fixtures.ts';
 import { decoded, pageSizes, pdfOfThree, picture } from './pictures.ts';
 
@@ -370,6 +370,92 @@ test('Each kind says what becomes of clear parts, and does it', async ({ app, br
     expect(Math.abs(half - (kind === 'GIF' ? 0 : 102)), kind).toBeLessThan(4);
     await openGlass();
   }
+});
+
+test('After Remove background, saving, closing and asking leave the marked areas as they are', async ({
+  app,
+}) => {
+  const { page } = app;
+  const dialog = dialogOf(app);
+  const areas = page.getByRole('group', { name: 'Closed-in areas' });
+  const box = { y: 20, width: 60, height: 60, colour: '#ff0000' };
+  const hole = { y: 30, width: 40, height: 40, colour: '#ffffff' };
+  const buffer = await picture(page, {
+    width: 200,
+    height: 120,
+    blocks: [
+      { x: 20, ...box },
+      { x: 30, ...hole },
+      { x: 120, ...box },
+      { x: 130, ...hole },
+    ],
+  });
+  await app.openFile({ name: 'frames.png', mimeType: 'image/png', buffer });
+  await expect(page.locator('.document-title')).toHaveText('frames');
+  await page.getByRole('button', { name: '#0000ff' }).click({ button: 'right' });
+  await app.menu('Image', 'Remove background');
+  await expect(areas).toBeVisible();
+
+  // Escape closes the window only.
+  await app.press('ControlOrMeta+s');
+  await expect(
+    dialog.getByRole('radio', { name: KINDS.PNG, exact: true }),
+  ).toHaveAccessibleDescription(/Clear parts stay clear$/);
+  await app.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(areas).toBeVisible();
+
+  /** Outside, in the red, and in an area that is marked. */
+  const points = [
+    [5, 5],
+    [25, 25],
+    [50, 50],
+  ] as const;
+  const png = await app.save('PNG');
+  const kept = await decoded(page, png.bytes, 'image/png', points);
+  expect(kept.pixels[0]![3]).toBe(0);
+  expect(kept.pixels.slice(1), 'the marks are not in the file').toEqual([RED, WHITE]);
+  await expect(areas).toBeVisible();
+  await expect(message(app)).toBeVisible();
+  const [bar, said] = [(await areas.boundingBox())!, (await message(app).boundingBox())!];
+  expect(said.y + said.height <= bar.y || bar.y + bar.height <= said.y, 'one over the other').toBe(
+    true,
+  );
+
+  await app.press('ControlOrMeta+s');
+  await pickKind(dialog, 'JPEG');
+  await expect(dialog.getByText('The clear parts will be filled with Color 2')).toBeVisible();
+  const jpeg = await app.download(() => app.press('Enter'));
+  const filled = await decoded(page, jpeg.bytes, 'image/jpeg', points);
+  for (const [i, value] of [0, 0, 255, 255].entries()) {
+    expect(Math.abs(filled.pixels[0]![i]! - value)).toBeLessThan(8);
+  }
+
+  await app.press('ControlOrMeta+s');
+  await pickKind(dialog, 'PDF');
+  await expect(dialog.getByRole('radio', { name: 'PDF' })).toHaveAccessibleDescription(
+    /Clear parts stay clear, and show white in most readers$/,
+  );
+  await dialog.getByRole('combobox', { name: 'Page' }).selectOption('Letter');
+  const pdf = await app.download(() => app.press('Enter'));
+  expect(await pageSizes(pdf.bytes)).toEqual([[792, 612]]);
+
+  // Still the same step, after three files.
+  await areas.getByRole('button', { name: 'Clear them too' }).click();
+  expect((await app.pixel(50, 50))![3]).toBe(0);
+  expect(await app.undoDepth()).toBe(1);
+  await app.press('ControlOrMeta+z');
+  await app.menu('Image', 'Remove background');
+  await expect(areas).toBeVisible();
+
+  // Another picture: it asks first, and the marks go with the old one.
+  const other = { name: 'house.png', mimeType: 'image/png', buffer };
+  await app.openFile(other, 'Keep editing');
+  await expect(areas).toBeVisible();
+  await expect(page.locator('.document-title')).toHaveText('frames');
+  await app.openFile(other, 'Discard');
+  await expect(page.locator('.document-title')).toHaveText('house');
+  await expect(areas).toHaveCount(0);
 });
 
 test.describe('On a phone', () => {
