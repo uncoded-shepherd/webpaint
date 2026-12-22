@@ -1,13 +1,23 @@
 import type {
   ColourPair,
   DirtyRect,
+  PaintColour,
   PaintEngine,
   Palette,
   PixelRect,
   PixelSize,
+  PointerButton,
   ToolKind,
   ToolSettings,
 } from '@app/engine';
+
+export type RailEdge = 'left' | 'bottom';
+
+/** The page of a document opened from a PDF. */
+export interface PageInfo {
+  readonly index: number;
+  readonly count: number;
+}
 
 /**
  * What the chrome renders from. Immutable: a new object only when a field
@@ -18,6 +28,8 @@ export interface AppState {
   readonly settings: ToolSettings;
   readonly colours: ColourPair;
   readonly palette: Palette;
+  /** Colors taken from the picture or mixed by hand, newest first. */
+  readonly recentColours: readonly PaintColour[];
   readonly canvasSize: PixelSize;
   readonly undoName: string | null;
   readonly redoName: string | null;
@@ -28,12 +40,25 @@ export interface AppState {
   readonly nextBadgeNumber: number;
   readonly hasCloneSource: boolean;
   readonly isEditingText: boolean;
+  /** There is text that can still be edited. */
+  readonly hasText: boolean;
   /** The active tool's options panel. */
   readonly isOptionsOpen: boolean;
   /** Without an extension. */
   readonly documentName: string;
   /** Changed since the last download. */
   readonly isUnsaved: boolean;
+  readonly page: PageInfo | null;
+  /** Lines between pixels, once they are big enough. Not the snap grid. */
+  readonly showsPixelGrid: boolean;
+  readonly railEdge: RailEdge;
+}
+
+/** What the next visit starts with. */
+export interface Preferences {
+  readonly showsPixelGrid: boolean;
+  readonly railEdge: RailEdge;
+  readonly recentColours: readonly PaintColour[];
 }
 
 export type DirtyListener = (dirty: PixelRect) => void;
@@ -64,10 +89,19 @@ export interface EditorStore {
   selectTool(tool: ToolKind): void;
   updateSettings(patch: Partial<ToolSettings>): void;
   setColours(colours: ColourPair): void;
+  /** Put the color of a button, just sampled or mixed, on top of the recent ones. */
+  rememberColour(button: PointerButton): void;
   setPalette(palette: Palette): void;
   setEditingText(isEditing: boolean): void;
   setDocumentName(name: string): void;
   setOptionsOpen(isOpen: boolean): void;
+  /** Wide windows have room for the options next to the canvas, narrow ones lay them over it. */
+  setOptionsDocked(isDocked: boolean): void;
+  /** Out of the way of the picture, where they lie over it. */
+  tuckOptions(): void;
+  setPage(page: PageInfo | null): void;
+  setShowsPixelGrid(isShown: boolean): void;
+  setRailEdge(edge: RailEdge): void;
   /** Call after a download went out. */
   markSaved(): void;
 }

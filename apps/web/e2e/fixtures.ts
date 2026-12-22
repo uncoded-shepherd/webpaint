@@ -1,10 +1,11 @@
 import { test as base, expect } from '@playwright/test';
+import { AppPage } from './app.ts';
 
 /**
  * Import `test` from here, never from @playwright/test. Every test then also
  * proves that the page asked for nothing but its own files and broke nothing.
  */
-export const test = base.extend<{ hardRules: undefined }>({
+export const test = base.extend<{ hardRules: undefined; app: AppPage }>({
   hardRules: [
     async ({ context, baseURL }, use) => {
       const problems: string[] = [];
@@ -29,6 +30,12 @@ export const test = base.extend<{ hardRules: undefined }>({
     },
     { auto: true },
   ],
+  /** The app, open. */
+  app: async ({ page }, use) => {
+    const app = new AppPage(page);
+    await app.open();
+    await use(app);
+  },
 });
 
 export { expect };
