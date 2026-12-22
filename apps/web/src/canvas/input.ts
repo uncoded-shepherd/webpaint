@@ -1,5 +1,6 @@
 import type { PixelPoint, PointerButton, RectHandle } from '@app/engine';
-import { handleAt, isSpraying, rectContains, unionDirty } from '@app/engine';
+import { handleAt, isSpraying, rectContains, selectionContains, unionDirty } from '@app/engine';
+import { closedAreaNear } from './closedAreaMarks.ts';
 import type { CanvasView, CanvasViewOptions } from './canvasView.ts';
 
 type Mode =
@@ -8,12 +9,18 @@ type Mode =
   | { readonly kind: 'text' }
   /** The right button is down and has not moved: a menu, or a stroke in Color 2. */
   | { readonly kind: 'rightPress'; readonly event: PointerEvent }
+  /** On a closed-in area that is marked: a tap clears it, a drag is a stroke. */
+  | { readonly kind: 'areaPress'; readonly event: PointerEvent; readonly area: PixelPoint }
   | { readonly kind: 'pan'; x: number; y: number }
   | { readonly kind: 'pinch'; x: number; y: number; distance: number };
 
 const IDLE: Mode = { kind: 'idle' };
 /** A right press that moves further than this, in CSS pixels, is a stroke. */
 const DRAG_THRESHOLD = 2;
+/** The same on a closed-in area, where an unsteady hand means a tap. */
+const TAP = { mouse: 4, touch: 10 };
+/** How far beside a small area a press still means it, in CSS pixels. */
+const AREA_REACH = { mouse: 2, touch: 12 };
 const SPRAY_INTERVAL = 1000 / 30;
 /** Window pixels a hand may wander between two clicks. */
 const STILL = 5;
@@ -95,7 +102,15 @@ export class PointerInput {
 
   /** While panning, the ring would promise a mark that will not be made. */
   get showsRing(): boolean {
+    if (this.isOverArea) return false;
     return !this.isSpaceHeld && this.mode.kind !== 'pan' && this.mode.kind !== 'pinch';
+  }
+  /** Where a press clears a closed-in area and draws nothing. */
+  private get isOverArea(): boolean {
+    const { store, pointer } = this.view;
+    const { closedAreas } = store.engine;
+    if (!closedAreas || !pointer || this.mode.kind === 'stroke') return false;
+    return selectionContains(closedAreas.region, pointer);
   }
   get isBusy(): boolean {
     return this.mode.kind !== 'idle';
@@ -120,6 +135,7 @@ export class PointerInput {
     const { engine } = this.view.store;
     const { pointer } = this.view;
     if (pointer) {
+      if (this.isOverArea) return 'pointer';
       if (engine.resizingHandle) return HANDLE_CURSORS[engine.resizingHandle];
       if (engine.isMovingContent) return 'grabbing';
       const { floating, selection, settings } = engine;
@@ -182,9 +198,27 @@ export class PointerInput {
     ) {
       this.mode = { kind: 'rightPress', event };
     } else {
-      this.begin(event, 'primary', clicks);
+      const area = this.closedAreaAt(event);
+      if (area) this.mode = { kind: 'areaPress', event, area };
+      else this.begin(event, 'primary', clicks);
     }
   };
+
+  private clearArea(at: PixelPoint): void {
+    const { view, options } = this;
+    // Typing is no step yet, and taking the last step back would take it along.
+    if (!options.text.finishEditing()) return;
+    view.focus();
+    view.commit(view.store.engine.clearClosedAreas(at));
+  }
+
+  private closedAreaAt(event: PointerEvent): PixelPoint | null {
+    const { store, viewport } = this.view;
+    const { closedAreas } = store.engine;
+    if (!closedAreas || this.isSpaceHeld || event.altKey) return null;
+    const reach = AREA_REACH[event.pointerType === 'touch' ? 'touch' : 'mouse'];
+    return closedAreaNear(closedAreas, this.pixel(event), Math.round(reach / viewport.zoom));
+  }
 
   private readonly onMove = (event: PointerEvent): void => {
     if (this.touches.has(event.pointerId)) {
@@ -206,6 +240,15 @@ export class PointerInput {
       if (distance <= DRAG_THRESHOLD || (ctrlKey && button === 0)) return;
       this.mode = IDLE;
       this.begin(mode.event, 'secondary', 1);
+      if (this.isStroking()) this.extend(event, at);
+      return;
+    }
+    if (mode.kind === 'areaPress') {
+      const { clientX, clientY, pointerType } = mode.event;
+      const distance = Math.hypot(event.clientX - clientX, event.clientY - clientY);
+      if (distance <= TAP[pointerType === 'touch' ? 'touch' : 'mouse']) return;
+      this.mode = IDLE;
+      this.begin(mode.event, 'primary', 1);
       if (this.isStroking()) this.extend(event, at);
       return;
     }
@@ -258,6 +301,8 @@ export class PointerInput {
     if (mode.kind === 'rightPress') {
       view.setPointer(at);
       this.options.onContextMenu(event.clientX, event.clientY);
+    } else if (mode.kind === 'areaPress') {
+      this.clearArea(mode.area);
     } else if (mode.kind === 'text') {
       view.textLayer?.release(at, event);
       view.refreshOverlay();

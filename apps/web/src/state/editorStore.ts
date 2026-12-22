@@ -53,6 +53,7 @@ export function createEditorStore(
       hasSelection: engine.hasSelection,
       hasFloating: engine.floating !== null,
       hasPendingShape: engine.hasPendingShape,
+      closedAreas: engine.closedAreas?.count ?? 0,
       nextBadgeNumber: engine.nextBadgeNumber,
       hasCloneSource: engine.cloneSource !== null,
       isEditingText,

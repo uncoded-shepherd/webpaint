@@ -38,6 +38,8 @@ export interface AppState {
   readonly hasSelection: boolean;
   readonly hasFloating: boolean;
   readonly hasPendingShape: boolean;
+  /** Parts of the page Remove background did not reach, and asks about. */
+  readonly closedAreas: number;
   readonly nextBadgeNumber: number;
   readonly hasCloneSource: boolean;
   readonly isEditingText: boolean;

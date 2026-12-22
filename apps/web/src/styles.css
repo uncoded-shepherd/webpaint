@@ -916,6 +916,22 @@ input[aria-invalid='true'] {
   transform: translateX(-50%);
 }
 
+/* The same place and look, with a sentence. */
+.closed-areas {
+  align-items: center;
+  gap: 6px 12px;
+  width: max-content;
+  padding-left: 12px;
+}
+.closed-areas p {
+  margin: 0;
+}
+.closed-areas > div {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
 /* Status bar */
 
 .status-bar {
@@ -1288,6 +1304,17 @@ input[aria-invalid='true'] {
   /* A hint is there for a moment, and is no use cut short. */
   .status-bar:has([data-hint]) > span:not(.busy) {
     display: none;
+  }
+  .closed-areas {
+    flex-direction: column;
+    padding: 8px 12px;
+    text-align: center;
+  }
+  .closed-areas > div .button {
+    min-height: 36px;
+  }
+  .app:has(.closed-areas) .messages {
+    margin-bottom: 104px;
   }
   .selection-bar kbd,
   .status-bar .pointer,

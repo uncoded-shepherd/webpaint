@@ -21,5 +21,6 @@ export * from './text/textBox.ts';
 export { typingStyleAt } from './text/styledText.ts';
 export { UndoStack } from './undo/undoStack.ts';
 export type { PixelEdit } from './undo/rectPatch.ts';
+export type { ClosedAreas } from './image/background.ts';
 export * from './image/transform.ts';
 export * from './image/inkExtractor.ts';

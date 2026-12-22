@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { Brush } from '../src/pixels/brush.ts';
 import { floodFill, stamp } from '../src/pixels/raster.ts';
+import { SprayRandom } from '../src/pixels/sprayRandom.ts';
 import type { PixelPoint } from '../src/index.ts';
 import {
   BLACK,
@@ -8,7 +9,9 @@ import {
   PaintEngine,
   WHITE,
   colourToPixel,
+  pixelRect,
   point,
+  rgba8,
   toImageData,
 } from '../src/index.ts';
 import { bestOf, writeResults } from './measure.ts';
@@ -210,5 +213,56 @@ describe('Budgets on a 4K canvas', () => {
     );
     expect(engine!.canvas.pixelAt(WIDTH - 1, HEIGHT - 1)).toBe(BLACK);
     expect(ms).toBeLessThan(150);
+  });
+
+  /** Lines all over a page, and a grid that fences in many parts of it. */
+  function drawing(width: number, height: number): Bitmap {
+    const engine = new PaintEngine(new Bitmap(width, height, WHITE), {
+      settings: { tool: 'brush', brushSize: 6, smoothEdges: true },
+    });
+    for (let i = 1; i < 12; i++) {
+      engine.beginStroke(point(Math.round((width * i) / 12), 60));
+      engine.endStroke(point(Math.round((width * (i + 0.5)) / 13), height - 60));
+      engine.beginStroke(point(60, Math.round((height * i) / 12)));
+      engine.endStroke(point(width - 60, Math.round((height * (i + 0.4)) / 13)));
+    }
+    return engine.canvas;
+  }
+  function noisy(width: number, height: number): Bitmap {
+    const out = new Bitmap(width, height, WHITE);
+    const random = new SprayRandom(3, 5);
+    // Every other pixel near white is kept, so that edges are everywhere.
+    for (let i = 0; i < out.words.length; i++) {
+      const level = 200 + (random.next()[1] % 56);
+      out.words[i] = rgba8(level, level, level);
+    }
+    out.fill(pixelRect(0, 0, width, 40), WHITE);
+    return out;
+  }
+
+  it.each([
+    ['a drawing, 4K', WIDTH, HEIGHT, drawing, 400],
+    ['noise, 4K', WIDTH, HEIGHT, noisy, 1500],
+    ['a drawing, the largest canvas', 8192, 4096, drawing, 1600],
+  ])('Remove background in time: %s', { timeout: 60_000 }, (name, width, height, make, budget) => {
+    const picture = make(width, height);
+    let engine: PaintEngine;
+    const fresh = (): void => {
+      engine = new PaintEngine(picture.clone());
+    };
+    const ms = bestOf(`remove background, ${name}`, 5, () => engine.removeBackground(), fresh);
+    expect(engine!.closedAreas!.count).toBeGreaterThan(1);
+    const again = bestOf(
+      `clear closed-in areas, ${name}`,
+      3,
+      () => engine.clearClosedAreas(),
+      () => {
+        fresh();
+        engine.removeBackground();
+      },
+    );
+    expect(ms).toBeLessThan(budget);
+    // It takes the step back first and makes it again.
+    expect(again).toBeLessThan(budget * 1.5);
   });
 });

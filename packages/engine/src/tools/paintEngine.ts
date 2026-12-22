@@ -8,7 +8,10 @@ import {
 } from '../colour/paintColour.ts';
 import type { ColourPair, PointerButton } from '../colour/palette.ts';
 import { DEFAULT_COLOURS, colourForButton, erasureColour } from '../colour/palette.ts';
+import type { ClosedAreas } from '../image/background.ts';
+import { closedAreaAt, findClosedAreas, findPage, withoutArea } from '../image/background.ts';
 import { pixelate } from '../image/pixelate.ts';
+import { SOFT_EDGE_REACH, clearSoftly } from '../image/softEdges.ts';
 import { spotlight, spotlightArea } from '../image/spotlight.ts';
 import { areaInsideBorder, canvasGrown, cropped } from '../image/transform.ts';
 import type { Bitmap } from '../pixels/bitmap.ts';
@@ -73,7 +76,6 @@ import {
   fillSelection,
   freeformSelection,
   mapSelection,
-  selectionArea,
   selectionContains,
   subtractSelection,
 } from './selectionMask.ts';
@@ -195,6 +197,14 @@ interface PendingCurve {
   dirty: PixelRect;
 }
 
+/** What Remove Background left standing, for as long as its step is the last one. */
+interface LeftStanding {
+  readonly areas: ClosedAreas;
+  readonly removed: Selection;
+  /** The number of steps ever recorded, to know that there was none since. */
+  readonly recorded: number;
+}
+
 /** Corners waiting for the next one. */
 interface PendingPolygon {
   readonly ink: ShapeInk;
@@ -243,6 +253,9 @@ export class PaintEngine {
   private gesture: Gesture = IDLE;
   private readonly random = new SprayRandom();
   private marquee: Selection | null = null;
+  /** The marquee, when Instant Alpha made it: it then ends where a color does. */
+  private byColour: Selection | null = null;
+  private leftStanding: LeftStanding | null = null;
   private float: FloatingSelection | null = null;
   private landedFrame: PixelRect | null = null;
   private trail: PasteTrail | null = null;
@@ -616,9 +629,13 @@ export class PaintEngine {
   invertSelection(): DirtyRect {
     const landed = this.landAll();
     const all: Selection = { bounds: this.live.bounds, mask: null };
-    const inverted = this.marquee ? subtractSelection(all, this.marquee) : all;
+    const { marquee } = this;
+    const isByColour = marquee !== null && marquee === this.byColour;
+    const inverted = marquee ? subtractSelection(all, marquee) : all;
     // The ants now also run round the edge of the canvas.
-    return unionDirty(landed, unionDirty(this.select(inverted), all.bounds));
+    const dirty = unionDirty(this.select(inverted), all.bounds);
+    if (isByColour) this.byColour = inverted;
+    return unionDirty(landed, dirty);
   }
   /** Select the region of like colour under a point, by the selection tolerance. */
   selectInstantAlpha(at: PixelPoint, operation: SelectionOperation = 'replace'): DirtyRect {
@@ -626,7 +643,11 @@ export class PaintEngine {
     const found = floodSelection(this.visible(), at, {
       tolerance: this.currentSettings.selectionTolerance,
     });
-    return unionDirty(landed, this.select(combined(this.marquee, found, operation)));
+    const { marquee } = this;
+    const isByColour = operation === 'replace' || !marquee || marquee === this.byColour;
+    const dirty = this.select(combined(marquee, found, operation));
+    if (isByColour) this.byColour = this.marquee;
+    return unionDirty(landed, dirty);
   }
   /** A copy of what is selected or floating, for the clipboard. Changes nothing. */
   selectedContent(): Bitmap | null {
@@ -664,9 +685,16 @@ export class PaintEngine {
         : this.fillMarquee('Delete', colourToPixel(this.colours.background)),
     );
   }
+  /** Exactly the pixels in a drawn marquee; round one of Instant Alpha also the soft edges. */
   makeSelectionTransparent(): DirtyRect {
     const landed = this.land();
-    return this.float ? landed : unionDirty(landed, this.fillMarquee('Make transparent', CLEAR));
+    const { marquee } = this;
+    if (this.float || !marquee) return landed;
+    if (marquee !== this.byColour) {
+      return unionDirty(landed, this.fillMarquee('Make transparent', CLEAR));
+    }
+    const dirty = this.removeRegion('Make transparent', marquee);
+    return unionDirty(landed, unionDirty(dirty, this.select(null)));
   }
   /**
    * To the mask, not just the box, or to floating content where it lands. Not
@@ -952,14 +980,64 @@ export class PaintEngine {
       return region.bounds;
     });
   }
-  /** Not applied when the edges are one region with the middle. */
+  /**
+   * Not applied when the edges are one region with the middle. What has the color
+   * of the page but is fenced off from it stays: see `closedAreas`.
+   */
   removeBackground(tolerance = 24): CommandOutcome {
-    const dirty = this.landAll();
-    const page = pageOf(this.visible(), tolerance);
-    if (!page) return { applied: false, dirty };
-    const cleared = unionDirty(this.select(page), this.fillMarquee('Remove background', CLEAR));
+    const landed = this.landAll();
+    const picture = this.visible();
+    const page = findPage(picture, tolerance);
+    if (!page) return { applied: false, dirty: landed };
+    const areas = findClosedAreas(picture, page, tolerance);
+    const dirty = unionDirty(landed, this.select(null));
+    const cleared = this.removeRegion('Remove background', page.region);
+    if (areas) this.leaveStanding(areas, page.region);
     return { applied: true, dirty: unionDirty(dirty, cleared) };
   }
+  /**
+   * The areas Remove Background left because its page does not reach them: a shirt
+   * in a photo as well as the inside of a letter, so it takes somebody to say. Gone
+   * with the next change to the picture, and out of the way of a selection.
+   */
+  get closedAreas(): ClosedAreas | null {
+    const { leftStanding, undoStack } = this;
+    const isLast = leftStanding?.recorded === undoStack.recordedCount;
+    return isLast && !this.hasSelection ? leftStanding.areas : null;
+  }
+  /** Clear them too, or only the one at a point. Part of the same undo step. */
+  clearClosedAreas(at?: PixelPoint): DirtyRect {
+    const landed = this.land();
+    const areas = this.closedAreas;
+    if (!areas) return landed;
+    const { removed } = this.leftStanding!;
+    const area = at ? closedAreaAt(areas, at) : areas.region;
+    if (!area) return landed;
+    // The step is taken back and made again: an edge between two areas that are both
+    // gone is not the same as one with something left on its other side.
+    const again = this.undo();
+    const all = addSelections(removed, area);
+    const whole = unionDirty(again, this.removeRegion('Remove background', all));
+    const rest = at ? withoutArea(areas, area) : null;
+    if (rest) this.leaveStanding(rest, all);
+    const near = intersectRects(insetRect(area.bounds, -SOFT_EDGE_REACH), this.live.bounds);
+    // A text box that has become pixels can reach further.
+    const hasText = this.objects.length > 0 || this.undoStack.lastEdit?.textBefore !== undefined;
+    return unionDirty(landed, hasText ? whole : near);
+  }
+  /** They stay, and there is no more to say about them. */
+  keepClosedAreas(): void {
+    this.leftStanding = null;
+  }
+
+  private leaveStanding(areas: ClosedAreas, removed: Selection): void {
+    const recorded = this.undoStack.recordedCount;
+    this.leftStanding = { areas, removed, recorded };
+  }
+  private removeRegion(name: string, region: Selection): DirtyRect {
+    return this.commitSingleShot(name, (canvas) => clearSoftly(canvas, region));
+  }
+
   /** Not applied when there is no uniform border. */
   trimBorders(tolerance = 6): CommandOutcome {
     const dirty = this.landAll();
@@ -988,6 +1066,7 @@ export class PaintEngine {
     this.float = null;
     this.landedFrame = null;
     this.trail = null;
+    this.leftStanding = null;
     this.setCloneSource(null);
     this.objects = textObjects.filter(isValidTextObject);
     this.undoStack.removeAll();
@@ -996,6 +1075,7 @@ export class PaintEngine {
   }
 
   undo(): DirtyRect {
+    this.leftStanding = null;
     const dropped = unionDirty(this.cancelStroke(), this.discardFloating());
     const step = this.undoStack.undo(this.live);
     if (!step) return dropped;
@@ -1596,30 +1676,6 @@ const movedText = (objects: readonly TextObject[], { x, y }: PixelPoint): readon
     ...each,
     frame: { ...each.frame, x: each.frame.x + x, y: each.frame.y + y },
   }));
-
-/**
- * The page behind a picture: what is reached from its four corners, as a subject
- * running off one edge splits it. `null` when clearing it would leave next to
- * nothing of the picture, or change nothing.
- */
-function pageOf(picture: Bitmap, tolerance: number): Selection | null {
-  const right = picture.width - 1;
-  const bottom = picture.height - 1;
-  const seen: { colour: Rgba8; region: Selection }[] = [];
-  let page: Selection | null = null;
-  for (const corner of [point(0, 0), point(right, 0), point(0, bottom), point(right, bottom)]) {
-    const colour = picture.pixelAt(corner.x, corner.y)!;
-    // The same colour in the same region floods the same pixels.
-    if (seen.some((s) => s.colour === colour && selectionContains(s.region, corner))) continue;
-    const region = floodSelection(picture, corner, { tolerance })!;
-    seen.push({ colour, region });
-    page = combined(page, region, 'add');
-  }
-  const count = picture.words.length;
-  if (!page || count - selectionArea(page) < Math.max(64, Math.trunc(count / 4000))) return null;
-  const shown = extractSelection(picture, page);
-  return shown?.words.some((pixel) => alphaOf(pixel) > 0) ? page : null;
-}
 
 /** Invert the colour and keep the alpha. */
 function invertPixel(pixel: Rgba8): Rgba8 {
