@@ -115,8 +115,8 @@ describe('The page goes nowhere else, and writes nothing into an address', () =>
   });
 });
 
-describe('The one exception: the file that loads what pdf.js ships with', () => {
-  const EXCEPTION = 'packages/codecs/src/pdfAssets.ts';
+describe('The two exceptions: what loads the files of pdf.js, and the service worker', () => {
+  const EXCEPTIONS = ['apps/web/src/pwa/sw.ts', 'packages/codecs/src/pdfAssets.ts'];
   const rule = async (file: string) => {
     const config = (await eslint.calculateConfigForFile(file)) as {
       rules: Record<string, unknown>;
@@ -124,8 +124,8 @@ describe('The one exception: the file that loads what pdf.js ships with', () => 
     return JSON.stringify(config.rules['no-restricted-syntax']);
   };
 
-  it('May use the name fetch, and none of the others', async () => {
-    expect(await problems(EXCEPTION, "void fetch('/x');\n")).toEqual([]);
+  it.each(EXCEPTIONS)('%s may use the name fetch, and none of the others', async (file) => {
+    expect(await problems(file, "void fetch('/x');\n")).toEqual([]);
     for (const name of [
       'XMLHttpRequest',
       'WebSocket',
@@ -140,7 +140,7 @@ describe('The one exception: the file that loads what pdf.js ships with', () => 
       'createSyncAccessHandle',
       'FileSystemWritableFileStream',
     ]) {
-      const found = await problems(EXCEPTION, `export const a = globalThis['${name}' as never];\n`);
+      const found = await problems(file, `export const a = globalThis['${name}' as never];\n`);
       expect(found.join('\n'), name).toContain('hard rule');
     }
   });
@@ -152,11 +152,16 @@ describe('The one exception: the file that loads what pdf.js ships with', () => 
     'packages/codecs/test/pdfAssets.ts',
     'packages/engine/src/pdfAssets.ts',
     'apps/web/src/pdfAssets.ts',
+    'apps/web/src/pwa/offline.ts',
+    'apps/web/src/pwa/remove.ts',
+    'apps/web/src/pwa/sw2.ts',
+    'apps/web/src/sw.ts',
+    'apps/web/test/sw.test.ts',
   ])('Does not reach %s', async (file) => {
     expect((await problems(file, "void fetch('/x');")).join('\n')).toContain('no network calls');
   });
 
-  it('Is the only file in the project with a rule of its own', async () => {
+  it('Are the only files in the project with a rule of their own', async () => {
     const everywhere = await rule(CODECS);
     const files = ['apps', 'packages'].flatMap((folder) =>
       readdirSync(folder, { recursive: true, encoding: 'utf8' })
@@ -164,10 +169,10 @@ describe('The one exception: the file that loads what pdf.js ships with', () => 
         .filter((file) => /\.(ts|tsx|js|mjs)$/.test(file))
         .filter((file) => !/node_modules|dist/.test(file)),
     );
-    expect(files).toContain(EXCEPTION);
+    for (const file of EXCEPTIONS) expect(files).toContain(file);
     const different: string[] = [];
     for (const file of files) if ((await rule(file)) !== everywhere) different.push(file);
-    expect(different).toEqual([EXCEPTION]);
+    expect(different.sort()).toEqual(EXCEPTIONS);
   });
 });
 

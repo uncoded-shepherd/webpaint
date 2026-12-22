@@ -207,16 +207,19 @@ is answerable" rule).
   `Blob` and a filename and triggers a download through an `<a download>` with a
   revoked object URL. A lint rule bans `showSaveFilePicker`, `FileSystemWritableFileStream`,
   `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and `navigator.sendBeacon`
-  everywhere in `apps/` and `packages/`, with one exception:
-  `packages/codecs/src/pdfAssets.ts` may use the name `fetch`, because pdf.js asks
-  for its bundled fonts and tables through a method of that name. The file maps a
-  closed list of names to our own files, same origin only, and refuses all else.
+  everywhere in `apps/` and `packages/`, with two exceptions, for the name `fetch` only:
+  - `packages/codecs/src/pdfAssets.ts`, because pdf.js asks for its bundled fonts and
+    tables through a method of that name. The file maps a closed list of names to our
+    own files, same origin only, and refuses all else.
+  - `apps/web/src/pwa/sw.ts`, because a service worker without a kept copy has to hand
+    the request on. It hands on the browser's own GET request, unchanged and to our own
+    origin only. What it fetches of its own accord is the build's list, each file with
+    its hash, and no message, query or document can add to that list.
 - `io/open.ts` reads only `File` objects the user handed over (picker, drop,
   paste).
 - IndexedDB holds only crash-recovery state and saved signatures, in the user's
   browser.
-- The service worker precaches the build's own assets and serves them. It has no
-  runtime fetch handler for other origins.
+- The service worker keeps the build's own files and answers for those only (§12).
 
 ## 11. Performance budgets (enforced by tests, modelled on the reference's throughput guards)
 
@@ -232,3 +235,39 @@ On a 4K (3840×2160) canvas, on CI hardware:
 
 Benchmarks run in Vitest in Node (engine) and through a Playwright trace
 (end-to-end). Regressions over 25% fail CI.
+
+## 12. Offline use
+
+`apps/web/src/pwa/`. The build step (`build/plugin.ts`) writes `sw.js`, the manifest
+and the icons. `sw.js` holds the list of every other file in the build with its
+SHA-256, so a file that changes on its way to the browser is not kept.
+
+- **Two parts.** The core (page, code, text fonts, icons, about 3 MB) comes when the
+  worker is installed, all or nothing. The rest (AVIF, the parts of pdf.js, about 8 MB)
+  comes in steps after that, starting a second after the page has loaded. Where the
+  browser reports a data saver or a cellular line, the rest waits for a click. Only
+  Chromium reports either.
+  The rest is fetched one file at a time. A file whose connection breaks is not kept
+  in part, and is tried again after 15 seconds, then ever later, then on the next visit.
+- **What it answers for:** the app's own address and the files in the list. Everything
+  else (`/healthz`, `/index.html`, an unknown path, another origin) goes to the network
+  as if there were no worker, and offline that is an error, never the app's page.
+- **When kept files are missing** the request goes to the network. The page is taken
+  from the cache only while the whole core is there, or it could ask a newer server
+  for scripts that are gone. The next visit fills the gaps.
+- **Updates.** The app never looks for one: the browser compares `sw.js` when the page
+  is opened. The new worker takes unchanged files from the older cache and then waits.
+  "Reload to update" in the status bar lets it take over; with unsaved work there is
+  no button. If all tabs are closed, it takes over by itself.
+- **Two versions at once.** Each build has a cache of its own, and each open page holds
+  a lock with its build's name. A cache is deleted when its lock is
+  free and no page is still loading, so an older
+  tab can still load its later files from it after the server has dropped them.
+- **The page and the worker know their build** by a hash over all the files, which the
+  build step writes into both.
+- **Over plain HTTP** (except on localhost) browsers have no service workers. The app
+  is the same without them.
+- **The way out:** `OFFLINE=off pnpm build` gives the same app with an `sw.js` that
+  deletes the caches and the worker of everybody who has them, and a page that installs
+  none. Taking `sw.js` away is not enough: on a 404 a browser keeps the worker it has.
+- Only production builds register the worker. `pnpm dev` and the test builds do not.

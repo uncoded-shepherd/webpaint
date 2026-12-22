@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: 'apps/web/e2e',
+  // Runs on real servers, with apps/web/e2e/offline/playwright.config.ts.
+  testIgnore: 'offline.spec.ts',
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   workers: process.env.CI ? 2 : 1,

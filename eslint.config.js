@@ -145,10 +145,16 @@ export default tseslint.config(
     },
   },
   {
-    // The one exception. pdf.js asks for the font and table files it ships with
+    // One of two exceptions. pdf.js asks for the font and table files it ships with
     // through a method it calls "fetch"; this file maps a closed list of names to
     // our own bundled files and can reach nothing else.
     files: ['packages/codecs/src/pdfAssets.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...syntaxWithout('fetch')] },
+  },
+  {
+    // The other exception. When a file is not in its cache, the service worker
+    // hands the browser's own request on, unchanged, and only to our own origin.
+    files: ['apps/web/src/pwa/sw.ts'],
     rules: { 'no-restricted-syntax': ['error', ...syntaxWithout('fetch')] },
   },
   {

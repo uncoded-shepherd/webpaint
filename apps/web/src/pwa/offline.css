@@ -1,0 +1,21 @@
+.offline-note {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.offline-note button {
+  max-width: 100%;
+  height: 22px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5px;
+  background: var(--chosen);
+  color: var(--chosen-text);
+  text-overflow: ellipsis;
+}
+/* The bar clips what sticks out of it. */
+.offline-note button:focus-visible {
+  outline-offset: -2px;
+}

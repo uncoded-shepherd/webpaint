@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { Editor, EditorContext } from './editor.ts';
 import { NEW_CANVAS } from './io/files.ts';
+import { startOffline } from './pwa/index.ts';
 import { keepPreferences, loadPreferences } from './state/preferences.ts';
 import { createEditorStore } from './state/editorStore.ts';
 import { StoreContext } from './state/storeContext.ts';
@@ -19,6 +20,7 @@ const store = createEditorStore(
 );
 keepPreferences(store);
 const editor = new Editor(store);
+startOffline(editor);
 // A constant after the build, so the hook is dropped from every other mode.
 if (import.meta.env.MODE === 'test') installTestHook(store, unpremultiply);
 
