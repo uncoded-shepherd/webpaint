@@ -7,8 +7,17 @@ import { DEFLATE_RATIO, unreadable } from './limits.ts';
 export const MAXIMUM_PDF_PAGES = 10_000;
 /** The most one compressed part of a PDF may unpack to: the largest canvas, twice over. */
 const MAXIMUM_STREAM_BYTES = 256 * 1024 * 1024;
-/** And all of them together, so that many large parts are no way round it. */
+/**
+ * And all of them together, so that many large parts are no way round it. Pictures
+ * are left out: a long scan has more than this in them, and only the page that is
+ * opened has its pictures unpacked. What one page may take is counted while it is
+ * drawn (pdfBudget.ts, and the pictures pdf.ts receives).
+ */
 const MAXIMUM_TOTAL_BYTES = 1024 * 1024 * 1024;
+/** A JPEG packed once more is kept whole to read its header. Real ones are far smaller. */
+const MAXIMUM_PACKED_JPEG_BYTES = 64 * 1024 * 1024;
+/** One row of a part that is stored as differences between rows. pdf.js keeps two. */
+const MAXIMUM_ROW_BYTES = 16 * 1024 * 1024;
 /** A part that holds other parts is kept whole to be searched. Honest ones are small. */
 const MAXIMUM_OBJECT_STREAM_BYTES = 32 * 1024 * 1024;
 /** The largest picture inside a page. pdf.js is told the same number. */
@@ -45,7 +54,7 @@ export function checkPdfStreams(bytes: Uint8Array): void {
     if (dictionary && present(dictionary, 'Encrypt')) throw lockedPdf();
   }
   let total = 0;
-  let pictures = false;
+  let [jpx, jpeg] = [false, false];
   for (let at = 0; (at = bytes.indexOf(0x6f, at)) >= 0; at++) {
     // "obj", but not the end of "endobj".
     if (bytes[at + 1] !== 0x62 || bytes[at + 2] !== 0x6a || isLetter(bytes[at - 1])) continue;
@@ -59,13 +68,16 @@ export function checkPdfStreams(bytes: Uint8Array): void {
     const starts = dataStarts(bytes, reader.at);
     starts.forEach((start, i) => {
       // The last start is the one pdf.js uses.
-      total += unpackedSize(bytes.subarray(start), stream, i === starts.length - 1, work);
+      const size = unpackedSize(bytes.subarray(start), stream, i === starts.length - 1, work);
+      if (!stream.isPicture) total += size;
       if (total > MAXIMUM_TOTAL_BYTES) throw tooLarge();
     });
-    pictures ||= stream.filters.includes('JPXDecode');
+    jpx ||= stream.filters.includes('JPXDecode');
+    jpeg ||= stream.filters.includes('DCTDecode');
   }
   // Where such a picture ends is for its decoder to say, so every header in the file counts.
-  if (pictures) checkJpxSizes(bytes, work);
+  if (jpx) checkJpxSizes(bytes, work);
+  if (jpeg) checkJpegSizes(bytes, work);
 }
 
 const TRAILER = Array.from('trailer', (letter) => letter.charCodeAt(0));
@@ -79,7 +91,7 @@ const unsafe = (): CodecError =>
 export const lockedPdf = (cause?: unknown): CodecError =>
   new CodecError(
     'locked',
-    'This PDF is locked or protected. Save a copy without the protection, then open that.',
+    'This PDF is locked or protected. Print it to a new PDF, or save a copy without the protection, then open that.',
     cause === undefined ? undefined : { cause },
   );
 
@@ -159,7 +171,9 @@ function unpackedSize(data: Uint8Array, stream: StreamFacts, primary: boolean, w
     data = filters.shift() === 'ASCII85Decode' ? fromAscii85(data, work) : fromHex(data, work);
     inLetters = true;
   }
-  if (stream.holdsObjects) return objectStreamSize(data, filters, stream.dictionary, primary);
+  if (stream.holdsObjects) return objectStreamSize(data, filters, stream.dictionary, primary, work);
+  const isJpeg = filters.at(-1) === 'DCTDecode';
+  if (isJpeg && inLetters && filters.length === 1) checkJpegSizes(data, work);
   const packed = filters.filter((name) =>
     /^(Flate|LZW|RunLength|Brotli|CCITTFax|JBIG2|JPX|ASCII.*)Decode$/.test(name),
   );
@@ -174,15 +188,54 @@ function unpackedSize(data: Uint8Array, stream: StreamFacts, primary: boolean, w
     if (packed[0] === 'JPXDecode' && inLetters) checkJpxSizes(data, work);
     return 0;
   }
+  checkRows(stream.dictionary);
   if (packed[0] === 'FlateDecode') {
-    const { size, failed } = inflate(data, MAXIMUM_STREAM_BYTES);
+    const kept: Uint8Array[] = [];
+    const { size, failed } = isJpeg
+      ? inflate(data, MAXIMUM_PACKED_JPEG_BYTES, work, (chunk) => kept.push(chunk.slice()))
+      : inflate(data, MAXIMUM_STREAM_BYTES, work);
     // pdf.js reads on past some damage that stops this reader, to who knows where.
     if (failed && primary) throw unsafe();
+    // The JPEG inside says its own size, and that is the one its decoder goes by.
+    if (isJpeg) checkJpegSizes(joined(kept), work);
     return size;
   }
-  if (packed[0] === 'RunLengthDecode') return runLengthSize(data);
+  // A JPEG behind these would have to be unpacked and kept to be read. Nothing writes one.
+  if (isJpeg) throw unsafe();
+  if (packed[0] === 'RunLengthDecode') return runLengthSize(data, work);
   // The two dialects widen their codes at different moments.
-  return Math.max(lzwSize(data, 0), lzwSize(data, 1));
+  return Math.max(lzwSize(data, 0, work), lzwSize(data, 1, work));
+}
+
+function joined(chunks: readonly Uint8Array[]): Uint8Array {
+  const whole = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+  let at = 0;
+  for (const chunk of chunks) {
+    whole.set(chunk, at);
+    at += chunk.length;
+  }
+  return whole;
+}
+
+/**
+ * Data stored as differences between rows is rebuilt a row at a time, and pdf.js makes
+ * each row as long as these numbers say before it has read a byte. Numbers that are
+ * somewhere else in the file are not looked up here: what they cost is counted
+ * while the page is drawn.
+ */
+function checkRows(dictionary: Dictionary): void {
+  const given = [...(dictionary.get('DecodeParms') ?? []), ...(dictionary.get('DP') ?? [])].flatMap(
+    (value) => (Array.isArray(value) ? (value as Value[]) : [value]),
+  );
+  for (const parameters of given) {
+    if (!(parameters instanceof Map)) continue;
+    const number = (key: string, otherwise: number): number =>
+      parameters.has(key) ? whole(parameters, key) : otherwise;
+    if (!parameters.has('Predictor') || whole(parameters, 'Predictor') === 1) continue;
+    const row = number('Columns', 1) * number('Colors', 1) * number('BitsPerComponent', 8);
+    // Not a number: one of them is a reference, or written twice.
+    if (row / 8 > MAXIMUM_ROW_BYTES) throw tooLarge();
+  }
 }
 
 /** The one whole number an entry gives, under either of its names. */
@@ -230,6 +283,38 @@ function checkJpxSizes(data: Uint8Array, work: Work): void {
 }
 
 /**
+ * A JPEG is as large as its own header says too. In the picture data itself no byte
+ * pair can look like a header, so chance has only the rest of the file to work with,
+ * and has to get the length and every channel's entry right as well.
+ */
+function checkJpegSizes(data: Uint8Array, work: Work): void {
+  spend(work, data.length);
+  for (let at = 0; (at = data.indexOf(0xff, at)) >= 0 && at + 13 <= data.length; at++) {
+    const marker = data[at + 1]!;
+    // The sixteen kinds of frame header, less the three other things in that range.
+    if (marker < 0xc0 || marker > 0xcf || marker === 0xc4 || marker === 0xc8 || marker === 0xcc) {
+      continue;
+    }
+    const channels = data[at + 9]!;
+    const length = (data[at + 2]! << 8) | data[at + 3]!;
+    if (channels < 1 || channels > 4 || length !== 8 + 3 * channels) continue;
+    if (at + 10 + 3 * channels > data.length) continue;
+    let real = true;
+    for (let channel = 0; channel < channels; channel++) {
+      const sampling = data[at + 11 + 3 * channel]!;
+      const [across, down] = [sampling >> 4, sampling & 15];
+      real &&= across >= 1 && across <= 4 && down >= 1 && down <= 4;
+      real &&= data[at + 12 + 3 * channel]! <= 3;
+    }
+    if (!real) continue;
+    // A height of zero means "told later", and later it can be told anything.
+    const height = (data[at + 5]! << 8) | data[at + 6]! || 65535;
+    const width = (data[at + 7]! << 8) | data[at + 8]!;
+    if (width * height > MAXIMUM_PICTURE_PIXELS) throw tooLarge();
+  }
+}
+
+/**
  * pdf.js reads the objects inside such a part wherever its numbers point, and makes a
  * stream of any that says it is one: packing inside packing, with nothing measured.
  * No honest file puts a stream there, so none may be there to find.
@@ -239,26 +324,21 @@ function objectStreamSize(
   filters: readonly string[],
   dictionary: Dictionary,
   primary: boolean,
+  work: Work,
 ): number {
   // Left as it is, the numbers would point anywhere in the file. A predictor would
   // turn the bytes searched here into other ones.
   if (filters.length !== 1 || filters[0] !== 'FlateDecode') throw unsafe();
   if (present(dictionary, 'DecodeParms') || present(dictionary, 'DP')) throw unsafe();
   const kept: Uint8Array[] = [];
-  const { size, clean } = inflate(data, MAXIMUM_OBJECT_STREAM_BYTES, (chunk) =>
+  const { size, clean } = inflate(data, MAXIMUM_OBJECT_STREAM_BYTES, work, (chunk) =>
     kept.push(chunk.slice()),
   );
   if (!clean) {
     if (primary) throw unsafe();
     return size;
   }
-  const whole = new Uint8Array(kept.reduce((sum, chunk) => sum + chunk.length, 0));
-  let at = 0;
-  for (const chunk of kept) {
-    whole.set(chunk, at);
-    at += chunk.length;
-  }
-  if (holdsStream(whole)) throw unsafe();
+  if (holdsStream(joined(kept))) throw unsafe();
   return size;
 }
 
@@ -294,7 +374,12 @@ interface Inflated {
   readonly failed: boolean;
 }
 
-function inflate(data: Uint8Array, limit: number, keep?: (chunk: Uint8Array) => void): Inflated {
+function inflate(
+  data: Uint8Array,
+  limit: number,
+  work: Work,
+  keep?: (chunk: Uint8Array) => void,
+): Inflated {
   // pdf.js checks the two bytes of zlib header and reads nothing when they are wrong.
   const [method, flags] = [data[0] ?? 0, data[1] ?? 0];
   if (data.length < 2 || (method & 15) !== 8 || ((method << 8) + flags) % 31 !== 0 || flags & 32) {
@@ -310,8 +395,11 @@ function inflate(data: Uint8Array, limit: number, keep?: (chunk: Uint8Array) => 
   const state = inflater as unknown as { s: { f?: number; l?: unknown } };
   let [clean, failed] = [false, false];
   try {
-    for (let at = 2; at < data.length && !clean; at += 65536) {
-      inflater.push(data.subarray(at, at + 65536));
+    // Small pieces first: most parts are short, and each is charged for what it is fed.
+    // Many parts that each read on to the end of the file would read it many times.
+    for (let at = 2, step = 1024; at < data.length && !clean; at += step, step = nextStep(step)) {
+      spend(work, Math.min(step, data.length - at));
+      inflater.push(data.subarray(at, at + step));
       if (size > limit) throw tooLarge();
       clean = Boolean(state.s.f) && !state.s.l;
     }
@@ -322,25 +410,32 @@ function inflate(data: Uint8Array, limit: number, keep?: (chunk: Uint8Array) => 
   return { size: Math.min(size, data.length * DEFLATE_RATIO), clean, failed };
 }
 
-function runLengthSize(data: Uint8Array): number {
-  let size = 0;
-  for (let at = 0; at < data.length && data[at] !== 128;) {
-    const control = data[at]!;
-    size += control < 128 ? control + 1 : 257 - control;
-    at += control < 128 ? control + 2 : 2;
-    if (size > MAXIMUM_STREAM_BYTES) throw tooLarge();
+const nextStep = (step: number): number => Math.min(step * 2, 65536);
+
+function runLengthSize(data: Uint8Array, work: Work): number {
+  let [size, at] = [0, 0];
+  try {
+    while (at < data.length && data[at] !== 128) {
+      const control = data[at]!;
+      size += control < 128 ? control + 1 : 257 - control;
+      at += control < 128 ? control + 2 : 2;
+      if (size > MAXIMUM_STREAM_BYTES) throw tooLarge();
+    }
+  } finally {
+    spend(work, Math.min(at, data.length));
   }
   return size;
 }
 
 /** Only the lengths of the strings, which is all that decides the size. */
-function lzwSize(data: Uint8Array, early: 0 | 1): number {
+function lzwSize(data: Uint8Array, early: 0 | 1, work: Work): number {
   const lengths = new Uint32Array(4097).fill(1);
   let [next, width, previous, size] = [258, 9, 0, 0];
   let [buffer, held, at] = [0, 0, 0];
   for (;;) {
     while (held < width) {
       if (at >= data.length) return size;
+      if ((at & 4095) === 4095) spend(work, 4096);
       buffer = ((buffer << 8) | data[at++]!) & 0xffffff;
       held += 8;
     }
@@ -442,7 +537,9 @@ type Value = Token | readonly Value[] | Dictionary;
 type Dictionary = Map<string, Value[]>;
 
 const KEPT: ReadonlySet<string> = new Set(
-  'Filter F DecodeParms DP First N Type Subtype Encrypt Width W Height H Columns Rows'.split(' '),
+  'Filter F DecodeParms DP First N Type Subtype Encrypt Width W Height H Columns Rows Predictor Colors BitsPerComponent'.split(
+    ' ',
+  ),
 );
 /** Longer lists are of no use here, and are not kept. */
 const MAXIMUM_LIST = 64;
