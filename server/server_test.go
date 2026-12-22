@@ -560,8 +560,16 @@ func TestFilesAreServedWithoutACopy(t *testing.T) {
 	runtime.KeepAlive(s)
 
 	// The app itself, as the compiler stored it, must be readable in place.
-	dist, _ := fs.Sub(embedded, "dist")
-	opened, err := dist.Open(keepFile)
+	// Any file will do: a real build has no placeholder, a bare checkout has
+	// nothing else.
+	name := ""
+	fs.WalkDir(embedded, "dist", func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && name == "" {
+			name = path
+		}
+		return err
+	})
+	opened, err := embedded.Open(name)
 	if err != nil {
 		t.Fatal(err)
 	}
