@@ -18,8 +18,8 @@ The name is a placeholder and will change.
   it, copy and paste it.
 - **Sign:** draw a signature or take one from a photo, and place it on a page.
 - **Open:** PNG, JPEG, GIF, WebP, AVIF, BMP, TIFF, ICO, PDF, and HEIC in Safari.
-- **Export:** PNG, JPEG, GIF, AVIF, TIFF, BMP, ICO, PDF, and WebP where the
-  browser can write it.
+- **Save** as PNG, JPEG, PDF, GIF, AVIF, TIFF, BMP, ICO, WebP where the browser
+  can write it, or as a webpaint project, which keeps text editable.
 - **Work offline** after the first visit, over HTTPS or on `localhost`. It can
   be installed as an app.
 
@@ -33,7 +33,7 @@ rectangle over it.
 
 - It sends nothing anywhere. It loads its own files, and its security policy
   makes the browser refuse every other address.
-- It writes no files on its own. Every save and export is a normal download.
+- It writes no files on its own. Every save is a normal download.
 - The server holds only the app's own files, answers only GET and HEAD, and can
   store nothing.
 

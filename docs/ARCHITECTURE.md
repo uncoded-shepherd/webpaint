@@ -50,7 +50,7 @@ apps/web/src/
               nearest-neighbour above 100%), overlays.ts (marching ants,
               footprint ring, handles, grid)
   chrome/     MenuBar, ToolRail, ToolOptions, ColourPicker, Palette, StatusBar,
-              dialogs (ImageSize, Export, Signature, Rotate)
+              dialogs (ImageSize, Save, Signature, Rotate)
   text/       TextEditor (hidden textarea + caret/selection painter), see §7
   state/      store.ts (tiny observable over the engine; useSyncExternalStore)
   commands/   commands.ts: every command (id, label, shortcut, isEnabled, run).

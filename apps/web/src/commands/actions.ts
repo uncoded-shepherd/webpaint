@@ -1,26 +1,27 @@
-import type { ExportFormat } from '@app/codecs';
+import type { SaveKind } from '../io/saveKinds.ts';
 
 // What a command may ask for beyond the engine and the store. Each interface is
 // implemented by the folder that owns the job, and handed to the commands by
 // App. A command never reaches into a component or a module directly.
 
-/** io/ : opening, saving, exporting. */
+/** io/ : opening and saving. */
 export interface FileActions {
   newDocument(): void;
   open(): void;
-  /** Downloads the document. */
-  save(): Promise<void>;
-  /** Downloads the image. */
-  exportImage(options: ExportRequest): Promise<void>;
+  /** Downloads the document, as the kind of file that was chosen. */
+  save(request: SaveRequest): Promise<void>;
   print(): void;
   share(): Promise<void>;
   captureScreen(): Promise<void>;
 }
 
-export interface ExportRequest {
-  readonly format: ExportFormat;
+export interface SaveRequest {
+  readonly kind: SaveKind;
+  /** As it was typed, with or without its ending. */
+  readonly name: string;
   /** 1 is the size it is. */
   readonly scale: number;
+  /** 0-1, for the formats with a quality. */
   readonly quality: number;
 }
 
@@ -50,7 +51,14 @@ export interface TextActions {
 }
 
 export type DialogName =
-  'imageSize' | 'rotate' | 'export' | 'signature' | 'colorPicker' | 'shortcuts' | 'about';
+  | 'imageSize'
+  | 'rotate'
+  | 'save'
+  | 'saveOptions'
+  | 'signature'
+  | 'colorPicker'
+  | 'shortcuts'
+  | 'about';
 
 /** chrome/ : dialogs and messages. */
 export interface DialogActions {

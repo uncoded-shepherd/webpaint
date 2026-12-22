@@ -737,12 +737,6 @@ input[type='range']:focus-visible {
 .choice-words > .choice-item {
   flex: 1 1 auto;
 }
-.export-formats .choice {
-  display: grid;
-  /* Two rows from the start: the browser is asked what it can write as the dialog opens. */
-  grid-template: repeat(2, minmax(28px, auto)) / repeat(5, 1fr);
-  grid-auto-flow: row;
-}
 .choice-item {
   position: relative;
   display: grid;
@@ -1027,6 +1021,116 @@ input[aria-invalid='true'] {
 }
 .modal footer .hint {
   margin-right: auto;
+}
+/* One field: the name that is typed, and the ending that goes with the kind. */
+.file-name {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--chrome);
+  font-size: 14px;
+  cursor: text;
+}
+.file-name:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.file-stem {
+  display: grid;
+  min-width: 0;
+}
+.file-stem > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  /* Room for the caret behind the last letter. */
+  padding: 0 1px 0 0;
+  overflow: hidden;
+  font: inherit;
+  white-space: pre;
+}
+.file-stem > span {
+  visibility: hidden;
+}
+.file-stem > input {
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: none;
+}
+.file-ending {
+  flex: none;
+  color: var(--muted);
+}
+.kind {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 7px;
+}
+.kind:hover {
+  background: var(--hover);
+}
+.kind:has(:checked) {
+  background: var(--chosen);
+  color: var(--chosen-text);
+}
+.kind:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.kind input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  outline: none;
+  accent-color: var(--accent);
+}
+.kind strong {
+  display: block;
+  font-weight: 600;
+}
+.kind span span {
+  font-size: 12px;
+}
+.kind:not(:has(:checked)) span span {
+  color: var(--muted);
+}
+.dialog-fold {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--accent);
+}
+.dialog-fold:hover {
+  background: var(--hover);
+}
+.dialog-fold::before {
+  border: 4px solid transparent;
+  border-left: 6px solid currentcolor;
+  border-right: 0;
+  content: '';
+}
+.dialog-fold[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+.save-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: -10px;
 }
 .numbers {
   display: flex;

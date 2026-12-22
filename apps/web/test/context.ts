@@ -19,7 +19,6 @@ export function newContext(store = newStore()): CommandContext {
       newDocument: vi.fn(),
       open: vi.fn(),
       save: done(),
-      exportImage: done(),
       print: vi.fn(),
       share: done(),
       captureScreen: done(),

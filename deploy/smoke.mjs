@@ -57,8 +57,10 @@ try {
   await page.mouse.move(...at(0.6, 0.6), { steps: 5 });
   await page.mouse.up();
 
-  const waiting = page.waitForEvent('download', { timeout: 15000 });
   await page.keyboard.press('ControlOrMeta+s');
+  await page.getByRole('dialog', { name: 'Save' }).waitFor({ timeout: 15000 });
+  const waiting = page.waitForEvent('download', { timeout: 15000 });
+  await page.keyboard.press('Enter');
   const download = await waiting;
   const size = statSync(await download.path()).size;
   if (size < 50) problems.push(`the saved file has only ${size} bytes`);

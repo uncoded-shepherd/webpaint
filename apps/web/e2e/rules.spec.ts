@@ -40,14 +40,14 @@ async function watchDisk(page: Page): Promise<() => Promise<string[]>> {
   return () => page.evaluate(() => (window as unknown as { touched: string[] }).touched);
 }
 
-test('Opening, saving and exporting never touch the file system', async ({ page }) => {
+test('Opening and saving never touch the file system', async ({ page }) => {
   const touched = await watchDisk(page);
   const app = new AppPage(page);
   await app.open();
   await app.click({ x: 100, y: 100 });
-  const saved = await app.download(() => app.press('ControlOrMeta+s'));
-  await app.export('PNG');
-  await app.export('PDF');
+  const saved = await app.save('project');
+  await app.save('PNG');
+  await app.save('PDF');
   await app.openFile({ name: saved.name, mimeType: '', buffer: saved.bytes });
   await expect.poll(() => app.undoDepth()).toBe(0);
   expect(await touched()).toEqual([]);
@@ -83,6 +83,8 @@ test.describe('The watch on requests', () => {
         form.src = '/collect?picture=planted';
       });
       await app.press('ControlOrMeta+s');
+      const dialog = app.page.getByRole('dialog', { name: 'Save' });
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     });
   });
 

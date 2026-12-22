@@ -485,16 +485,16 @@ test.describe('The box', () => {
   });
 });
 
-test.describe('Exports', () => {
+test.describe('Saved pictures', () => {
   test('Have the text in their pixels, also of a box that is still open', async ({ app }) => {
     const { page } = app;
     await armText(app);
     await app.drag(box(400, 300, 200, 60));
     await type(app, 'Export');
     const typed = await fingerprint(app);
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     const coming = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Download PNG' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
     const bytes = [...readFileSync(await (await coming).path())];
     const dark = await page.evaluate(async (png) => {
       const image = await createImageBitmap(new Blob([new Uint8Array(png)]));

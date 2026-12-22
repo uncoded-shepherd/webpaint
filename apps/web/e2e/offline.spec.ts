@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import type { BrowserContext, Download, Page } from '@playwright/test';
+import type { Kind } from './app.ts';
+import { pickKind } from './app.ts';
 import { expect, test as base } from './fixtures.ts';
 import type { Build } from './offline/site.ts';
 import { Site, fileNamed, filesOf } from './offline/site.ts';
@@ -125,29 +127,29 @@ async function stroke(page: Page, y = 100): Promise<void> {
 
 const bytesOf = async (download: Download): Promise<Buffer> => readFileSync(await download.path());
 async function save(page: Page): Promise<{ name: string; bytes: Buffer }> {
+  await page.keyboard.press('ControlOrMeta+s');
+  await pickKind(page.getByRole('dialog', { name: 'Save' }), 'project');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.keyboard.press('ControlOrMeta+s'),
+    page.keyboard.press('Enter'),
   ]);
   return { name: download.suggestedFilename(), bytes: await bytesOf(download) };
 }
-async function chooseExport(page: Page) {
+async function chooseKind(page: Page) {
   await page.getByRole('menuitem', { name: 'File', exact: true }).click();
-  await page
-    .getByRole('menu', { name: 'File' })
-    .getByText(/^Export/)
-    .click();
+  await page.getByRole('menu', { name: 'File' }).getByText('Save…', { exact: true }).click();
   const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'More kinds' }).click();
   // The list grows once the browser has been asked what it can write.
   await expect(dialog.getByRole('radio', { name: 'AVIF', exact: true })).toBeVisible();
   return dialog;
 }
-async function exportAs(page: Page, format: string): Promise<Buffer> {
-  const dialog = await chooseExport(page);
-  await dialog.getByRole('radio', { name: format, exact: true }).check();
+async function saveAs(page: Page, format: Kind): Promise<Buffer> {
+  const dialog = await chooseKind(page);
+  await pickKind(dialog, format);
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 60_000 }),
-    dialog.getByRole('button', { name: /^Download/ }).click(),
+    dialog.getByRole('button', { name: 'Save', exact: true }).click(),
   ]);
   return bytesOf(download);
 }
@@ -174,7 +176,7 @@ const STARTS: Record<string, RegExp> = {
 };
 
 test.describe('After one visit', () => {
-  test('The same page goes on without a network: text, saving and every export', async ({
+  test('The same page goes on without a network: text, and saving every kind', async ({
     page,
     context,
     site,
@@ -192,13 +194,13 @@ test.describe('After one visit', () => {
     );
     await page.keyboard.press('Escape');
 
-    const dialog = await chooseExport(page);
+    const dialog = await chooseKind(page);
     const formats = await dialog.locator('fieldset, [role=radiogroup]').first().innerText();
     await page.keyboard.press('Escape');
-    for (const [format, start] of Object.entries(STARTS)) {
+    for (const [format, start] of Object.entries(STARTS) as [Kind, RegExp][]) {
       // Not every browser can write WebP, and then it is not offered.
       if (format === 'WebP' && !formats.includes(format)) continue;
-      expect((await exportAs(page, format)).toString('latin1'), format).toMatch(start);
+      expect((await saveAs(page, format)).toString('latin1'), format).toMatch(start);
     }
     expect((await save(page)).bytes.toString('latin1')).toMatch(/^PK/);
   });
@@ -212,7 +214,7 @@ test.describe('After one visit', () => {
     await visit(page, site);
     await stroke(page);
     const document = await save(page);
-    const pdf = await exportAs(page, 'PDF');
+    const pdf = await saveAs(page, 'PDF');
     await goOffline(context, site, mayFail);
 
     await open(page, site.url);
@@ -223,7 +225,7 @@ test.describe('After one visit', () => {
     await page.keyboard.press('ControlOrMeta+0');
     expect(await shown(page, 320, 100)).toEqual([0, 0, 0, 255]);
     await openFile(page, 'page.pdf', pdf);
-    expect((await exportAs(page, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
+    expect((await saveAs(page, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
 
     // And in a tab of its own.
     const other = await context.newPage();
@@ -254,7 +256,7 @@ test.describe('After one visit', () => {
     await expectOnly(page, 'one');
     await stroke(page);
     const document = await save(page);
-    await exportAs(page, 'AVIF');
+    await saveAs(page, 'AVIF');
     await openFile(page, document.name, document.bytes);
     // A browser's own look for a text page may break the policy we send with it.
     mayFail.now = true;
@@ -385,7 +387,7 @@ test.describe('Money and room', () => {
     await page.waitForTimeout(5000);
     await expect(note(page)).toHaveText('');
     await stroke(page);
-    expect((await exportAs(page, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
+    expect((await saveAs(page, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
     await page.close({ runBeforeUnload: false });
     // Room again.
     const later = await context.newPage();
@@ -413,7 +415,7 @@ test.describe('Money and room', () => {
       }, keepPage);
     await clear(false);
     await stroke(page);
-    expect((await exportAs(page, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
+    expect((await saveAs(page, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
     await visit(page, site);
     await expectOnly(page, 'one');
 
@@ -451,7 +453,7 @@ test.describe('A new version', () => {
     await goOffline(context, site, mayFail);
     await open(page, site.url);
     expect(await isNext(page)).toBe(true);
-    expect((await exportAs(page, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
+    expect((await saveAs(page, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
   });
 
   test('Work that starts between the click and the reload is kept', async ({ page, site }) => {
@@ -524,8 +526,8 @@ test.describe('A new version', () => {
     // It has not loaded this file yet, and the server no longer has it.
     const encoder = fileNamed('one', /assets\/avif-.*js$/);
     expect(filesOf('next').has(encoder)).toBe(false);
-    expect((await exportAs(old, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
-    expect((await exportAs(page, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
+    expect((await saveAs(old, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
+    expect((await saveAs(page, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
     expect(Object.keys(await kept(page))).toHaveLength(2);
 
     await old.close();

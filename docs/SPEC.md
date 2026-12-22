@@ -40,7 +40,7 @@ modes, brush engines, accounts, cloud storage, telemetry.
   Text, Help) replaces the macOS menu bar. Every command is reachable from it.
   A command is enabled only when it can actually run.
 - Right-click on the canvas opens the context menu (cut, copy, paste, delete,
-  select all, deselect, crop, trim, copy whole image, export, swap colours, image
+  select all, deselect, crop, trim, copy whole image, save, swap colours, image
   size). A right-button **drag** paints with Colour 2 instead. `Ctrl`-click always
   opens the menu.
 - Transparency shows over a checkerboard.
@@ -130,7 +130,7 @@ Speech bubble · Polygon.
   `Mod+Enter` finishes. `Escape` reverts the changes since the box was opened or
   last saved. **[WEB]** One undo brings back what it threw away.
 - Raster edits that touch a box bake it into pixels, and undo restores the
-  editable original. Image exports flatten all text.
+  editable original. Every kind of file but the project flattens all text.
 - **[WEB]** Fonts: a bundled set of open-licensed fonts (self-hosted woff2), plus
   system font stacks, plus installed fonts via the Local Font Access API where
   the browser supports it and the user grants it. The `Mod+T` Fonts panel becomes
@@ -202,7 +202,7 @@ transparent), trim borders (`Mod+Shift+T`, tolerance 6/255 by default).
   one PNG each, shared across documents. Delete them from the chip's context
   menu. They never leave the browser.
 
-## 11. Files: open, save, export
+## 11. Files: open and save
 
 **Opening** happens only from the user's machine: the file picker
 (`<input type=file>`), drag and drop, or paste. Decoding happens in the browser.
@@ -213,9 +213,18 @@ ICO, PDF, `.webpaint`, and HEIC where the browser can decode it (Safari).
 **Saving always downloads [WEB, hard rule].** No save-in-place, no File System
 Access writes, and nothing ever goes to the server.
 
-- **Save** (`Mod+S`) downloads the document as `<name>.webpaint`.
-- **Export** (`Mod+Shift+E`) opens an in-app dialog (format, scale, quality
-  where it applies), then downloads the file.
+- **Save** (`Mod+S`, and the blue button) opens an in-app dialog, then downloads
+  the file. It asks for the name, always shown with its ending, and the kind, one
+  line each: Picture (PNG), Photo (JPEG), PDF, webpaint project, and the rest
+  under "More kinds". `Enter` saves, `Escape` closes. **[WEB]** The reference has
+  Save and Export; here they are one, so that nobody gets a file they cannot open
+  elsewhere without having chosen it.
+- The kind used last for this document is chosen. The first time it is PNG for a new
+  or opened picture, the project for an opened project and PDF for an opened PDF.
+- Scale, and quality where it applies, are under "Options". `Mod+Shift+E` opens the
+  same dialog with them shown.
+- A message then gives the file name and the kind. The first time a document with
+  editable text goes out as another kind than the project, it says what is lost.
 
 | Format | Encoder | Notes |
 |---|---|---|
@@ -231,7 +240,7 @@ Access writes, and nothing ever goes to the server.
 
 - Show only formats this browser can **actually encode** right now (probe once at
   startup). This is the reference's rule.
-- HEIC export is dropped **[WEB]**, since no browser encodes it.
+- Saving as HEIC is dropped **[WEB]**, since no browser encodes it.
 
 **`.webpaint` documents** are a zip archive (via fflate) with the same layout as the
 reference's `.itspaint` package: `canvas.png` (fully rendered), `base.png` (paint
@@ -246,14 +255,14 @@ bytes in memory. Saving writes
 the edited page back at its original size in points, and copies untouched pages
 through unchanged with pdf-lib. Multi-page documents get a page control.
 Changing pages folds the current page back in and clears undo. A canvas that
-didn't come from a PDF exports as one page at half a point per pixel, which
+didn't come from a PDF is saved as one page at half a point per pixel, which
 opens again at the size of the canvas **[WEB]**.
 
 **[WEB] Crash recovery:** the current document autosaves to IndexedDB in the
 user's own browser every few seconds while it has unsaved changes, and is
 offered for restore on the next visit. This is recovery, not saving. It stays in
 the browser. A save does not clear it, because a download can fail without the
-page hearing of it; an export never counts as a save. The copy goes when the
+page hearing of it. The copy goes when the
 page is closed with nothing unsaved, when another document replaces it, when the
 user discards it, or seven days after it was made. Help has an action that
 removes everything kept in the browser (copies, signatures, recent colors). A
@@ -261,9 +270,10 @@ signature is kept only when the user turns that on. The page title is the app
 name and the unsaved mark, never the file name.
 
 **Unsaved-changes guard:** `beforeunload` prompts if there are changes since the
-last save. An export is not one: the header then says "Exported" in place of "Not
-saved", and the app says what only a save keeps (editable text, for one), after the
-first export and when another document is about to replace this one. The words of
+last save that kept everything. That is the project, or for an opened PDF the PDF at
+100%. Any other kind is a copy: the header then says "Copy saved" in place of "Not
+saved", and the app says what the copy does not keep (editable text, for one) when
+another document is about to replace this one. The words of
 the browser's own question cannot be chosen.
 
 ## 12. Keyboard

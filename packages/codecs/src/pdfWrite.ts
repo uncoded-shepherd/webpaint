@@ -53,7 +53,7 @@ async function load(data: Uint8Array): Promise<PDFDocument> {
   if (document.isEncrypted) {
     throw new CodecError(
       'locked',
-      'This PDF is protected against changes, so the page cannot be put back into it. Export the page on its own instead.',
+      'This PDF is protected against changes, so the page cannot be put back into it. Save it as a picture instead.',
     );
   }
   return document;
@@ -72,7 +72,7 @@ async function replacePage(
   if (!leaf || leaves.length !== source.pageCount) {
     throw new CodecError(
       'encodeFailed',
-      'The page could not be put back into this PDF. Export it on its own instead.',
+      'The page could not be put back into this PDF. Save it as a picture instead.',
     );
   }
 

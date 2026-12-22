@@ -4,10 +4,10 @@ import { useEditor } from '../editor.ts';
 import { ColourPicker } from './ColourPicker.tsx';
 import { IconButton } from './controls.tsx';
 import type { DialogState, Message, Question } from './dialogs.ts';
-import { ExportDialog } from './ExportDialog.tsx';
 import { AboutDialog, ShortcutsDialog } from './HelpDialogs.tsx';
 import { ImageSizeDialog } from './ImageSizeDialog.tsx';
 import { Modal } from './Modal.tsx';
+import { SaveDialog } from './SaveDialog.tsx';
 import { SignatureDialog } from './SignatureDialog.tsx';
 import { RotateDialog } from './RotateDialog.tsx';
 
@@ -33,8 +33,9 @@ export function DialogHost() {
         return <ImageSizeDialog onClose={close} />;
       case 'rotate':
         return <RotateDialog onClose={close} />;
-      case 'export':
-        return <ExportDialog onClose={close} />;
+      case 'save':
+      case 'saveOptions':
+        return <SaveDialog startsWithOptions={open === 'saveOptions'} onClose={close} />;
       case 'shortcuts':
         return <ShortcutsDialog onClose={close} />;
       case 'about':

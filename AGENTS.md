@@ -53,7 +53,7 @@ screenshots or marketing copy.
    than loading the app's own static assets. No analytics, telemetry, fonts from a
    CDN, error reporting or update checks. The CSP in `docs/SERVER_AND_DEPLOY.md`
    enforces this. Never loosen it.
-2. **Every save is a browser download.** Save, Save As, Export and Copy-to-file
+2. **Every save is a browser download.** Save, of every kind, and Copy-to-file
    produce a `Blob` and trigger a download to the user's machine. Do not
    use the File System Access API to write files, and never send a file to the server.
 3. **The server is read-only.** It serves only files embedded in its binary at
