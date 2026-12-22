@@ -12,7 +12,7 @@ import { pixelate } from '../image/pixelate.ts';
 import { spotlight, spotlightArea } from '../image/spotlight.ts';
 import { areaInsideBorder, canvasGrown, cropped } from '../image/transform.ts';
 import type { Bitmap } from '../pixels/bitmap.ts';
-import { Brush } from '../pixels/brush.ts';
+import type { Brush } from '../pixels/brush.ts';
 import type {
   DirtyRect,
   PixelPoint,
@@ -40,17 +40,7 @@ import {
   unionRects,
 } from '../pixels/geometry.ts';
 import { clamp, clampInt } from '../pixels/numbers.ts';
-import {
-  catmullRom,
-  fillEllipse,
-  floodFill,
-  floodSelection,
-  spray,
-  sprayLine,
-  stamp,
-  strokeLine,
-  strokeSegmentSmooth,
-} from '../pixels/raster.ts';
+import { fillEllipse, floodFill, floodSelection, spray, sprayLine } from '../pixels/raster.ts';
 import type { Rgba8 } from '../pixels/rgba.ts';
 import {
   CLEAR,
@@ -63,6 +53,7 @@ import {
   unpremultiply,
 } from '../pixels/rgba.ts';
 import { SprayRandom } from '../pixels/sprayRandom.ts';
+import type { Tip } from '../pixels/sweep.ts';
 import type { TextObject, TextRasterizer, TextStyle } from '../text/textModel.ts';
 import { LiftedText, drawTextObjects, textBounds } from '../text/retainedText.ts';
 import { DEFAULT_TEXT_STYLE, isValidTextObject, textObjectsEqual } from '../text/textModel.ts';
@@ -70,7 +61,7 @@ import type { PixelEdit } from '../undo/rectPatch.ts';
 import { EMPTY_PATCH, editDirtyRect } from '../undo/rectPatch.ts';
 import { UndoStack } from '../undo/undoStack.ts';
 import type { Recomposite } from './coverageStroke.ts';
-import { CoverageStroke, cloneInk, highlighterInk, softenInk } from './coverageStroke.ts';
+import { CoverageStroke, cloneInk, colourInk, softenInk } from './coverageStroke.ts';
 import { constrainDrag, lockAxis, snapDragEnd, snapToGrid } from './dragRules.ts';
 import type { FloatingSelection } from './floatingSelection.ts';
 import { floatingAt, movedTo, settledFloating, stretchedTo } from './floatingSelection.ts';
@@ -90,7 +81,13 @@ import type { ShapeInk } from './shapes.ts';
 import { drawBend, drawPolygon, drawShape } from './shapes.ts';
 import { SHAPE_NAMES, TOOL_INFO, drawsOutline, isClosedShape } from './toolKind.ts';
 import type { ToolSettings } from './toolSettings.ts';
-import { DEFAULT_TOOL_SETTINGS, brushOf, isSpraying, updateToolSettings } from './toolSettings.ts';
+import {
+  DEFAULT_TOOL_SETTINGS,
+  brushOf,
+  isSpraying,
+  nibOf,
+  updateToolSettings,
+} from './toolSettings.ts';
 
 /** What a new marquee does to the one already there. */
 export type SelectionOperation = 'replace' | 'add' | 'subtract';
@@ -114,29 +111,20 @@ export interface PaintEngineOptions {
   readonly textRasterizer?: TextRasterizer;
 }
 
-/** How a freehand stroke lays down paint. Fixed at the press. */
-interface FreehandInk {
-  /** The undo name. */
-  readonly name: string;
-  readonly brush: Brush;
-  readonly colour: Rgba8;
-  /** `exact` is the pencil: every sample joined by a hard line, no smoothing. */
-  readonly style: 'exact' | 'hard' | 'smooth' | 'spray';
-  readonly density: number;
-}
-
 /** What the pointer is in the middle of. `dirty` is everything painted so far. */
 type Gesture =
   | { readonly kind: 'idle' }
   | {
-      readonly kind: 'freehand';
-      readonly ink: FreehandInk;
-      /** The newest samples, at most four, for the curve through them. */
-      tail: PixelPoint[];
+      /** The airbrush, which builds up for as long as it is held. */
+      readonly kind: 'spray';
+      readonly brush: Brush;
+      readonly colour: Rgba8;
+      readonly density: number;
+      last: PixelPoint;
       dirty: PixelRect;
     }
   | {
-      /** Highlighter, clone and soften. */
+      /** Every other tool that draws along the pointer. */
       readonly kind: 'coverage';
       readonly name: string;
       readonly stroke: CoverageStroke;
@@ -381,12 +369,15 @@ export class PaintEngine {
       case 'pencil':
       case 'brush':
       case 'eraser':
-        dirty = unionDirty(dirty, this.commitPendingShape());
-        return unionDirty(dirty, this.beginFreehand(at, button));
       case 'highlighter':
       case 'clone':
         dirty = unionDirty(dirty, this.commitPendingShape());
-        return unionDirty(dirty, this.beginCoverage(tool, at, button));
+        return unionDirty(
+          dirty,
+          isSpraying(this.currentSettings)
+            ? this.beginSpray(at, button)
+            : this.beginFreehand(tool, at, button),
+        );
       case 'shape':
         return unionDirty(dirty, this.beginShape(at, button));
       case 'badge':
@@ -408,8 +399,11 @@ export class PaintEngine {
     switch (gesture.kind) {
       case 'idle':
         return null;
-      case 'freehand': {
-        const step = this.continueFreehand(gesture.ink, gesture.tail, to);
+      case 'spray': {
+        const { brush, colour, density, last } = gesture;
+        gesture.last = to;
+        // The same point again is not a repeat: holding still builds density.
+        const step = sprayLine(this.live, last, to, brush, colour, density, this.random);
         gesture.dirty = unionRects(gesture.dirty, step);
         return asDirty(step);
       }
@@ -459,17 +453,18 @@ export class PaintEngine {
   }
   /** Leave `at` out when the last move already carried the final point. */
   endStroke(at?: PixelPoint, constrained = false): DirtyRect {
-    const dirty = at ? this.continueStroke(at, constrained) : null;
+    const { gesture: held } = this;
+    // Letting go where the pointer already was is not one more puff.
+    const isDone = held.kind === 'spray' && at !== undefined && pointsEqual(held.last, at);
+    const dirty = at && !isDone ? this.continueStroke(at, constrained) : null;
     const { gesture } = this;
     this.gesture = IDLE;
     switch (gesture.kind) {
       case 'idle':
         return dirty;
-      case 'freehand': {
-        const last = this.finishFreehand(gesture.ink, gesture.tail);
-        this.recordEdit(gesture.ink.name, unionRects(gesture.dirty, last));
-        return unionDirty(dirty, asDirty(last));
-      }
+      case 'spray':
+        this.recordEdit('Spray', gesture.dirty);
+        return dirty;
       case 'shape':
         if (gesture.chord && !isEmptyRect(gesture.dirty)) {
           const { chord: ink, origin: a, end: b } = gesture;
@@ -479,7 +474,12 @@ export class PaintEngine {
         this.recordEdit(gesture.name, gesture.dirty);
         return dirty;
       case 'coverage':
-        this.recordEdit(gesture.name, gesture.dirty);
+        // Erasing blank canvas is a step too: it was a stroke, and Undo says so.
+        // Clone may have had nothing to read, and then it was none.
+        this.recordEdit(
+          gesture.name,
+          isEmptyRect(gesture.dirty) && !gesture.axis ? gesture.stroke.marked : gesture.dirty,
+        );
         return dirty;
       case 'bend':
         this.recordEdit(SHAPE_NAMES.curve, gesture.dirty);
@@ -1425,28 +1425,50 @@ export class PaintEngine {
     if (raster) canvas.composite(raster.ink, point(disc.x, top));
   }
 
-  // Highlighter, clone and soften.
+  // Freehand.
 
-  private beginCoverage(
-    tool: 'highlighter' | 'clone',
+  private beginFreehand(
+    tool: 'pencil' | 'brush' | 'eraser' | 'highlighter' | 'clone',
     at: PixelPoint,
     button: PointerButton,
   ): DirtyRect {
     const settings = this.currentSettings;
-    const { cloneMode, brushSize } = settings;
+    const { shape, size } = nibOf(settings);
     let name = TOOL_INFO[tool].displayName;
-    let brush = brushOf(settings);
+    let tip: Tip | 'pencil' = {
+      shape: shape === 'spray' ? 'round' : shape,
+      size,
+      isHard: !settings.smoothEdges,
+    };
     let ink: Recomposite;
-    if (tool === 'highlighter') {
-      const own = button === 'primary' ? settings.highlighterColour : null;
-      const colour = own ?? colourForButton(this.colours, button);
-      ink = highlighterInk(colourToPixel({ ...colour, alpha: settings.highlighterOpacity }));
-    } else {
-      brush = new Brush(settings.cloneSoftTip ? 'soft' : 'round', brushSize);
-      if (cloneMode === 'soften') {
-        name = 'Soften';
-        ink = softenInk(brushSize, settings.softenStrength, this.marquee);
-      } else {
+    switch (tool) {
+      case 'pencil':
+        tip = 'pencil';
+        ink = colourInk(colourToPixel(colourForButton(this.colours, button)));
+        break;
+      case 'brush':
+        ink = colourInk(colourToPixel(colourForButton(this.colours, button)));
+        break;
+      case 'eraser':
+        ink = colourInk(colourToPixel(erasureColour(this.colours, button)));
+        break;
+      case 'highlighter': {
+        const own = button === 'primary' ? settings.highlighterColour : null;
+        const colour = own ?? colourForButton(this.colours, button);
+        ink = colourInk(colourToPixel({ ...colour, alpha: settings.highlighterOpacity }));
+        break;
+      }
+      case 'clone':
+        tip = {
+          shape: settings.cloneSoftTip ? 'soft' : 'round',
+          size: settings.brushSize,
+          isHard: !settings.cloneSoftTip,
+        };
+        if (settings.cloneMode === 'soften') {
+          name = 'Soften';
+          ink = softenInk(settings.brushSize, settings.softenStrength, this.marquee);
+          break;
+        }
         if (!this.cloneFrom || button === 'secondary') {
           this.setCloneSource(at);
           return null;
@@ -1454,86 +1476,23 @@ export class PaintEngine {
         // Fixed by the first stroke and kept, so later strokes stay in line.
         this.cloneShift ??= point(this.cloneFrom.x - at.x, this.cloneFrom.y - at.y);
         ink = cloneInk(this.cloneShift, settings.cloneOpacity, this.marquee);
-      }
     }
     this.beginPixels();
-    const stroke = new CoverageStroke(this.live, this.before, brush, ink, at);
+    const stroke = new CoverageStroke(this.live, this.before, tip, ink);
     const dirty = stroke.to(at);
     const axis = tool === 'clone' ? at : null;
     this.gesture = { kind: 'coverage', name, stroke, axis, dirty };
     return asDirty(dirty);
   }
 
-  // Freehand.
-
-  private beginFreehand(at: PixelPoint, button: PointerButton): DirtyRect {
-    const settings = this.currentSettings;
-    const { tool } = settings;
-    const brush = brushOf(settings);
-    const sprays = isSpraying(settings);
-    const colour = tool === 'eraser' ? erasureColour : colourForButton;
-    const ink: FreehandInk = {
-      name: sprays ? 'Spray' : TOOL_INFO[tool].displayName,
-      brush,
-      colour: colourToPixel(colour(this.colours, button)),
-      style: sprays
-        ? 'spray'
-        : tool === 'pencil'
-          ? 'exact'
-          : settings.smoothEdges && brush.shape === 'round'
-            ? 'smooth'
-            : 'hard',
-      density: settings.sprayDensity,
-    };
+  private beginSpray(at: PixelPoint, button: PointerButton): DirtyRect {
+    const brush = brushOf(this.currentSettings);
+    const { sprayDensity: density } = this.currentSettings;
+    const colour = colourToPixel(colourForButton(this.colours, button));
     this.beginPixels();
-    const dirty = sprays
-      ? spray(this.live, brush, ink.colour, at, ink.density, this.random)
-      : stamp(this.live, brush, ink.colour, at);
-    this.gesture = { kind: 'freehand', ink, tail: [at], dirty };
+    const dirty = spray(this.live, brush, colour, at, density, this.random);
+    this.gesture = { kind: 'spray', brush, colour, density, last: at, dirty };
     return asDirty(dirty);
-  }
-
-  private continueFreehand(ink: FreehandInk, tail: PixelPoint[], to: PixelPoint): PixelRect {
-    const last = tail[tail.length - 1]!;
-    tail.push(to);
-    if (tail.length > 4) tail.shift();
-    switch (ink.style) {
-      case 'spray':
-        // The same point again is not a repeat: holding still builds density.
-        return sprayLine(this.live, last, to, ink.brush, ink.colour, ink.density, this.random);
-      case 'exact':
-        return strokeLine(this.live, last, to, ink.brush, ink.colour);
-      default:
-        // One gap behind the pointer, so the curve through it has a sample on
-        // either side to shape it. Drawing it straight away would lay a chord
-        // that the curve then crosses.
-        return this.strokeGap(ink, tail);
-    }
-  }
-
-  /** Draw the gap still open when the button comes up, so the stroke ends where the hand did. */
-  private finishFreehand(ink: FreehandInk, tail: PixelPoint[]): PixelRect {
-    if (ink.style === 'spray' || ink.style === 'exact' || tail.length < 2) return EMPTY_RECT;
-    return this.strokeGap(ink, [...tail, tail[tail.length - 1]!]);
-  }
-
-  /** Draw the last gap that has a sample after it. */
-  private strokeGap({ brush, colour, style }: FreehandInk, tail: readonly PixelPoint[]): PixelRect {
-    const n = tail.length;
-    if (n < 3) return EMPTY_RECT;
-    const from = tail[n - 3]!;
-    let previous = from;
-    let dirty = EMPTY_RECT;
-    for (const next of catmullRom(tail[n - 4] ?? from, from, tail[n - 2]!, tail[n - 1]!)) {
-      dirty = unionRects(
-        dirty,
-        style === 'smooth'
-          ? strokeSegmentSmooth(this.live, previous, next, brush.size, colour)
-          : strokeLine(this.live, previous, next, brush, colour),
-      );
-      previous = next;
-    }
-    return dirty;
   }
 }
 
