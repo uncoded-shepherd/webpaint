@@ -223,6 +223,16 @@ Access writes, and nothing ever goes to the server.
   or opened picture, the project for an opened project and PDF for an opened PDF.
 - Scale, and quality where it applies, are under "Options". `Mod+Shift+E` opens the
   same dialog with them shown.
+- Beside the scale a width or a height can be typed in pixels. The proportions stay.
+- **[WEB]** A PDF has a page: the same as the picture, Letter, Legal, Tabloid, A4, A3,
+  A5, or a size of one's own in inches or millimeters. On a real page the picture fits
+  whole and in proportion, or has its actual size (144 pixels to the inch) and may
+  lose its edges, which the dialog says. Upright or sideways, with a choice of
+  margins and a small preview. The last choice is kept in this browser. A page that
+  came out of a PDF goes back at its own size unless another is chosen. The
+  pixels themselves are never scaled for the page.
+- **[WEB]** In a picture with clear parts the line of each kind says whether they stay
+  clear or are filled, and picking JPEG or BMP shows the color that fills them.
 - A message then gives the file name and the kind. The first time a document with
   editable text goes out as another kind than the project, it says what is lost.
 
@@ -271,7 +281,7 @@ name and the unsaved mark, never the file name.
 
 **Unsaved-changes guard:** `beforeunload` prompts if there are changes since the
 last save that kept everything. That is the project, or for an opened PDF the PDF at
-100%. Any other kind is a copy: the header then says "Copy saved" in place of "Not
+100% that lost no edges. Any other kind is a copy: the header then says "Copy saved" in place of "Not
 saved", and the app says what the copy does not keep (editable text, for one) when
 another document is about to replace this one. The words of
 the browser's own question cannot be chosen.

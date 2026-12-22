@@ -1,4 +1,4 @@
-import { crc32 } from 'node:zlib';
+import { crc32, inflateSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
 
 export interface PictureOf {
@@ -65,6 +65,26 @@ export function decoded(
     },
     { base64: bytes.toString('base64'), mime: type, at: points },
   );
+}
+
+/** The width and height of every page of a PDF, in points, read out of the file itself. */
+export function pageSizes(bytes: Buffer): number[][] {
+  // The app packs the pages into streams.
+  const start = /stream\r?\n/g;
+  let text = bytes.toString('latin1');
+  const all = [text];
+  while (start.exec(text)) {
+    if (text.slice(start.lastIndex - 12, start.lastIndex).includes('endstream')) continue;
+    try {
+      const packed = bytes.subarray(start.lastIndex, text.indexOf('endstream', start.lastIndex));
+      all.push(inflateSync(packed).toString('latin1'));
+    } catch {
+      // Not packed.
+    }
+  }
+  text = all.join('\n');
+  const box = /\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)\s*\]/g;
+  return [...text.matchAll(box)].map(([, width, height]) => [Number(width), Number(height)]);
 }
 
 /** Three pages of 200 by 100 points, each with one block: red, green, blue. */

@@ -1,19 +1,35 @@
 import type { ExportFormat } from '@app/codecs';
-import { FORMAT_INFO, iconSide } from '@app/codecs';
-import { Bitmap } from '@app/engine';
+import { FORMAT_INFO, PDF_RENDER_SCALE, iconSide } from '@app/codecs';
+import { Bitmap, colourToHex, scaled } from '@app/engine';
 import { useEffect, useId, useRef, useState } from 'react';
 import { commandById } from '../commands/commands.ts';
 import { commandForKey } from '../commands/shortcuts.ts';
 import { useEditor } from '../editor.ts';
 import { codecs } from '../io/codecs.ts';
-import { scaledSize } from '../io/files.ts';
+import { pictureCanvas, scaledSize } from '../io/files.ts';
+import { SAME_PAGE, lastPage, paperOf, rememberPage } from '../io/paper.ts';
 import type { SaveKind } from '../io/saveKinds.ts';
 import { KIND_INFO, MAIN_KINDS, MORE_KINDS, splitName } from '../io/saveKinds.ts';
 import { useAppState } from '../state/storeContext.ts';
 import { Choice, Slider } from './controls.tsx';
 import { Modal } from './Modal.tsx';
+import { PageOptions } from './PageOptions.tsx';
 
 const SCALES = [0.25, 0.5, 1, 2, 3, 4] as const;
+/** The longer side of the small picture on the page of a PDF. */
+const THUMBNAIL = 320;
+
+function lookAt(picture: Bitmap): { hasClear: boolean; thumbnail: HTMLCanvasElement | null } {
+  const small = scaledSize(
+    picture,
+    Math.min(1, THUMBNAIL / Math.max(picture.width, picture.height)),
+  );
+  const thumbnail = scaled(picture, small, 'smooth');
+  return {
+    hasClear: !picture.isOpaque(picture.bounds),
+    thumbnail: thumbnail && pictureCanvas(thumbnail),
+  };
+}
 
 export function SaveDialog({
   startsWithOptions,
@@ -33,7 +49,19 @@ export function SaveDialog({
   const [showsMore, setShowsMore] = useState(false);
   const [showsOptions, setShowsOptions] = useState(startsWithOptions);
   const [scale, setScale] = useState(1);
+  /** The side whose pixels were typed, for as long as nothing else sets the scale. */
+  const [typedSide, setTypedSide] = useState<{ name: 'width' | 'height'; text: string } | null>(
+    null,
+  );
   const [quality, setQuality] = useState(90);
+  const { source } = editor.files;
+  // A page that came out of a PDF goes back as it was, unless it is told otherwise.
+  const [pageChoice, setPageChoice] = useState(() => (source ? SAME_PAGE : lastPage()));
+  const [isSideways, setSideways] = useState(size.width > size.height);
+  const [{ hasClear, thumbnail }] = useState(() => lookAt(editor.store.engine.renderedCanvas()));
+  const background = useAppState((state) => state.colours.background);
+  // What the encoder fills with is never see-through itself.
+  const fill = colourToHex({ ...background, alpha: 1 });
   const field = useRef<HTMLInputElement>(null);
   const id = useId();
   // Fingers get the button: a keyboard over half the screen would hide the choice.
@@ -79,8 +107,39 @@ export function SaveDialog({
   const { width, height } = scaledSize(size, format ? scale : 1);
   const side = iconSide({ width, height });
   const isTooLarge = !Bitmap.isSizeSupported(width, height);
+  const typedPixels = typedSide ? pixelsOf(typedSide.text) : 1;
+  const pixelsPerPoint = source?.renderScale ?? PDF_RENDER_SCALE;
+  const { size: paperSize } = pageChoice;
+  const paper =
+    paperSize === 'same'
+      ? null
+      : paperOf({ ...pageChoice, size: paperSize }, isSideways, pixelsPerPoint);
+  const isPageWrong = kind === 'pdf' && paperSize !== 'same' && !paper;
+  const cannotSave = isTooLarge || typedPixels === 0 || isPageWrong;
+  // More pixels make a page that came out of a PDF sharper, and a new one larger.
+  const pageScale = (source ? 1 : scale) / pixelsPerPoint;
+  const pixelField = (name: 'width' | 'height', label: string) => (
+    <label>
+      {label}
+      <input
+        type="text"
+        inputMode="numeric"
+        aria-label={`${label} in pixels`}
+        aria-invalid={typedSide?.name === name && typedPixels === 0}
+        maxLength={5}
+        value={typedSide?.name === name ? typedSide.text : name === 'width' ? width : height}
+        onChange={(event) => {
+          const text = event.target.value;
+          const pixels = pixelsOf(text);
+          setTypedSide({ name, text });
+          if (pixels > 0) setScale(pixels / size[name]);
+        }}
+      />
+    </label>
+  );
   const lineOf = (one: SaveKind): string => {
-    if (one !== 'pdf' || !editor.files.source) return KIND_INFO[one].line;
+    const { line, clearLine } = KIND_INFO[one];
+    if (one !== 'pdf' || !source) return hasClear ? clearLine : line;
     return page
       ? 'Puts this page back, and keeps the others as they were'
       : 'Puts the page back into the file';
@@ -91,17 +150,19 @@ export function SaveDialog({
   ];
 
   return (
-    <Modal title="Save" onClose={onClose}>
+    <Modal title="Save" className="save" onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (isTooLarge) return;
+          if (cannotSave) return;
           onClose();
+          if (kind === 'pdf' && !source) rememberPage(pageChoice);
           void editor.actions.files.save({
             kind,
             name: typed,
             scale: format ? scale : 1,
             quality: quality / 100,
+            paper: (kind === 'pdf' && paper) || undefined,
           });
         }}
       >
@@ -156,6 +217,32 @@ export function SaveDialog({
           ))}
           <Fold label="More kinds" isOpen={showsMore} onChange={setShowsMore} />
         </fieldset>
+        {hasClear && format && !format.supportsAlpha && (
+          <p className="filled" role="status">
+            <span className="swatch" aria-hidden="true">
+              <span className="swatch-face">
+                <span style={{ background: `#${fill}` }} />
+              </span>
+            </span>
+            <span>
+              {`The clear parts will be filled with Color 2 (${colourWords(fill)}). `}
+              Picture (PNG) keeps them clear.
+            </span>
+          </p>
+        )}
+        {kind === 'pdf' && (
+          <PageOptions
+            choice={pageChoice}
+            isSideways={isSideways}
+            paper={paper}
+            own={{ width: size.width * pageScale, height: size.height * pageScale }}
+            isOpened={source !== null}
+            picture={size}
+            thumbnail={thumbnail}
+            onChange={setPageChoice}
+            onTurn={setSideways}
+          />
+        )}
         {format && (
           <div className="save-options">
             <Fold label="Options" isOpen={showsOptions} onChange={setShowsOptions} />
@@ -182,9 +269,17 @@ export function SaveDialog({
                   }))}
                   onChange={(value) => {
                     setScale(Number(value));
+                    setTypedSide(null);
                   }}
                 />
-                {!format.supportsAlpha && <p className="hint">Transparent parts become Color 2.</p>}
+                {kind !== 'pdf' && kind !== 'ico' && (
+                  <div className="numbers">
+                    {pixelField('width', 'Width')}
+                    <span aria-hidden="true">×</span>
+                    {pixelField('height', 'Height')}
+                    <span>px</span>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -205,7 +300,7 @@ export function SaveDialog({
             type="submit"
             className="button primary"
             data-first={!hasKeys}
-            disabled={isTooLarge}
+            disabled={cannotSave}
           >
             Save
           </button>
@@ -214,6 +309,13 @@ export function SaveDialog({
     </Modal>
   );
 }
+
+const pixelsOf = (text: string): number => (/^\d{1,5}$/.test(text.trim()) ? Number(text) : 0);
+
+const colourWords = (hex: string): string => {
+  const name = { FFFFFF: 'white', '000000': 'black' }[hex.toUpperCase()];
+  return name ?? `#${hex}`;
+};
 
 /** Shows more of the dialog, or less. */
 function Fold({

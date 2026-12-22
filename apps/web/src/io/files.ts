@@ -110,7 +110,7 @@ export class Files implements FileActions {
   }
 
   /** Downloads the document, as the kind of file that was chosen. */
-  async save({ kind, name, scale, quality }: SaveRequest): Promise<void> {
+  async save({ kind, name, scale, quality, paper }: SaveRequest): Promise<void> {
     const { store, dialogs } = this.options;
     if (!this.options.land()) return;
     const { engine } = store;
@@ -138,8 +138,9 @@ export class Files implements FileActions {
           return;
         }
         if (kind === 'pdf') {
-          const page = pdf && resampledPdf(pdf, scale);
-          blob = blobOf(await codecs.writePdf(page ? [image, page] : [image]), mimeType);
+          const page = pdf ? resampledPdf(pdf, scale) : undefined;
+          const sheet = paper && { ...paper, pixelsPerPoint: paper.pixelsPerPoint * scale };
+          blob = blobOf(await codecs.writePdf([image, page, sheet]), mimeType);
         } else {
           const matte = engine.colours.background;
           blob = await codecs.encodeImage([image, kind, { quality, matte }]);
@@ -159,7 +160,8 @@ export class Files implements FileActions {
       if (store.revision !== before) return;
       // Any other kind may have lost the text boxes, the clear parts, the full size or
       // the other pages.
-      if (kind === (pdf ? 'pdf' : 'project') && scale === 1) store.markSaved();
+      const isWhole = scale === 1 && (paper?.fits ?? true);
+      if (kind === (pdf ? 'pdf' : 'project') && isWhole) store.markSaved();
       else if (store.getState().isUnsaved) store.markExported();
     });
   }

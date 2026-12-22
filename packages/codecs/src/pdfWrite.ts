@@ -1,5 +1,5 @@
 import type { Bitmap } from '@app/engine';
-import { alphaOf } from '@app/engine';
+import { alphaOf, cropped } from '@app/engine';
 import type { PDFContext, PDFObject } from 'pdf-lib';
 import {
   PDFArray,
@@ -14,6 +14,8 @@ import {
 import type { Bytes } from './bytes.ts';
 import { ascii, concatBytes, deflate } from './bytes.ts';
 import { CodecError } from './errors.ts';
+import type { PaperLayout, PdfPaper } from './paper.ts';
+import { layOnPaper } from './paper.ts';
 import type { PdfSource } from './pdf.ts';
 import { PDF_RENDER_SCALE } from './pdf.ts';
 import { MAXIMUM_PDF_PAGES } from './pdfGuard.ts';
@@ -24,19 +26,40 @@ import { filteredRows } from './png.ts';
 
 const name = (text: string): PDFName => PDFName.of(text);
 
-export async function buildPdf(bitmap: Bitmap, source: PdfSource | undefined): Promise<Uint8Array> {
+/** The picture and the page it goes on. */
+interface Sheet {
+  readonly bitmap: Bitmap;
+  readonly size: { readonly width: number; readonly height: number };
+  /** Where on the page, if it does not fill it. */
+  readonly box?: PaperLayout['box'];
+}
+
+function onPaper(bitmap: Bitmap, paper: PdfPaper): Sheet {
+  const { part, box } = layOnPaper(bitmap, paper);
+  // What does not fit is left out of the file and not only out of sight.
+  return { bitmap: cropped(bitmap, part)!, size: paper, box };
+}
+
+export async function buildPdf(
+  bitmap: Bitmap,
+  source?: PdfSource,
+  paper?: PdfPaper,
+): Promise<Uint8Array> {
   let document: PDFDocument;
   if (source) {
     document = await load(source.data);
-    await replacePage(document, bitmap, source);
+    const sheet = paper ? onPaper(bitmap, paper) : { bitmap, size: pageSize(bitmap, source) };
+    await replacePage(document, sheet, source);
   } else {
     document = await PDFDocument.create({ updateMetadata: false });
     // Opened again it is drawn at this scale, and has to come out at its own size. A
     // page under one point is not a page, so there a single pixel comes back as two.
     const points = (side: number): number => Math.max(1, side / PDF_RENDER_SCALE);
-    const size = { width: points(bitmap.width), height: points(bitmap.height) };
-    const { ref, node } = document.addPage([size.width, size.height]);
-    const page = await picturePage(document.context, bitmap, size, node.get(name('Parent')));
+    const sheet = paper
+      ? onPaper(bitmap, paper)
+      : { bitmap, size: { width: points(bitmap.width), height: points(bitmap.height) } };
+    const { ref, node } = document.addPage();
+    const page = await picturePage(document.context, sheet, node.get(name('Parent')));
     document.context.assign(ref, page);
   }
   dropUnreachable(document.context);
@@ -59,11 +82,7 @@ async function load(data: Uint8Array): Promise<PDFDocument> {
   return document;
 }
 
-async function replacePage(
-  document: PDFDocument,
-  bitmap: Bitmap,
-  source: PdfSource,
-): Promise<void> {
+async function replacePage(document: PDFDocument, sheet: Sheet, source: PdfSource): Promise<void> {
   const { context, catalog } = document;
   const leaves = pageLeaves(context, catalog.get(name('Pages')));
   const leaf = leaves[source.pageIndex];
@@ -76,7 +95,7 @@ async function replacePage(
     );
   }
 
-  const page = await picturePage(context, bitmap, pageSize(bitmap, source), leaf.parent);
+  const page = await picturePage(context, sheet, leaf.parent);
   const shared = leaves.filter(({ ref }) => ref && ref === leaf.ref).length > 1;
   if (leaf.ref && !shared) context.assign(leaf.ref, page);
   else leaf.kids.set(leaf.position, context.register(page));
@@ -101,14 +120,14 @@ function pageSize(bitmap: Bitmap, { pageSize: size, renderScale }: PdfSource) {
 
 async function picturePage(
   context: PDFContext,
-  bitmap: Bitmap,
-  { width, height }: { width: number; height: number },
+  { bitmap, size, box = { x: 0, y: 0, ...size } }: Sheet,
   parent: PDFObject | undefined,
 ): Promise<PDFDict> {
+  const { width, height } = size;
   const image = context.register(await pictureObject(context, bitmap));
   const contents = PDFRawStream.of(
     context.obj({}),
-    ascii(`q ${width} 0 0 ${height} 0 0 cm /Art Do Q\n`),
+    ascii(`q ${box.width} 0 0 ${box.height} ${box.x} ${box.y} cm /Art Do Q\n`),
   );
   const page = context.obj({
     Type: 'Page',

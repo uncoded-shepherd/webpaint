@@ -10,33 +10,50 @@ export interface KindInfo {
   readonly label: string;
   /** What it is good for, and what it loses. */
   readonly line: string;
+  /** The same for a picture with clear parts. */
+  readonly clearLine: string;
   /** With the dot. */
   readonly ending: string;
   readonly mimeType: string;
 }
 
-const picture = (format: ExportFormat, label: string, line: string): KindInfo => ({
+const STAY = 'Clear parts stay clear';
+const FILLED = 'Clear parts are filled with Color 2';
+
+const picture = (
+  format: ExportFormat,
+  label: string,
+  line: string,
+  clearLine = `${line}. ${STAY}`,
+): KindInfo => ({
   label,
   line,
+  clearLine,
   ending: `.${FORMAT_INFO[format].extension}`,
   mimeType: FORMAT_INFO[format].mimeType,
 });
 
 export const KIND_INFO: Readonly<Record<SaveKind, KindInfo>> = {
   png: picture('png', 'Picture (PNG)', 'Opens anywhere'),
-  jpeg: picture('jpeg', 'Photo (JPEG)', 'Smaller, no transparency'),
-  pdf: picture('pdf', 'PDF', 'One page, to send or print'),
+  jpeg: picture('jpeg', 'Photo (JPEG)', 'Smaller, no transparency', `Smaller. ${FILLED}`),
+  pdf: picture(
+    'pdf',
+    'PDF',
+    'One page, to send or print',
+    `One page, to send or print. ${STAY}, and show white in most readers`,
+  ),
   project: {
     label: `${APP_NAME} project`,
     line: 'Keeps text editable, opens only here',
+    clearLine: `Keeps text editable, opens only here. ${STAY}`,
     ending: DOCUMENT_EXTENSION,
     mimeType: DOCUMENT_MIME_TYPE,
   },
-  webp: picture('webp', 'WebP', 'Small, with transparency, for the web'),
+  webp: picture('webp', 'WebP', 'Small, for the web'),
   avif: picture('avif', 'AVIF', 'Smallest, but older apps may not open it'),
-  gif: picture('gif', 'GIF', '256 colors'),
+  gif: picture('gif', 'GIF', '256 colors', `256 colors. ${STAY}, with hard edges`),
   tiff: picture('tiff', 'TIFF', 'Exact, for print and layout apps'),
-  bmp: picture('bmp', 'BMP', 'Exact and large, no transparency'),
+  bmp: picture('bmp', 'BMP', 'Exact and large, no transparency', `Exact and large. ${FILLED}`),
   ico: picture('ico', 'ICO', 'A square icon, 256 px at most'),
 };
 

@@ -1039,23 +1039,23 @@ input[aria-invalid='true'] {
   outline-offset: 1px;
 }
 .file-stem {
-  display: grid;
+  position: relative;
   min-width: 0;
-}
-.file-stem > * {
-  grid-area: 1 / 1;
-  min-width: 0;
-  /* Room for the caret behind the last letter. */
-  padding: 0 1px 0 0;
-  overflow: hidden;
-  font: inherit;
-  white-space: pre;
 }
 .file-stem > span {
+  display: block;
+  /* Room for the caret behind the last letter. */
+  padding-right: 1px;
+  overflow: hidden;
+  white-space: pre;
   visibility: hidden;
 }
+/* The hidden words above make the room, or it would be 20 letters wide at least. */
 .file-stem > input {
+  position: absolute;
+  inset: 0;
   height: auto;
+  padding: 0;
   border: 0;
   border-radius: 0;
   outline: none;
@@ -1126,11 +1126,75 @@ input[aria-invalid='true'] {
 .dialog-fold[aria-expanded='true']::before {
   transform: rotate(90deg);
 }
+/* It may be taller than a phone, and Save has to stay in sight. */
+.modal.save {
+  scroll-padding-bottom: 64px;
+}
+.modal.save footer {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -16px -16px;
+  padding: 10px 16px 16px;
+  background: var(--panel);
+}
 .save-options {
   display: flex;
   flex-direction: column;
   gap: 10px;
   margin-top: -10px;
+}
+.filled {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.filled .swatch {
+  flex: none;
+}
+.page-options,
+.page-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.page-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.page-room {
+  display: grid;
+  flex: none;
+  place-items: center;
+  /* Every page has the same room, so nothing jumps as one is chosen. */
+  width: 108px;
+  height: 108px;
+}
+.page-sheet {
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(128 128 128 / 0.6),
+    0 2px 6px rgb(0 0 0 / 0.25);
+}
+.page-sheet canvas {
+  position: absolute;
+  /* White on white would not show where the picture ends. */
+  outline: 1px dashed rgb(128 128 128 / 0.6);
+  outline-offset: -1px;
+}
+.page-preview .hint {
+  margin: 0;
+}
+.page-cut {
+  display: block;
+  margin-top: 4px;
+  color: var(--text);
 }
 .numbers {
   display: flex;
@@ -1144,6 +1208,9 @@ input[aria-invalid='true'] {
 }
 .numbers label input {
   margin-top: 4px;
+}
+.numbers select {
+  flex: 0 1 84px;
 }
 .numbers > span {
   line-height: 28px;

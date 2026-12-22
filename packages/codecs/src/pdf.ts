@@ -4,6 +4,7 @@ import { Bitmap as EngineBitmap, fromImageData } from '@app/engine';
 import { CodecError } from './errors.ts';
 import { asCodecError, requireFileSize } from './limits.ts';
 import { createCanvas } from './native.ts';
+import type { PdfPaper } from './paper.ts';
 import { PdfAssets } from './pdfAssets.ts';
 import { MAXIMUM_STEPS } from './pdfBudget.ts';
 import { DrawnSteps, heldBytes } from './pdfSteps.ts';
@@ -362,15 +363,20 @@ class FilterFactory {
  * Write the artwork as a PDF. With a source, that page is replaced at its original
  * size and every other page is copied through unchanged; without one the result is
  * a single page at half a point per pixel, so that it opens again at its own size.
+ * With paper, the page is that sheet instead, and the picture keeps all its pixels.
  */
-export async function writePdf(bitmap: Bitmap, source?: PdfSource): Promise<Uint8Array> {
+export async function writePdf(
+  bitmap: Bitmap,
+  source?: PdfSource,
+  paper?: PdfPaper,
+): Promise<Uint8Array> {
   if (source) {
     requireFileSize(source.data.length);
     checkPdfStreams(source.data);
   }
   const { buildPdf } = await import('./pdfWrite.ts');
   try {
-    return await buildPdf(bitmap, source);
+    return await buildPdf(bitmap, source, paper);
   } catch (error) {
     if (error instanceof CodecError) throw error;
     throw new CodecError('encodeFailed', 'The page could not be written as PDF. Try PNG.', {

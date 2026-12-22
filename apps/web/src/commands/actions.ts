@@ -1,3 +1,4 @@
+import type { PdfPaper } from '@app/codecs';
 import type { SaveKind } from '../io/saveKinds.ts';
 
 // What a command may ask for beyond the engine and the store. Each interface is
@@ -23,6 +24,8 @@ export interface SaveRequest {
   readonly scale: number;
   /** 0-1, for the formats with a quality. */
   readonly quality: number;
+  /** For a PDF whose page is not to be as large as the picture. */
+  readonly paper?: PdfPaper | undefined;
 }
 
 /** io/clipboard.ts */

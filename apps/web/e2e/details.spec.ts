@@ -67,7 +67,9 @@ test('Every control can be reached by Tab, and shows that it was', async ({ app,
     const all = await page.evaluate(() => {
       const root = document.querySelector('dialog[open]') ?? document;
       for (const old of document.querySelectorAll('[data-stop]')) old.removeAttribute('data-stop');
-      const found = [...root.querySelectorAll<HTMLElement>('button, input, [tabindex]')].filter(
+      const found = [
+        ...root.querySelectorAll<HTMLElement>('button, input, select, [tabindex]'),
+      ].filter(
         (element) =>
           element.tabIndex >= 0 &&
           !element.matches(':disabled') &&
@@ -100,7 +102,9 @@ test('Every control can be reached by Tab, and shows that it was', async ({ app,
         const own = getComputedStyle(element);
         // A radio button is invisible, and the label round it wears the ring.
         const round = element.parentElement ? getComputedStyle(element.parentElement) : own;
-        const hasRing = [own, round, getComputedStyle(element, '::after')].some(
+        // The name in the Save dialog shares its frame with the ending.
+        const frame = getComputedStyle(element.closest('.file-name') ?? element);
+        const hasRing = [own, round, frame, getComputedStyle(element, '::after')].some(
           ({ outlineStyle, outlineWidth }) =>
             outlineStyle !== 'none' && parseFloat(outlineWidth) >= 2,
         );
