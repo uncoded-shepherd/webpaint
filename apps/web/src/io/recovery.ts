@@ -42,7 +42,7 @@ export class Recovery {
   private readonly table = new Table<Draft>('recovery');
   private readonly id = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   private kept = -1;
-  private isWriting = false;
+  private writing: Promise<void> | null = null;
   private hasDraft = false;
   private hasOffered = false;
   private hasWarned = false;
@@ -136,14 +136,29 @@ export class Recovery {
     }
   }
 
+  /** Write a copy of what is on the canvas at this moment, even if an older one is being written. */
+  async keepNow(): Promise<void> {
+    await this.writing;
+    await this.keep();
+  }
+
   /** Write a copy, if there is anything new to keep. */
   async keep(): Promise<void> {
+    if (this.writing) return;
+    this.writing = this.write();
+    try {
+      await this.writing;
+    } finally {
+      this.writing = null;
+    }
+  }
+
+  private async write(): Promise<void> {
     const { store, files } = this.options;
     const { revision, engine } = store;
     if (store.getState().isUnsaved) this.hasWork = true;
-    if (!this.hasWork || revision === this.kept || this.isWriting) return;
+    if (!this.hasWork || revision === this.kept) return;
     if (this.options.isBusy()) return;
-    this.isWriting = true;
     const { generation } = this;
     try {
       const draft: Draft = {
@@ -180,8 +195,6 @@ export class Recovery {
           'Save the picture as a file before you close this page.',
         );
       }
-    } finally {
-      this.isWriting = false;
     }
   }
 

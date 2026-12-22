@@ -1,0 +1,117 @@
+diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
+--- a/build/pdf.worker.mjs
++++ b/build/pdf.worker.mjs
+@@ -22,6 +22,9 @@
+ /**
+  * pdfjsVersion = 6.5.438
+  * pdfjsBuild = 0a4153349
++ *
++ * This copy is changed. Every change is a line with "pdfBudget" in it: it asks the
++ * app that loaded this file whether the PDF may take that much more memory.
+  */
+ 
+ ;// ./src/shared/util.js
+@@ -5898,6 +5901,7 @@
+     return this._resolved || this._streamSink.ready;
+   }
+   addOp(fn, args) {
++    if (!this._streamSink) globalThis.pdfBudget?.step();
+     this.optimizer.push(fn, args);
+     this.weight++;
+     if (this._streamSink) {
+@@ -11076,6 +11080,7 @@
+     this.#consumeBudget(high - low + 1, "mapBfRange");
+     const lastByte = dstLow.length - 1;
+     while (low <= high) {
++      globalThis.pdfBudget?.grow(32 + dstLow.length);
+       this.#map.set(low++, dstLow);
+       const nextCharCode = dstLow.charCodeAt(lastByte) + 1;
+       if (nextCharCode > 0xff) {
+@@ -24407,6 +24412,7 @@
+     let token = "";
+     do {
+       token += String.fromCharCode(ch);
++      if ((token.length & 0xffff) === 0xffff) globalThis.pdfBudget?.grow(0x400000);
+       ch = this.nextChar();
+     } while (ch >= 0 && !isWhiteSpace(ch) && !isSpecial(ch));
+     return token;
+@@ -37053,6 +37059,7 @@
+           const code = xref.fetchIfRef(widths[i]);
+           if (Array.isArray(code)) {
+             for (const c of code) {
++              globalThis.pdfBudget?.grow(24);
+               const width = xref.fetchIfRef(c);
+               if (typeof width === "number") {
+                 glyphsWidths[start] = width;
+@@ -37065,6 +37072,7 @@
+               continue;
+             }
+             for (let j = start; j <= code; j++) {
++              globalThis.pdfBudget?.grow(24);
+               glyphsWidths[j] = width;
+             }
+           } else {
+@@ -37086,6 +37094,7 @@
+             const code = xref.fetchIfRef(vmetrics[i]);
+             if (Array.isArray(code)) {
+               for (let j = 0, jj = code.length; j < jj; j++) {
++                globalThis.pdfBudget?.grow(96);
+                 const vmetric = [xref.fetchIfRef(code[j++]), xref.fetchIfRef(code[j++]), xref.fetchIfRef(code[j])];
+                 if (isNumberArray(vmetric, null)) {
+                   glyphsVMetrics[start] = vmetric;
+@@ -37098,6 +37107,7 @@
+                 continue;
+               }
+               for (let j = start; j <= code; j++) {
++                globalThis.pdfBudget?.grow(24);
+                 glyphsVMetrics[j] = vmetric;
+               }
+             } else {
+@@ -37111,6 +37121,7 @@
+       if (Array.isArray(widths)) {
+         let j = properties.firstChar;
+         for (const w of widths) {
++          globalThis.pdfBudget?.grow(24);
+           const width = xref.fetchIfRef(w);
+           if (typeof width === "number") {
+             glyphsWidths[j] = width;
+@@ -39076,6 +39087,7 @@
+         attrValue = "";
+       while (pos < s.length && !isWhitespace(s, pos) && s[pos] !== "=") {
+         attrName += s[pos];
++        if ((attrName.length & 0xffff) === 0xffff) globalThis.pdfBudget?.grow(0x400000);
+         ++pos;
+       }
+       skipWs();
+@@ -58673,6 +58685,7 @@
+         if (i === 0 && entry.free && first === 1) {
+           first = 0;
+         }
++        globalThis.pdfBudget?.grow(64);
+         this.#entries[first + i] ??= entry;
+       }
+       tableState.entryNum = 0;
+@@ -58767,6 +58780,7 @@
+           default:
+             throw new FormatError(`Invalid XRef entry type: ${type}`);
+         }
++        globalThis.pdfBudget?.grow(64);
+         this.#entries[first + i] ??= entry;
+       }
+       streamState.entryNum = 0;
+@@ -58789,6 +58803,7 @@
+           break;
+         }
+         token += String.fromCharCode(ch);
++        if ((token.length & 0xffff) === 0xffff) globalThis.pdfBudget?.grow(0x400000);
+         ch = data[offset];
+       }
+       return token;
+@@ -60000,6 +60015,7 @@
+         let str = "";
+         while (ch >= 0x20 && ch <= 0x39) {
+           str += String.fromCharCode(ch);
++          if ((str.length & 0xffff) === 0xffff) globalThis.pdfBudget?.grow(0x400000);
+           ch = stream.getByte();
+         }
+         startXRef = parseInt(str, 10);

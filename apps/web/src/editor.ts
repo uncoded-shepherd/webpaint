@@ -66,6 +66,7 @@ export class Editor implements CommandContext {
         this.view.zoomToFit();
         this.view.refreshPicture();
       },
+      keepWork: () => this.recovery.keepNow(),
       onNewDocument: () => {
         this.recovery.letGo();
       },

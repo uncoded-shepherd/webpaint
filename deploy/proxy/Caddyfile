@@ -14,9 +14,18 @@
 }
 
 paint.example.com {
+	# One IPv6 customer has a whole /64 of addresses to pick from, so those are
+	# counted by their first 64 bits. Addresses whose text is shortened with "::"
+	# before that point are grouped by what stands before it, which is never
+	# narrower than the /64.
+	map {remote_host} {client_network} {
+		~^([0-9a-f]+:[0-9a-f]+:[0-9a-f]+:[0-9a-f]+): "${1}"
+		~^([0-9a-f]+(:[0-9a-f]+)*):: "${1}"
+		default {remote_host}
+	}
 	rate_limit {
 		zone per_address {
-			key {remote_host}
+			key {client_network}
 			# The first visit fetches about 200 files for offline use.
 			events 1000
 			window 10s

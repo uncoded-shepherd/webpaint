@@ -7,13 +7,19 @@
 // every one of them without being a second PDF reader. They all end in the same
 // few calls, though: a typed array, an ArrayBuffer or an Array of a given length,
 // or the browser's own unpacker, which pdf.js lets run to the end of the data
-// whatever it needs of it. Those calls are counted here, inside the worker pdf.js runs in, and the one
-// that goes too far fails.
+// whatever it needs of it. Those calls are counted here, inside the worker pdf.js
+// runs in, and the one that goes too far fails.
 //
-// Not counted: lists that grow one entry at a time, text, and the memory of the
-// two WebAssembly decoders. The first two are bounded by the time a page may
-// take and by the number of its drawing steps; the decoders' pictures are sized
-// in pdfGuard.ts.
+// The rest grows bit by bit. Maps, Sets and lists that are pushed to are counted
+// here too, at each entry. A few loops grow something without any call at all, by
+// writing past the end of a list or by adding to a text: the ones whose length the
+// file decides are changed in pdf.js itself (patches/pdfjs-dist@*.patch), to ask
+// `globalThis.pdfBudget`. So do the drawings inside patterns and glyphs, which
+// pdf.js collects to the end before it sends anything.
+//
+// Not counted: lists copied with "...", which are as long as the list they copy,
+// single objects, and the memory of the two WebAssembly decoders, whose pictures
+// are sized in pdfGuard.ts.
 //
 // Where each kind of thing in a PDF ends up:
 // - Fonts and their tables, CMaps, color profiles: the packed part is measured in
@@ -26,7 +32,11 @@
 // - Soft masks, and pictures inside any of the above: unpacked through the calls
 //   counted here, and the pixels handed to the page are added up in pdf.ts.
 // - Type 3 glyphs and forms used many times: every use is drawing steps, which
-//   pdf.ts counts, and what a use unpacks is counted here each time.
+//   pdfSteps.ts and MAXIMUM_STEPS count, and what a use unpacks is counted here
+//   each time.
+// - Dictionaries, names, commands, character maps: Maps, counted here.
+// - Arrays, the letters of a long text, the characters of a font's own table: lists
+//   that are pushed to, counted here.
 
 export interface ArrayLimits {
   /** The largest single piece. */
@@ -37,6 +47,8 @@ export interface ArrayLimits {
   readonly small: number;
   /** What one packed part may unpack to in the browser's unpacker. The same as in pdfGuard.ts. */
   readonly unpacked: number;
+  /** Everything ever added to a list, a Map, a Set or a text that grows. */
+  readonly grown: number;
 }
 
 const MB = 1024 * 1024;
@@ -51,7 +63,25 @@ export const PDF_ARRAY_LIMITS: ArrayLimits = {
   live: 1536 * MB,
   small: 512 * MB,
   unpacked: 256 * MB,
+  grown: 768 * MB,
 };
+
+/**
+ * Drawing steps on one page. Parts can repeat each other, so a small file can ask for
+ * billions, and pdf.js keeps every one in memory.
+ */
+export const MAXIMUM_STEPS = 1_000_000;
+
+/** What a thing that grows takes, as measured in browsers, with room for its own growth. */
+const GROWN = {
+  /** A list entry that holds all there is to it: a number, one letter. */
+  entry: 12,
+  /** One that holds an object or a text, which is there too. */
+  held: 96,
+  map: 200,
+  mapEntry: 96,
+  setEntry: 48,
+} as const;
 
 /** Pieces from this size on are followed until they are let go. */
 const LARGE = 256 * 1024;
@@ -77,18 +107,21 @@ const TYPED = [
 
 type Scope = Record<string, unknown>;
 type Constructor = new (...args: unknown[]) => object;
+export type Refusal = 'tooLarge' | 'tooManySteps';
 
 export class ArrayBudget {
   private limits: ArrayLimits;
-  private readonly refuse: () => void;
+  private readonly refuse: (why: Refusal) => void;
   private live = 0;
   private small = 0;
+  private grown = 0;
+  private steps = 0;
   private over = false;
   // Tells when a piece is gone without holding on to it. A weak reference would
   // keep every piece until the running task ends, which can be a whole page.
   private readonly gone = new FinalizationRegistry<number>((bytes) => (this.live -= bytes));
 
-  constructor(limits: ArrayLimits, refuse: () => void) {
+  constructor(limits: ArrayLimits, refuse: (why: Refusal) => void) {
     this.limits = limits;
     this.refuse = refuse;
   }
@@ -120,13 +153,24 @@ export class ArrayBudget {
     this.live += piece.byteLength;
   }
 
-  private fail(): never {
+  /** Before something that grows takes that much more. */
+  grow(bytes: number): void {
+    this.grown += bytes;
+    if (this.grown > this.limits.grown) this.fail();
+  }
+
+  /** One drawing step inside a pattern or a glyph, which pdf.js holds until it has them all. */
+  step(): void {
+    if (++this.steps > MAXIMUM_STEPS) this.fail('tooManySteps');
+  }
+
+  private fail(why: Refusal = 'tooLarge'): never {
     if (!this.over) {
       this.over = true;
-      this.refuse();
+      this.refuse(why);
     }
     // Whatever catches this, every later piece fails the same way.
-    this.limits = { one: -1, live: -1, small: -1, unpacked: -1 };
+    this.limits = { one: -1, live: -1, small: -1, unpacked: -1, grown: -1 };
     throw new RangeError('This PDF needs more memory than a page may take.');
   }
 }
@@ -228,4 +272,97 @@ export function limitArrays(scope: Scope, budget: ArrayBudget): void {
   Object.setPrototypeOf(CountedArray, NativeArray);
   CountedArray.prototype = NativeArray.prototype;
   scope['Array'] = CountedArray;
+}
+
+/**
+ * The same for Maps and Sets. Everything that needs to put something into one, their
+ * own constructors too, goes through the methods changed here.
+ */
+export function limitCollections(scope: Scope, budget: ArrayBudget): void {
+  const NativeMap = scope['Map'] as MapConstructor;
+  scope['Map'] = class Map<K, V> extends NativeMap<K, V> {
+    constructor(entries?: Iterable<readonly [K, V]> | null) {
+      budget.grow(GROWN.map);
+      super(entries);
+    }
+
+    override set(key: K, value: V): this {
+      budget.grow(GROWN.mapEntry);
+      return super.set(key, value);
+    }
+
+    // Maps that arrive in a message were made by the browser, not by this class.
+    static override [Symbol.hasInstance](value: unknown): boolean {
+      return value instanceof NativeMap;
+    }
+  };
+  // These two, where the browser has them, put an entry in without calling "set".
+  const methods = (scope['Map'] as MapConstructor).prototype as unknown as Record<string, unknown>;
+  for (const name of ['getOrInsert', 'getOrInsertComputed']) {
+    const native = methods[name] as
+      ((this: unknown, key: unknown, value: unknown) => unknown) | undefined;
+    if (!native) continue;
+    methods[name] = function (this: Map<unknown, unknown>, key: unknown, value: unknown) {
+      if (!this.has(key)) budget.grow(GROWN.mapEntry);
+      return native.call(this, key, value);
+    };
+  }
+  const NativeSet = scope['Set'] as SetConstructor;
+  scope['Set'] = class Set<T> extends NativeSet<T> {
+    constructor(values?: Iterable<T> | null) {
+      budget.grow(GROWN.map);
+      super(values);
+    }
+
+    override add(value: T): this {
+      budget.grow(GROWN.setEntry);
+      return super.add(value);
+    }
+
+    static override [Symbol.hasInstance](value: unknown): boolean {
+      return value instanceof NativeSet;
+    }
+  };
+}
+
+type ListMethod = (this: unknown[], ...args: unknown[]) => unknown;
+
+/**
+ * And for lists. `prototype` is the one that every list shares, also those written as
+ * `[]`, so this cannot be undone and is only for the worker pdf.js has to itself.
+ */
+export function limitLists(prototype: unknown[], budget: ArrayBudget): void {
+  const methods = prototype as unknown as Record<string, ListMethod>;
+  const weigh = (item: unknown): number =>
+    (typeof item === 'object' && item !== null) || (typeof item === 'string' && item.length > 1)
+      ? GROWN.held
+      : GROWN.entry;
+  const replace = (name: string, value: ListMethod): void => {
+    Object.defineProperty(prototype, name, { value, writable: true, configurable: true });
+  };
+
+  const push = methods['push']!;
+  replace('push', function (...items) {
+    // Nearly every call has one item, and there are millions of them.
+    if (items.length === 1) {
+      budget.grow(weigh(items[0]));
+      return push.call(this, items[0]);
+    }
+    for (const item of items) budget.grow(weigh(item));
+    return Reflect.apply(push, this, items);
+  });
+
+  // Copies. Short ones come and go; a long one counts for as long as it is held.
+  for (const name of ['slice', 'concat', 'splice', 'map', 'filter', 'flat']) {
+    const native = methods[name]!;
+    replace(name, function (...args) {
+      const list = Reflect.apply(native, this, args) as unknown[];
+      const bytes = list.length * BYTES_PER_ENTRY;
+      if (bytes >= LARGE) {
+        budget.charge(bytes);
+        budget.follow(list, bytes);
+      }
+      return list;
+    });
+  }
 }

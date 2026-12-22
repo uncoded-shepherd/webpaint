@@ -17,7 +17,7 @@ read in the package itself, at the pinned version.
 | [@pdf-lib/upng](https://github.com/Hopding/upng) | 1.0.1 | MIT | Dependency of pdf-lib |
 | [pako](https://github.com/nodeca/pako) | 1.0.11 | MIT and Zlib | Dependency of pdf-lib |
 | [tslib](https://github.com/Microsoft/tslib) | 1.14.1 | 0BSD | Dependency of pdf-lib |
-| [pdfjs-dist](https://github.com/mozilla/pdf.js) | 6.5.438 | Apache-2.0 | PDF import |
+| [pdfjs-dist](https://github.com/mozilla/pdf.js) | 6.5.438 | Apache-2.0, changed by us | PDF import |
 | Foxit fonts, from PDFium | in pdfjs-dist | BSD-3-Clause | Text in a PDF that does not carry its fonts |
 | [Liberation Sans](https://github.com/liberationfonts/liberation-fonts) | 2.1.5 | OFL-1.1 | The same; in `packages/codecs/fonts` |
 | Adobe CMap resources | in pdfjs-dist | BSD-3-Clause | Chinese, Japanese and Korean text in a PDF |
@@ -68,6 +68,10 @@ SOFTWARE.
 This text covers pdfjs-dist (Copyright Mozilla Foundation), its build of the JBIG2
 decoder (Copyright 2026 Mozilla Foundation) and @jsquash/avif (Copyright 2023
 jamsinclair).
+
+The worker file of pdfjs-dist ships with changes: a few added lines that count the
+memory a PDF takes. They are in `packages/codecs/patches/`, and each one names
+`pdfBudget`.
 
 ```text
                                  Apache License

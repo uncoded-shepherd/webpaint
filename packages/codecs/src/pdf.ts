@@ -2,9 +2,11 @@ import type * as PdfJs from 'pdfjs-dist';
 import type { Bitmap, PixelSize } from '@app/engine';
 import { Bitmap as EngineBitmap, fromImageData } from '@app/engine';
 import { CodecError } from './errors.ts';
-import { asCodecError, requireFileSize, unreadable } from './limits.ts';
+import { asCodecError, requireFileSize } from './limits.ts';
 import { createCanvas } from './native.ts';
 import { PdfAssets } from './pdfAssets.ts';
+import { MAXIMUM_STEPS } from './pdfBudget.ts';
+import { DrawnSteps, heldBytes } from './pdfSteps.ts';
 import type { PdfWorkerNote } from './pdfWorker.ts';
 import {
   MAXIMUM_PDF_PAGES,
@@ -20,11 +22,20 @@ const MINIMUM_RENDER_SCALE = 0.125;
 
 /** A page that takes longer than this is broken, or made to never finish. */
 const DEADLINE_MS = 30_000;
-/**
- * Drawing steps on one page. Parts can repeat each other, so a small file can ask for
- * billions, and pdf.js keeps every one in memory.
- */
-const MAXIMUM_STEPS = 1_000_000;
+/** The same, with those of a pattern or a glyph counted again each time it is drawn. */
+const MAXIMUM_DRAWN_STEPS = 5_000_000;
+
+/** pdf.js draws until it is done, and nothing can stop it then, so this is said before. */
+const tooMuchMemory = (): CodecError =>
+  new CodecError(
+    'tooLarge',
+    'This PDF page needs too much memory to open. Save it with smaller pictures, then open that.',
+  );
+const tooManyParts = (): CodecError =>
+  new CodecError(
+    'tooLarge',
+    'This PDF page has too many parts to open. Save it as a picture, then open that.',
+  );
 
 /** What a document opened from a PDF keeps, so it can be written back as one. */
 export interface PdfSource {
@@ -78,19 +89,36 @@ export async function openPdf(data: Uint8Array, pageIndex = 0): Promise<OpenedPd
       () => reject(new CodecError('unreadable', 'This PDF page takes too long to draw.')),
       DEADLINE_MS,
     );
-    const tooMuch = (): void =>
-      reject(new CodecError('tooLarge', 'This PDF page needs too much memory to draw.'));
-    let [steps, pictureBytes] = [0, 0];
-    port.addEventListener('message', ({ data }: MessageEvent<FromWorker>) => {
+    let [steps, drawnSteps, pictureBytes, listBytes] = [0, 0, 0, 0];
+    const drawn = new DrawnSteps(pdfjs.OPS);
+    let isRefused = false;
+    port.addEventListener('message', (event: MessageEvent<FromWorker>) => {
+      const { data } = event;
+      const refuse = (error: CodecError): void => {
+        isRefused = true;
+        reject(error);
+      };
       if (data.webpaint === 'ready') ready();
-      if (data.webpaint === 'tooLarge') tooMuch();
-      steps += data.chunk?.fnArray?.length ?? 0;
-      if (steps > MAXIMUM_STEPS) {
-        reject(new CodecError('tooLarge', 'This PDF page has too many parts to draw.'));
+      if (data.webpaint === 'tooLarge') refuse(tooMuchMemory());
+      if (data.webpaint === 'tooManySteps') refuse(tooManyParts());
+      if (data.action === 'commonobj' && Array.isArray(data.data)) {
+        drawn.noteFont(data.data[0], data.data[2]);
       }
-      // Every picture of the page stays here until the page is drawn.
+      const { fnArray, argsArray } = data.chunk ?? {};
+      if (fnArray && argsArray) {
+        steps += fnArray.length;
+        drawnSteps += drawn.count({ fnArray, argsArray });
+        if (steps > MAXIMUM_STEPS || drawnSteps > MAXIMUM_DRAWN_STEPS) refuse(tooManyParts());
+        listBytes += heldBytes(argsArray, MAXIMUM_PAGE_LIST_BYTES);
+      }
+      // Every picture and every list of the page stays here until the page is drawn.
       pictureBytes += receivedPictureBytes(data);
-      if (pictureBytes > MAXIMUM_PAGE_PICTURE_BYTES) tooMuch();
+      if (pictureBytes > MAXIMUM_PAGE_PICTURE_BYTES || listBytes > MAXIMUM_PAGE_LIST_BYTES) {
+        refuse(tooMuchMemory());
+      }
+      // This listener is the first. pdf.js, which would start to draw what came and keep
+      // this worker busy with it, does not get to see it.
+      if (isRefused) event.stopImmediatePropagation();
     });
     port.addEventListener('error', () => reject(new Error('The PDF reader did not start.')));
   });
@@ -113,7 +141,7 @@ interface FromWorker {
   readonly webpaint?: PdfWorkerNote['webpaint'];
   readonly action?: string;
   readonly data?: unknown;
-  readonly chunk?: { fnArray?: unknown[]; argsArray?: unknown[] };
+  readonly chunk?: { fnArray?: number[]; argsArray?: unknown[] };
 }
 
 /**
@@ -121,6 +149,8 @@ interface FromWorker {
  * more. Safari gives up not far above this.
  */
 const MAXIMUM_PAGE_PICTURE_BYTES = MAXIMUM_PICTURE_PIXELS * 5;
+/** And all of what the drawing steps say, glyphs, dashes and names. */
+const MAXIMUM_PAGE_LIST_BYTES = 256 * 1024 * 1024;
 
 const pictureBytes = (value: unknown): number => {
   if (value === null || typeof value !== 'object') return 0;
@@ -246,11 +276,11 @@ class CanvasFactory {
    */
   private claim(canvas: OffscreenCanvas | null, width: number, height: number): void {
     if (!(width > 0 && height > 0 && width * height <= MAXIMUM_PICTURE_PIXELS)) {
-      throw unreadable('This PDF page needs a picture that is too large.');
+      throw tooMuchMemory();
     }
     const held = canvas ? (this.sizes.get(canvas) ?? 0) : 0;
     if (this.live - held + width * height > MAXIMUM_LIVE_PIXELS) {
-      throw new CodecError('tooLarge', 'This PDF page needs too much memory to draw.');
+      throw tooMuchMemory();
     }
     this.live += width * height - held;
   }

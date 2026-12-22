@@ -1,5 +1,5 @@
 import type { PdfSource } from '@app/codecs';
-import { FORMAT_INFO, resampledPdf } from '@app/codecs';
+import { CodecError, FORMAT_INFO, resampledPdf } from '@app/codecs';
 import { Bitmap, WHITE, fromImageData, scaled, toImageData } from '@app/engine';
 import { APP_NAME, DOCUMENT_EXTENSION, DOCUMENT_MIME_TYPE } from '../brand.ts';
 import type { Dialogs } from '../chrome/dialogs.ts';
@@ -27,6 +27,8 @@ export interface FilesOptions {
   land(): boolean;
   /** A new picture is in: forget the old view of it. */
   onReplaced(): void;
+  /** Write the copy of unsaved work now, and come back when it is written. */
+  keepWork(): Promise<void>;
   /** Another document is in, and not another page of the same one. */
   onNewDocument(): void;
 }
@@ -227,6 +229,8 @@ export class Files implements FileActions {
     const isEdited = store.revision !== this.pageRevision;
     const wasUnsaved = store.getState().isUnsaved;
     await this.attempt('Turning the page', 'That page could not be opened.', async () => {
+      // The next page may be the one that is too much for the browser.
+      await this.options.keepWork();
       const data = isEdited
         ? await codecs.writePdf([store.engine.renderedCanvas(), pdf])
         : pdf.data;
@@ -281,7 +285,9 @@ export class Files implements FileActions {
       dialogs.setBusy(busy);
       await job();
     } catch (error) {
-      if (!isRefusal(error)) dialogs.report(failure, 'Your picture is still here. Try again.');
+      if (isRefusal(error)) return;
+      const advice = error instanceof CodecError ? error.message : 'Try again.';
+      dialogs.report(failure, `Your picture is still here. ${advice}`);
     } finally {
       dialogs.setBusy(null);
     }
