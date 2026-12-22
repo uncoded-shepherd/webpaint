@@ -37,9 +37,9 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 - [ ] Spray keeps going while the pointer holds still (the engine takes the repeated point; the view does not send it yet)
 - [ ] Flow shows only for spray
 - [x] Highlighter: arming raises a smaller size to 4 and gives it back on leaving (web/editorStore)
-- [ ] Highlighter: overlapping passes within one stroke never darken; opacity 0.05 to 1; preset inks
+- [ ] Highlighter: overlapping passes within one stroke never darken; opacity 0.05 to 1 (effects); preset inks are missing
 - [x] Clone: click sets the source, drag paints; the offset is aligned across strokes (effects)
-- [ ] Clone: reads the canvas from before the stroke, skips sources off the canvas, honors the selection, opacity 0.1 to 1
+- [x] Clone: reads the canvas from before the stroke, skips sources off the canvas, honors the selection, opacity 0.1 to 1 (effects, selection)
 - [x] Soften: second mode of the Clone cell; holding still changes nothing more; strength 0.15 to 0.85 (effects)
 - [x] Eraser: paints Colour 2, and Colour 1 with the right button (paintEngine)
 - [ ] Shape: `U` arms it, `A` arms it with Arrow, `Alt+1` to `Alt+9` pick the first nine
@@ -49,8 +49,8 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 - [x] Fill: iterative scanline fill; the UI tolerance stops at 32; a fill with the color already there does nothing (raster, tools, paintEngine)
 - [x] Eyedropper: Colour 1, or Colour 2 with the right button; never an undo step (paintEngine)
 - [ ] Hold `Alt` with any tool to sample without switching
-- [ ] Select: rectangle, ellipse and lasso
-- [ ] Select: Instant Alpha with a tolerance; `Shift` adds, `Alt` subtracts; Make transparent applies it
+- [x] Select: rectangle, ellipse and lasso (selection)
+- [ ] Select: Instant Alpha with a tolerance; `Shift` adds, `Alt` subtracts; Make transparent applies it (the engine does all of it, selection; the keys are missing)
 - [ ] The marching ants follow the pixel mask
 - [x] Pixelate: block size 4 to 48 (effects)
 - [x] Spotlight: dims the outside 10 to 90% (default 45%), 10 px corner radius, keeps alpha, ignores drags under 8 px (effects)
@@ -58,11 +58,11 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 
 Selections and floating content:
 
-- [ ] Dragging inside a marquee lifts it and moves it, backfilled with Colour 2
-- [ ] Floating: drag moves, arrows nudge 1 px, handles resize, `Shift` keeps proportions
+- [x] Dragging inside a marquee lifts it and moves it, backfilled with Colour 2 (selection)
+- [ ] Floating: drag moves, arrows nudge 1 px, handles resize, `Shift` keeps proportions (the engine does all of it, floating; the arrow keys are missing)
 - [ ] Floating: `Enter` lands it, `Escape` discards it
-- [ ] Floating content keeps its original pixels, so shrinking and growing back loses nothing
-- [ ] Snap to grid (`Mod+Shift+'`) at 8/16/32/64, off by default
+- [x] Floating content keeps its original pixels, so shrinking and growing back loses nothing (floating)
+- [ ] Snap to grid (`Mod+Shift+'`) at 8/16/32/64, off by default (the engine does it, selection and shapes; the command is missing)
 
 ## 4. Shapes
 
@@ -108,13 +108,13 @@ Selections and floating content:
 
 ## 8. Image commands
 
-- [ ] Flip both ways, rotate 90 degrees either way and 180
-- [ ] Invert colors, honoring the selection (without a selection: paintEngine)
+- [ ] Flip both ways, rotate 90 degrees either way and 180 (transform; the commands are missing)
+- [x] Invert colors, honoring the selection (paintEngine, selection)
 - [x] Clear image (paintEngine)
-- [ ] Image size
-- [ ] Crop to selection (`Mod+K`), to the shape of a lasso
-- [ ] Trim borders (`Mod+Shift+T`), tolerance 6
-- [ ] Remove Background: from the corners, tolerance 24, declines with an explanation
+- [ ] Image size (scaling: transform; the dialog is missing)
+- [ ] Crop to selection (`Mod+K`), to the shape of a lasso (imageCommands; the key is missing)
+- [ ] Trim borders (`Mod+Shift+T`), tolerance 6 (transform, imageCommands; the key is missing)
+- [ ] Remove Background: from the corners, tolerance 24, declines with an explanation (imageCommands; the message is missing)
 - [x] A size change is one undo step and the steps before it survive (paintEngine)
 - [x] A canvas holds at most 33,554,432 pixels (pixels)
 - [ ] Larger images are refused with a clear message
@@ -131,10 +131,10 @@ Selections and floating content:
 
 - [ ] Opens from the header, the Tools menu and `Ctrl+Mod+S`
 - [ ] Sign in a pad or import a photo or scan
-- [ ] Ink is keyed as the reference's `InkExtractor` does it
-- [ ] Arrives floating, at most 40% of the canvas, inset from the lower right, never growing the canvas
+- [x] Ink is keyed as the reference's `InkExtractor` does it (inkExtractor)
+- [x] Arrives floating, at most 40% of the canvas, inset from the lower right, never growing the canvas (floating)
 - [ ] The ink takes Colour 1; a light Colour 1 falls back to black
-- [ ] A nearly blank or nearly dark image is reported, not keyed
+- [ ] A nearly blank or nearly dark image is reported, not keyed (inkExtractor; the message is missing)
 - [ ] Saved signatures stay in this browser and can be deleted
 
 ## 11. Files
@@ -198,6 +198,12 @@ Beyond the lines marked [WEB] in the spec:
 - **A badge dropped off the canvas** uses up no number.
 - **The undo budget** follows the canvas like the reference's (12 canvases, 32 to 256 MB). A step that changes the whole canvas holds one canvas and not two.
 - **Text is baked by the edit that changes it**, or by one that changes a box overlapping it. The reference goes by the edit's bounding box, so a frame drawn round a text box bakes it untouched.
+- **A click inside a marquee** leaves it alone. The reference lifts the pixels at the press, which puts a "Cut" in the history. They are lifted here when the pointer moves.
+- **`Escape` during a drag with Select** goes back to the press: the old marquee returns, a lifted selection is put back, and floating content goes back to where it was.
+- **Crop and Trim keep text editable** when no box lies across the new edge. The reference always turns it into pixels.
+- **Pasted content that grows the canvas** turns the text it lands on into pixels, as it does on a canvas that stays the same size. The reference leaves that text on top.
+- **Rotating by an angle and skewing** keep the transparent parts of the picture transparent. The reference shows the fill color through them.
+- **A skew that would fold the picture into a line** is refused.
 
 ## Not ported
 
