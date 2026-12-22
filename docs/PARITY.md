@@ -60,7 +60,7 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 - [x] Eyedropper: Colour 1, or Colour 2 with the right button; never an undo step (paintEngine)
 - [x] Hold `Alt` with any tool to sample without switching (e2e/drawing)
 - [x] Select: rectangle, ellipse and lasso (selection)
-- [x] Select: Magic wand (Instant Alpha in the reference) with a tolerance; `Shift` adds, `Alt` subtracts; Make transparent applies it (selection, e2e/select)
+- [x] Select: Magic wand (Instant Alpha in the reference) with a tolerance; `Shift` adds, `Alt` subtracts; Make transparent applies it (selection, e2e/select); [WEB] and takes the background out of soft edges (background)
 - [x] Beyond the reference: the modes of Select have a word below the icon, a row of icons names the chosen one, and Make transparent is in the panel of the Magic wand from the start, off with a reason (web/chrome, e2e/select)
 - [x] Beyond the reference: a key that arms another tool shows its name over the canvas for about a second, said once (web/chrome, e2e/tools)
 - [x] The marching ants follow the pixel mask (e2e/select)
@@ -127,6 +127,8 @@ Selections and floating content:
 - [x] Crop to selection (`Mod+K`), to the shape of a lasso (imageCommands, e2e/select)
 - [x] Trim borders (`Mod+Shift+T`), tolerance 6 (transform, imageCommands, e2e/select)
 - [x] Remove Background: from the corners, tolerance 24, declines with an explanation (imageCommands, e2e/select)
+- [x] [WEB] Remove Background: closed-in areas are counted, marked and cleared on request, all or one, in the same undo step (background, e2e/select)
+- [x] [WEB] Remove Background: soft edges keep only the line's own color, over dark and light (background)
 - [x] A size change is one undo step and the steps before it survive (paintEngine)
 - [x] A canvas holds at most 33,554,432 pixels (pixels)
 - [x] Larger images are refused with a clear message (e2e/files)
@@ -218,6 +220,7 @@ Beyond the lines marked [WEB] in the spec:
 - **A click lays its color once.** The reference lays it at the press and again at the release, so a click at 50% comes out at 75%, and the end of every translucent stroke is darker. The spray can puffs once for a click too.
 - **A press while a stroke is open** (the release was lost) lands that stroke where it was. The reference also draws a line to the new press.
 - **Settings are read at the press.** Changing them during a stroke affects the next one.
+- **A soft edge loses its share of the background** when that is removed. The reference leaves such pixels opaque, which shows as a light rim on a dark page. On a line so thin that none of its pixels is all ink, its color is taken from the strongest one near by; a line exactly between two rows of pixels, two even grays, cannot be told from a gray one and stays gray.
 - **A drag that ends where it began** draws nothing for a shape and for Pixelate. The reference leaves a dot, and a step in the history.
 - **A translucent shape is one tone.** The reference darkens it where its pieces overlap: corners, dots along a dashed line, the arrow's head.
 - **Dashes run on** round corners, along curves and along ellipses, and an arrow's shaft takes them. The reference starts the pattern again at every short piece, so a dashed curve looks solid.

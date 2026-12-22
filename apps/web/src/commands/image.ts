@@ -1,4 +1,4 @@
-import type { Bitmap, PixelSize, Scaling } from '@app/engine';
+import type { Bitmap, PixelPoint, PixelSize, Scaling } from '@app/engine';
 import {
   flippedHorizontally,
   flippedVertically,
@@ -34,6 +34,17 @@ export const rotateImage = (ctx: CommandContext, degrees: number): void => {
   const { background } = ctx.store.engine.colours;
   transform(ctx, 'Rotate', (picture) => rotated(picture, degrees, background));
 };
+
+/** Clear what Remove background left fenced in, or the one area at a point. */
+export function clearClosedAreas({ store, actions }: CommandContext, at?: PixelPoint): void {
+  // Typing is no step yet, and taking the last step back would take it along.
+  if (!actions.text.finishEditing()) return;
+  store.noteChange(store.engine.clearClosedAreas(at));
+}
+export function keepClosedAreas({ store }: CommandContext): void {
+  store.engine.keepClosedAreas();
+  store.noteVisualChange(null);
+}
 
 const always = (): boolean => true;
 
@@ -163,6 +174,8 @@ export const imageCommands: readonly Command[] = [
       if (!land(ctx)) return;
       const { applied, dirty } = ctx.store.engine.removeBackground();
       ctx.store.noteChange(dirty);
+      // On a phone the options lie where the panel about closed-in areas goes.
+      if (ctx.store.engine.closedAreas) ctx.store.tuckOptions();
       if (!applied) {
         ctx.actions.dialogs.report(
           'There is no plain background to remove.',

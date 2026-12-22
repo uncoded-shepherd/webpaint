@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 import { useEffect } from 'react';
 import { APP_NAME } from './brand.ts';
 import { Canvas } from './chrome/Canvas.tsx';
+import { ClosedAreasBar } from './chrome/ClosedAreasBar.tsx';
 import { ContextMenu } from './chrome/ContextMenu.tsx';
 import { DialogHost } from './chrome/DialogHost.tsx';
 import { MenuBar } from './chrome/MenuBar.tsx';
@@ -35,6 +36,7 @@ export function App() {
       <div className="stage">
         <Canvas />
         <SelectionBar />
+        <ClosedAreasBar />
         <ToolNote />
       </div>
       <StatusBar />

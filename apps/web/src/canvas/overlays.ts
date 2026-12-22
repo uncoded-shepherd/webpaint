@@ -1,5 +1,6 @@
 import type { PaintEngine, PixelPoint, PixelRect, Selection } from '@app/engine';
 import { Brush, RECT_HANDLES, TOOL_INFO, nibOf, slantedNib } from '@app/engine';
+import { ClosedAreaMarks } from './closedAreaMarks.ts';
 import type { Edge } from './outline.ts';
 import { selectionEdges } from './outline.ts';
 import type { Viewport } from './viewport.ts';
@@ -25,6 +26,7 @@ export interface OverlayState {
 /** Draws what lies over the picture, in screen space: it never touches a document pixel. */
 export class Overlay {
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly marks = new ClosedAreaMarks();
   private outlined: Selection | null = null;
   private edges: Edge[] = [];
 
@@ -45,6 +47,7 @@ export class Overlay {
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    this.marks.draw(ctx, engine.closedAreas, viewport);
     const { snapGrid } = engine.settings;
     if (state.showsPixelGrid && viewport.zoom >= PIXEL_GRID_ZOOM) {
       this.grid(1, 'rgba(128,128,128,0.42)');

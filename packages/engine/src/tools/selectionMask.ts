@@ -5,6 +5,7 @@ import {
   isEmptyRect,
   rectArea,
   rectContains,
+  rectsEqual,
   unionRects,
 } from '../pixels/geometry.ts';
 import { roundAway } from '../pixels/numbers.ts';
@@ -57,8 +58,18 @@ export function mapSelection(
 
 /** Put a colour into every selected pixel. It replaces, so a clear colour makes a hole. */
 export function fillSelection(bitmap: Bitmap, selection: Selection, pixel: Rgba8): void {
-  if (selection.mask) mapSelection(bitmap, selection, () => pixel);
-  else bitmap.fill(selection.bounds, pixel);
+  const { bounds, mask } = selection;
+  if (!mask) {
+    bitmap.fill(bounds, pixel);
+    return;
+  }
+  const { words, width } = bitmap;
+  const shared = intersectRects(bounds, bitmap.bounds);
+  for (let y = shared.y; y < shared.y + shared.height; y++) {
+    let from = (y - bounds.y) * bounds.width + shared.x - bounds.x;
+    const start = y * width + shared.x;
+    for (let i = start; i < start + shared.width; i++) if (mask[from++] !== 0) words[i] = pixel;
+  }
 }
 
 /** The selected pixels on clear, or `null` when none of them are on the bitmap. */
@@ -150,7 +161,12 @@ export function freeformSelection(
 }
 
 /** Write `value` into a mask laid over `area` wherever the selection covers it. */
-function writeInto(mask: Uint8Array, area: PixelRect, selection: Selection, value: number): void {
+export function selectionInto(
+  mask: Uint8Array,
+  area: PixelRect,
+  selection: Selection,
+  value: number,
+): void {
   const { bounds, mask: own } = selection;
   const shared = intersectRects(bounds, area);
   for (let y = shared.y; y < shared.y + shared.height; y++) {
@@ -162,6 +178,14 @@ function writeInto(mask: Uint8Array, area: PixelRect, selection: Selection, valu
     let from = (y - bounds.y) * bounds.width + shared.x - bounds.x;
     for (let i = start; i < start + shared.width; i++) if (own[from++] !== 0) mask[i] = value;
   }
+}
+
+/** A mask of its own over all of `area`, 255 where it is selected. */
+export function maskOver(area: PixelRect, selection: Selection): Uint8Array {
+  if (selection.mask && rectsEqual(selection.bounds, area)) return selection.mask.slice();
+  const mask = new Uint8Array(rectArea(area));
+  selectionInto(mask, area, selection, 255);
+  return mask;
 }
 
 /** Shrink a mask to the pixels it covers. All of them is a rectangle, none is `null`. */
@@ -200,16 +224,16 @@ function tightened(area: PixelRect, mask: Uint8Array): Selection | null {
 export function addSelections(a: Selection, b: Selection): Selection {
   const area = unionRects(a.bounds, b.bounds);
   const mask = new Uint8Array(rectArea(area));
-  writeInto(mask, area, a, 255);
-  writeInto(mask, area, b, 255);
+  selectionInto(mask, area, a, 255);
+  selectionInto(mask, area, b, 255);
   return tightened(area, mask)!;
 }
 
 /** What is left of `from`, or `null` when nothing is. */
 export function subtractSelection(from: Selection, taken: Selection): Selection | null {
   const mask = new Uint8Array(rectArea(from.bounds));
-  writeInto(mask, from.bounds, from, 255);
-  writeInto(mask, from.bounds, taken, 0);
+  selectionInto(mask, from.bounds, from, 255);
+  selectionInto(mask, from.bounds, taken, 0);
   return tightened(from.bounds, mask);
 }
 
@@ -217,6 +241,6 @@ export function subtractSelection(from: Selection, taken: Selection): Selection 
 export function selectionArea({ bounds, mask }: Selection): number {
   if (!mask) return rectArea(bounds);
   let count = 0;
-  for (const covered of mask) if (covered !== 0) count++;
+  for (let i = 0; i < mask.length; i++) if (mask[i] !== 0) count++;
   return count;
 }

@@ -174,6 +174,22 @@ transparent), trim borders (`Mod+Shift+T`, tolerance 6/255 by default).
   24), made transparent. It **declines with an explanation** when the edges are
   one region with the middle, and points the user to the Magic wand. Port it exactly
   from the reference and read `reference/.../docs/BACKGROUND_REMOVAL.md`.
+- **[WEB] Closed-in areas**: parts with the background color that the corners do not
+  reach (inside a letter, between crossing lines, a white shirt in a photo) stay. When
+  there are any, a small panel says how many, and they are striped on the canvas:
+  "Clear them too", or "Keep them", which is the default. A tap on one clears only
+  that one; a drag there draws as usual. All the specks (up to 9 pixels, more on a
+  large picture) count and go as one. It is one undo step together with the
+  background, and the panel goes with Escape or the next change.
+- **[WEB] Soft edges**: a pixel at the edge of a line that is part line and part
+  background keeps the line's color and only the line's share of the opacity. Over the
+  old background it looks as before, so lines get neither thinner nor jagged, and over
+  any other there is no fringe. **Make transparent** does the same after the Magic wand;
+  a rectangle, ellipse or lasso clears exactly its pixels. Only the 3 pixels next to
+  what was cleared can change, and only where the color lies between the background and
+  a clearly different, even color right behind it; a JPEG's edge, with its color less
+  sharp than its light, still counts. Hard edges, shading and everything
+  further in stay opaque, so a photo gets no holes.
 - A size change is **one undo step**, like any other edit, and the steps before it
   survive (as in the reference).
 - Maximum canvas: **33,554,432 pixels** (the reference's `Bitmap.maximumPixelCount`).

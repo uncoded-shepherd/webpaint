@@ -49,6 +49,10 @@ export class UndoStack {
   get undoCount(): number {
     return this.undoable.length;
   }
+  /** The step that Undo takes back next. */
+  get lastEdit(): PixelEdit | null {
+    return this.undoable.at(-1) ?? null;
+  }
   get undoActionName(): string | null {
     return this.undoable.at(-1)?.name ?? null;
   }
