@@ -73,7 +73,9 @@ export class Recovery {
       if (document.visibilityState === 'hidden') void this.keep();
     };
     const onLeave = (): void => {
-      if (store.getState().isUnsaved || !this.hasDraft) return;
+      // Even with no copy yet: the page is hidden after this, which writes one, and that
+      // can arrive when the page is gone.
+      if (store.getState().isUnsaved || !this.hasWork) return;
       // Nothing started now is sure to finish, so the next visit gets a note that
       // can be written at once: this copy is not wanted back.
       noteLetGo([...lettingGo(), this.id]);

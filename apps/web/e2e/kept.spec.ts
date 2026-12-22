@@ -2,7 +2,7 @@ import type { AppPage } from './app.ts';
 import { BLACK, RED } from './app.ts';
 import { APP_NAME } from '../src/brand.ts';
 import { expect, test } from './fixtures.ts';
-import { picture, withMetadata } from './pictures.ts';
+import { pageSizes, picture, withMetadata } from './pictures.ts';
 
 // What the app leaves in the browser, and what it lets out of the page.
 
@@ -122,16 +122,21 @@ test('A signature is kept only when its owner says so, and the yes is remembered
   expect(await choice(), 'a no is not written down').toBeNull();
 });
 
-test('A picture is not a project: the mark and the copy both stay', async ({ app }) => {
+test('A lossy picture is not a project: the mark stays, and the copy in any case', async ({
+  app,
+}) => {
   await openShot(app, 'plan.png');
   await drawLine(app);
   await keepNow(app);
   await expect.poll(() => names(app)).toEqual(['plan']);
-  await app.save('PNG');
+  await app.save('JPEG');
   await app.save('PDF');
   await expect(app.page).toHaveTitle(`• ${APP_NAME}`);
   await expect(app.page.locator('.unsaved')).toHaveText('Copy saved');
   expect(await names(app)).toEqual(['plan']);
+  await app.save('PNG');
+  await expect(app.page.locator('.unsaved')).toHaveCount(0);
+  expect(await names(app), 'the download may never have arrived').toEqual(['plan']);
 });
 
 test('The title of the page never has the name of the file in it', async ({ app }) => {
@@ -166,6 +171,42 @@ test('The copy outlives a save, and goes with the document or the page', async (
   await app.page.waitForTimeout(600);
   await expect(offer(app), 'closed with nothing unsaved').toHaveCount(0);
   await expect.poll(() => names(app)).toEqual([]);
+});
+
+test('A page that is closed saved, while its copy is still being written, offers nothing', async ({
+  app,
+}) => {
+  const { page } = app;
+  await openShot(app, 'plan.png');
+  await drawLine(app);
+  // The copy arrives, but the page never hears of it.
+  await page.evaluate(() => {
+    Object.defineProperty(IDBTransaction.prototype, 'oncomplete', { set: () => undefined });
+  });
+  await keepNow(app);
+  await expect.poll(() => names(app)).toEqual(['plan']);
+  await app.save('project');
+  await expect(page.locator('.unsaved')).toHaveCount(0);
+  await app.open();
+  await expect.poll(() => names(app), 'it is not wanted back').toEqual([]);
+  await expect(offer(app)).toHaveCount(0);
+});
+
+test('A page that is closed saved, before its first copy, offers nothing', async ({ app }) => {
+  const { page } = app;
+  await openShot(app, 'plan.png');
+  await drawLine(app);
+  await app.save('project');
+  // Browsers say goodbye first and hide the page after, and hiding it writes the copy.
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('pagehide'));
+    window.addEventListener('pagehide', (event) => event.stopImmediatePropagation(), true);
+  });
+  await keepNow(app);
+  await expect.poll(() => names(app)).toEqual(['plan']);
+  await app.open();
+  await expect.poll(() => names(app), 'it is not wanted back').toEqual([]);
+  await expect(offer(app)).toHaveCount(0);
 });
 
 /** The worker that reads files gets them, and is never heard of again. */
@@ -236,6 +277,86 @@ for (const how of ['png', 'pdf', 'paste'] as const) {
     }
   });
 }
+
+test('A PDF is saved right, and the work kept, while a bad file is dropped', async ({
+  app,
+  context,
+}) => {
+  test.slow();
+  const { page } = app;
+  await page.addInitScript(hangReader);
+  // The PDF is only written once the bad file is being read, so that the two overlap.
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage as (...args: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest) {
+      const { dataset } = document.documentElement;
+      if ((message as { call?: string }).call !== 'writePdf') {
+        post.call(this, message, ...rest);
+        return;
+      }
+      dataset['saving'] = 'yes';
+      const wait = setInterval(() => {
+        if (!dataset['handed']) return;
+        clearInterval(wait);
+        post.call(this, message, ...rest);
+      }, 20);
+    };
+  });
+  await page.reload();
+  await app.open();
+  await drawLine(app, 100);
+  await app.move({ x: 5, y: 200 });
+  await page.mouse.down();
+  await app.move({ x: 60, y: 200 });
+
+  // The button is still down.
+  await app.press('ControlOrMeta+s');
+  const dialog = page.getByRole('dialog', { name: 'Save' });
+  await dialog.getByRole('radio', { name: 'PDF', exact: true }).press('Space');
+  await dialog.getByRole('combobox', { name: 'Page' }).selectOption('Letter');
+  const { bytes } = await app.download(async () => {
+    await dialog.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+    await expect(page.locator('html')).toHaveAttribute('data-saving', 'yes');
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], 'bad.pdf'));
+      window.dispatchEvent(new DragEvent('drop', { dataTransfer: data, cancelable: true }));
+    });
+    await page.getByRole('button', { name: 'Discard' }).press('Enter');
+    await expect(page.locator('html')).toHaveAttribute('data-handed', 'openPdf');
+    expect(await records(app, 'recovery'), 'kept before the file was read').toHaveLength(1);
+  });
+  await page.mouse.up();
+  await expect(page.locator('.unsaved'), 'on a page of another size').toHaveText('Copy saved');
+  await page.close();
+
+  const { AppPage: Page } = await import('./app.ts');
+  const again = new Page(await context.newPage());
+  await again.open();
+  await offer(again).getByRole('button', { name: 'Restore' }).click();
+  /** Both lines, a row up or down, as the page was smaller than the picture. */
+  const expectLines = async (x: number, rows: readonly number[]) => {
+    for (const y of rows) {
+      const near = () =>
+        Promise.all([-2, -1, 0, 1, 2].map(async (d) => (await again.pixel(x, y + d))?.[0]));
+      await expect
+        .poll(async () => Math.min(...(await near()).map((v) => v ?? 255)))
+        .toBeLessThan(170);
+    }
+  };
+  await expectLines(30, [100, 200]);
+  expect(pageSizes(bytes)).toEqual([[792, 612]]);
+  await again.openFile({ name: 'out.pdf', mimeType: '', buffer: bytes }, 'Discard');
+  await expect(again.page.locator('.document-title')).toHaveText('out');
+  // Letter sideways is 1584 px wide here, and the picture of 1280 by 800 fills its width.
+  const scale = 1584 / 1280;
+  const top = (1224 - 800 * scale) / 2;
+  await expectLines(
+    Math.round(30 * scale),
+    [100, 200].map((y) => Math.round(top + y * scale)),
+  );
+  expect((await again.pixel(Math.round(30 * scale), Math.round(top + 150 * scale)))![0]).toBe(255);
+});
 
 test('A copy is offered for seven days and then deleted', async ({ app }) => {
   await plant(app, [
