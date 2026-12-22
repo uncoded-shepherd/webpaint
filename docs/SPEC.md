@@ -289,7 +289,10 @@ the browser. A save does not clear it, because a download can fail without the
 page hearing of it. The copy goes when the
 page is closed with nothing unsaved, when another document replaces it, when the
 user discards it, or seven days after it was made. Help has an action that
-removes everything kept in the browser (copies, signatures, recent colors). A
+removes everything kept in the browser (copies, signatures, recent colors). A copy
+that was restored stays until there is a new one. When the browser has no room for a
+copy, opening or placing a file says so and asks first. What was drawn while a file was
+being read is asked about before the file takes its place. A
 signature is kept only when the user turns that on. The page title is the app
 name and the unsaved mark, never the file name.
 

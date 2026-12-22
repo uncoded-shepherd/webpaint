@@ -112,6 +112,7 @@ describe('Turning a page', () => {
       keepWork: async () => {
         await Promise.resolve();
         calls.push('kept');
+        return true;
       },
       onReplaced: () => undefined,
       onNewDocument: () => undefined,

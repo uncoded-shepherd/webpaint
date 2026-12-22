@@ -19,6 +19,7 @@ import { download, safeFileName } from './download.ts';
 import type { Opened } from './open.ts';
 import { baseName, missingPicturesNote, openingProblem, pickFile, readFile } from './open.ts';
 import type { NewPicture } from './newPicture.ts';
+import { NOT_KEPT, goOnWithoutCopy } from './recovery.ts';
 import type { SaveKind } from './saveKinds.ts';
 import { KIND_INFO, keepsEveryPixel, savedName } from './saveKinds.ts';
 
@@ -42,7 +43,7 @@ export interface FilesOptions {
   /** A new picture is in: forget the old view of it. */
   onReplaced(): void;
   /** Write the copy of unsaved work now, and come back when it is written. */
-  keepWork(): Promise<void>;
+  keepWork(): Promise<boolean>;
   /** Another document is in, and not another page of the same one. */
   onNewDocument(): void;
 }
@@ -79,11 +80,14 @@ export class Files implements FileActions {
 
   /** Open a file as the document, in place of the one that is open. */
   async openFile(file: File): Promise<void> {
-    await this.replace(async () => {
-      // The file may be the one that is too much for the browser.
-      await this.options.keepWork();
-      return { opened: await readFile(file), name: baseName(file.name) };
-    });
+    if (!this.options.land()) return;
+    // The file may be the one that is too much for the browser.
+    const isKept = await this.options.keepWork();
+    await this.replace(
+      async () => ({ opened: await readFile(file), name: baseName(file.name) }),
+      openingProblem,
+      isKept,
+    );
   }
 
   get source(): PdfSource | null {
@@ -307,10 +311,12 @@ export class Files implements FileActions {
     const { pdf } = this;
     if (!pdf || index < 0 || index >= pdf.pageCount || index === pdf.pageIndex) return false;
     if (!this.options.land()) return false;
+    // The next page may be the one that is too much for the browser.
+    if (!(await this.options.keepWork()) && !(await goOnWithoutCopy(this.options.dialogs))) {
+      return false;
+    }
     let isMore = false;
     await this.attempt('Turning the page', 'That page could not be opened.', async () => {
-      // The next page may be the one that is too much for the browser.
-      await this.options.keepWork();
       const { revision } = store;
       const wasUnsaved = store.getState().isUnsaved;
       const data =
@@ -319,7 +325,7 @@ export class Files implements FileActions {
           : pdf.data;
       const { bitmap, source, missingPictures } = await codecs.openPdf([data, index]);
       // A stroke that was begun meanwhile is not cut short.
-      while (this.options.isBusy()) await new Promise((resolve) => setTimeout(resolve, 50));
+      await this.untilIdle();
       // Another document has come in meanwhile, and stays.
       if (this.pdf !== pdf) return;
       isMore = true;
@@ -337,29 +343,45 @@ export class Files implements FileActions {
     return isMore;
   }
 
+  /** Asks, if there is unsaved work. `isKept` is whether this browser has a copy of it. */
+  private async mayDiscard(isKept = true): Promise<boolean> {
+    const { store, dialogs } = this.options;
+    const { isUnsaved, isExported, documentName } = store.getState();
+    if (!isUnsaved) return true;
+    const what = isExported
+      ? `A copy of "${documentName}" was saved. ${this.whySave()}`
+      : `"${documentName}" has changes that were not saved.`;
+    return dialogs.confirm({
+      title: 'Discard your changes?',
+      text: isKept ? what : `${what} ${NOT_KEPT}`,
+      yes: 'Discard',
+      no: 'Keep editing',
+      danger: 'yes',
+    });
+  }
+
+  private async untilIdle(): Promise<void> {
+    while (this.options.isBusy()) await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+
   /** Any other document in place of this one, after asking about unsaved work. */
   private async replace(
     read: () => Promise<{ opened: Opened; name: string; isClear?: boolean }>,
     problem: (error: unknown) => [message: string, recovery: string] = openingProblem,
+    isKept = true,
   ): Promise<void> {
     const { store, dialogs } = this.options;
-    if (!this.options.land()) return;
-    const { isUnsaved, isExported, documentName } = store.getState();
-    if (isUnsaved) {
-      const isSure = await dialogs.confirm({
-        title: 'Discard your changes?',
-        text: isExported
-          ? `A copy of "${documentName}" was saved. ${this.whySave()}`
-          : `"${documentName}" has changes that were not saved.`,
-        yes: 'Discard',
-        no: 'Keep editing',
-        danger: 'yes',
-      });
-      if (!isSure) return;
-    }
+    if (!this.options.land() || !(await this.mayDiscard(isKept))) return;
+    const { revision } = store;
     try {
       dialogs.setBusy('Opening');
       const { opened, name, isClear } = await read();
+      // Something may have been drawn meanwhile, and that yes was not about it. A stroke
+      // that was begun is not cut short.
+      await this.untilIdle();
+      if (!this.options.land()) return;
+      dialogs.setBusy(null);
+      if (store.revision !== revision && !(await this.mayDiscard())) return;
       this.show(opened, name);
       if (isClear) this.clearColour2();
       if (opened.kind === 'document') this.lastKind = 'project';

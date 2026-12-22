@@ -173,7 +173,7 @@ Selections and floating content:
 - [x] Only formats this browser can encode are offered (codecs/images, e2e/files)
 - [x] `.webpaint` is a zip of `canvas.png`, `base.png` and `document.json` (codecs/document, codecs/images)
 - [x] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo (codecs/pdf, e2e/files)
-- [x] Crash recovery in this browser, offered on the next visit for seven days, cleared by discarding, by closing a saved page or by another document (e2e/files, e2e/kept)
+- [x] Crash recovery in this browser, offered on the next visit for seven days, cleared by discarding, by closing a saved page or by another document; a restored copy stays until there is a new one, and with no room for a copy the app asks before it reads a file (e2e/files, e2e/kept)
 - [x] Leaving with unsaved changes asks first (e2e/chrome)
 - [x] A file that keeps every pixel of a picture without text counts as saved: PNG and TIFF, BMP with no clear parts (web/saveKinds, e2e/save)
 - [x] New asks for the size and offers a clear background, which is remembered; the eraser then clears (e2e/save)

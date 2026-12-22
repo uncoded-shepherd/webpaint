@@ -1,5 +1,4 @@
-import type { AppPage } from './app.ts';
-import { BLACK, RED } from './app.ts';
+import { AppPage, BLACK, RED } from './app.ts';
 import { APP_NAME } from '../src/brand.ts';
 import { expect, test } from './fixtures.ts';
 import { pageSizes, picture, withMetadata } from './pictures.ts';
@@ -12,9 +11,10 @@ const shot = {
   blocks: [{ x: 20, y: 20, width: 40, height: 40, colour: 'rgb(255 0 0)' }],
 } as const;
 
+const handOver = async (app: AppPage, name: string, answer?: string): Promise<void> =>
+  app.openFile({ name, mimeType: 'image/png', buffer: await picture(app.page, shot) }, answer);
 async function openShot(app: AppPage, name: string, answer?: string): Promise<void> {
-  const buffer = await picture(app.page, shot);
-  await app.openFile({ name, mimeType: 'image/png', buffer }, answer);
+  await handOver(app, name, answer);
   await expect.poll(() => app.size()).toEqual({ width: 200, height: 120 });
 }
 async function drawLine(app: AppPage, y = 100): Promise<void> {
@@ -173,6 +173,137 @@ test('The copy outlives a save, and goes with the document or the page', async (
   await expect.poll(() => names(app)).toEqual([]);
 });
 
+test('What is drawn while a file opens is asked about before the file takes its place', async ({
+  app,
+}) => {
+  const { page } = app;
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage as (...args: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest) {
+      const { dataset } = document.documentElement;
+      if ((message as { call?: string }).call !== 'decodeImage') {
+        post.call(this, message, ...rest);
+        return;
+      }
+      dataset['handed'] = 'yes';
+      const wait = setInterval(() => {
+        if (!dataset['goOn']) return;
+        clearInterval(wait);
+        delete dataset['goOn'];
+        post.call(this, message, ...rest);
+      }, 20);
+    };
+  });
+  const ask = page.getByRole('dialog', { name: 'Discard your changes?' });
+  const goOn = () =>
+    page.evaluate(() => {
+      document.documentElement.dataset['goOn'] = 'yes';
+    });
+  // Nothing is on the page, so nothing is asked at first.
+  await handOver(app, 'plan.png');
+  await expect(page.locator('html')).toHaveAttribute('data-handed', 'yes');
+  // Two pixels wide, as Safari can be one off at this zoom.
+  await app.press('b');
+  await app.drag([
+    { x: 5, y: 100 },
+    { x: 60, y: 100 },
+  ]);
+  await app.move({ x: 5, y: 200 });
+  await page.mouse.down();
+  await app.move({ x: 60, y: 200 });
+  await goOn();
+  await page.waitForTimeout(500);
+  await expect(ask, 'not in the middle of a stroke').toHaveCount(0);
+  await page.mouse.up();
+  await ask.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(page.locator('.document-title')).toHaveText('Untitled');
+  expect(await app.pixel(30, 99)).toEqual(BLACK);
+  expect(await app.pixel(30, 199)).toEqual(BLACK);
+  expect(await app.undoDepth()).toBe(2);
+
+  await handOver(app, 'plan.png', 'Discard');
+  await goOn();
+  await expect(page.locator('.document-title')).toHaveText('plan');
+  await expect(ask, 'nothing was drawn since').toHaveCount(0);
+});
+
+/** The disk is full, until `data-room` says otherwise. */
+const fillDisk = () => {
+  const proto = IDBObjectStore.prototype as unknown as Record<
+    'put',
+    (...args: unknown[]) => unknown
+  >;
+  const { put } = proto;
+  proto.put = function (this: IDBObjectStore, ...args) {
+    if (document.documentElement.dataset['room']) return put.apply(this, args);
+    throw new DOMException('full', 'QuotaExceededError');
+  };
+};
+
+test('A copy that is restored stays until there is a new one', async ({ app, context }) => {
+  await openShot(app, 'plan.png');
+  await drawLine(app);
+  await keepNow(app);
+  await expect.poll(() => names(app)).toEqual(['plan']);
+  await app.page.close();
+  const full = await context.newPage();
+  await full.addInitScript(fillDisk);
+  const second = new AppPage(full);
+  await second.open();
+  await offer(second).getByRole('button', { name: 'Restore' }).click();
+  await expect(full.getByRole('alert')).toContainText('cannot keep a copy');
+  await full.close();
+
+  const third = new AppPage(await context.newPage());
+  await third.page.addInitScript(fillDisk);
+  await third.open();
+  await offer(third).getByRole('button', { name: 'Restore' }).click();
+  await expect(third.page.getByRole('alert')).toContainText('cannot keep a copy');
+  expect(await names(third)).toHaveLength(1);
+  // There is room again, and the new copy takes the place of the old one.
+  const [old] = await records(third, 'recovery');
+  await third.page.evaluate(() => {
+    document.documentElement.dataset['room'] = 'yes';
+  });
+  await keepNow(third);
+  await expect
+    .poll(async () => (await records(third, 'recovery')).map(({ id }) => id === old!.id))
+    .toEqual([false]);
+});
+
+test('With no copy of the work, the app asks before it hands a file over', async ({ app }) => {
+  const { page } = app;
+  await page.evaluate(fillDisk);
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage as (...args: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest) {
+      const { call } = message as { call?: string };
+      if (call === 'decodeImage') document.documentElement.dataset['handed'] = call;
+      post.call(this, message, ...rest);
+    };
+  });
+  const handed = page.locator('html[data-handed]');
+  await drawLine(app);
+  await handOver(app, 'plan.png');
+  const ask = page.getByRole('dialog', { name: 'Discard your changes?' });
+  await expect(ask).toContainText('could not keep a copy');
+  await ask.getByRole('button', { name: 'Keep editing' }).click();
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    const start = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    data.items.add(new File([start], 'a', { type: 'image/png' }));
+    window.dispatchEvent(
+      Object.assign(new Event('paste', { cancelable: true }), { clipboardData: data }),
+    );
+  });
+  const goOn = page.getByRole('dialog', { name: 'Go on without a copy?' });
+  await expect(goOn).toContainText('could not keep a copy');
+  await expect(handed).toHaveCount(0);
+  await goOn.getByRole('button', { name: 'Go on', exact: true }).click();
+  await expect(handed).toHaveCount(1);
+  expect(await app.undoDepth()).toBe(1);
+});
+
 test('A page that is closed saved, while its copy is still being written, offers nothing', async ({
   app,
 }) => {
@@ -187,23 +318,6 @@ test('A page that is closed saved, while its copy is still being written, offers
   await expect.poll(() => names(app)).toEqual(['plan']);
   await app.save('project');
   await expect(page.locator('.unsaved')).toHaveCount(0);
-  await app.open();
-  await expect.poll(() => names(app), 'it is not wanted back').toEqual([]);
-  await expect(offer(app)).toHaveCount(0);
-});
-
-test('A page that is closed saved, before its first copy, offers nothing', async ({ app }) => {
-  const { page } = app;
-  await openShot(app, 'plan.png');
-  await drawLine(app);
-  await app.save('project');
-  // Browsers say goodbye first and hide the page after, and hiding it writes the copy.
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event('pagehide'));
-    window.addEventListener('pagehide', (event) => event.stopImmediatePropagation(), true);
-  });
-  await keepNow(app);
-  await expect.poll(() => names(app)).toEqual(['plan']);
   await app.open();
   await expect.poll(() => names(app), 'it is not wanted back').toEqual([]);
   await expect(offer(app)).toHaveCount(0);

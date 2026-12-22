@@ -68,7 +68,7 @@ export class Editor implements CommandContext {
       this.view.finishPress();
       return land(this);
     };
-    const keepWork = (): Promise<void> => this.recovery.keepNow();
+    const keepWork = (): Promise<boolean> => this.recovery.keepNow();
     this.view = new CanvasView({
       store,
       text,

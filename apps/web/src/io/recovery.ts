@@ -24,6 +24,18 @@ export const KEPT_FOR_DAYS = 7;
 const KEPT_FOR = KEPT_FOR_DAYS * 24 * 60 * 60 * 1000;
 const LONGEST_NAME = 200;
 
+/** Said before a file is read that could end the page. */
+export const NOT_KEPT =
+  'This browser could not keep a copy of them, so a file that is too much for it can take them along.';
+export const goOnWithoutCopy = (dialogs: Dialogs): Promise<boolean> =>
+  dialogs.confirm({
+    title: 'Go on without a copy?',
+    text: `This picture has changes that were not saved. ${NOT_KEPT}`,
+    yes: 'Go on',
+    no: 'Cancel',
+    danger: 'yes',
+  });
+
 export interface RecoveryOptions {
   readonly store: EditorStore;
   readonly dialogs: Dialogs;
@@ -45,7 +57,8 @@ export class Recovery {
   private readonly id = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   private kept = -1;
   private writing: Promise<void> | null = null;
-  private hasDraft = false;
+  /** The restored copy. It stays until there is a new one: it is the only one until then. */
+  private restored: string | null = null;
   private hasOffered = false;
   private hasWarned = false;
   /** This document has been changed at some point, saved since or not. */
@@ -73,17 +86,16 @@ export class Recovery {
       if (document.visibilityState === 'hidden') void this.keep();
     };
     const onLeave = (): void => {
-      // Even with no copy yet: the page is hidden after this, which writes one, and that
-      // can arrive when the page is gone.
+      // Even with no copy yet: one that is being written can arrive after the page is gone.
       if (store.getState().isUnsaved || !this.hasWork) return;
       // Nothing started now is sure to finish, so the next visit gets a note that
       // can be written at once: this copy is not wanted back.
-      noteLetGo([...lettingGo(), this.id]);
+      noteLetGo([...lettingGo(), this.id, ...(this.restored ? [this.restored] : [])]);
       void this.forget();
     };
     const onReturn = (): void => {
       // The page was only put aside, and is alive again.
-      const others = lettingGo().filter((id) => id !== this.id);
+      const others = lettingGo().filter((id) => id !== this.id && id !== this.restored);
       noteLetGo(others);
     };
     document.addEventListener('visibilitychange', onHide);
@@ -127,13 +139,14 @@ export class Recovery {
             const opened = await codecs.readDocument([draft.document]);
             files.show({ kind: 'document', document: opened }, draft.name, draft.pdf);
             store.noteChange(store.engine.canvas.bounds);
+            this.restored = draft.id;
             await this.keep();
+            return;
           } catch {
             dialogs.report('That picture could not be restored.');
           }
         }
         await this.table.delete(draft.id).catch(() => undefined);
-        if (answer) return;
       } catch {
         // One copy that cannot be shown must not hide the ones after it.
       }
@@ -143,12 +156,16 @@ export class Recovery {
   /**
    * Write a copy of what is on the canvas at this moment, even if an older one is being
    * written, and with the stroke that is being drawn. Before anything that could end the
-   * page, such as a file from outside.
+   * page, such as a file from outside. False when there is unsaved work and no copy of it.
    */
-  async keepNow(): Promise<void> {
+  async keepNow(): Promise<boolean> {
     while (this.writing) await this.writing;
     this.options.finishPress();
+    const { store } = this.options;
+    const { revision } = store;
+    if (!store.getState().isUnsaved) return true;
     await this.keep();
+    return this.kept >= revision;
   }
 
   /** Write a copy, if there is anything new to keep. */
@@ -193,7 +210,7 @@ export class Recovery {
         return;
       }
       this.kept = revision;
-      this.hasDraft = true;
+      await this.forgetRestored();
     } catch {
       // No room, a private window, or a database this version cannot use. Saving
       // still works, and that is what the user has to hear, once.
@@ -225,9 +242,15 @@ export class Recovery {
     noteLetGo([]);
   }
 
+  private async forgetRestored(): Promise<void> {
+    const { restored } = this;
+    this.restored = null;
+    if (restored) await this.table.delete(restored).catch(() => undefined);
+  }
+
   private async forget(): Promise<void> {
-    this.hasDraft = false;
     this.kept = -1;
+    void this.forgetRestored();
     await this.table.delete(this.id).catch(() => undefined);
   }
 

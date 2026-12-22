@@ -1,5 +1,17 @@
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect, type Request } from '@playwright/test';
+import { SOURCE_CODE } from '../src/brand.ts';
 import { AppPage } from './app.ts';
+
+/** The first request of a tab that a click has just opened: it has no page yet to ask for. */
+function isOfNewTab(request: Request): boolean {
+  if (!request.isNavigationRequest()) return false;
+  try {
+    request.frame();
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 /**
  * Import `test` from here, never from @playwright/test. Every test then also
@@ -12,6 +24,7 @@ export const test = base.extend<{ hardRules: undefined; app: AppPage }>({
       const own = new URL(baseURL ?? '').origin;
       context.on('request', (request) => {
         const url = new URL(request.url());
+        if (request.url() === SOURCE_CODE && isOfNewTab(request)) return;
         // Made by the page out of its own memory: no request leaves the browser.
         if (url.protocol === 'blob:') return;
         if (url.origin !== own || request.method() !== 'GET') {
