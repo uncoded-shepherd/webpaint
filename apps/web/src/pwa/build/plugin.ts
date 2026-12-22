@@ -27,6 +27,8 @@ const ICONS = {
   apple: 'icon-apple-180.png',
 } as const;
 const NOTICES = new URL('../../../../../THIRD_PARTY_NOTICES.md', import.meta.url);
+/** What every server sends with these files. The tests build with others. */
+const HEADERS = new URL('../../../../../deploy/headers.json', import.meta.url);
 type Icons = Record<keyof typeof ICONS, string>;
 
 const PICTURES = {
@@ -92,7 +94,10 @@ async function compile(entry: string, list: BuildList): Promise<string> {
  * `isOn: false` (OFFLINE=off in the environment) builds the way out: sw.js then
  * removes the worker and the files that earlier visitors have.
  */
-export function offline({ isOn = process.env.OFFLINE !== 'off' } = {}): Plugin {
+export function offline({
+  isOn = process.env.OFFLINE !== 'off',
+  headers = process.env.HEADERS_FILE ?? HEADERS,
+} = {}): Plugin {
   const icons = {} as Icons;
   return {
     name: 'offline',
@@ -152,7 +157,10 @@ export function offline({ isOn = process.env.OFFLINE !== 'off' } = {}): Plugin {
         for (const name of names) {
           whole.update(`\0${name}\0`).update(sha256(bytesOf(bundle[name]!)).digest());
         }
-        const id = whole.digest('hex').slice(0, 16);
+        // Kept files are kept with their headers. When those change and no file does, it is
+        // a new version all the same, or the old headers would stay with every visitor.
+        const sentWith = sha256(readFileSync(headers)).digest('hex').slice(0, 8);
+        const id = `${whole.digest('hex').slice(0, 16)}-${sentWith}`;
         page.source = Buffer.from(bytesOf(page)).toString('utf8').replaceAll(BUILD_ID, id);
 
         const files = names.map((name): BuildFile => {

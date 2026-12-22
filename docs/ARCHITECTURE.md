@@ -193,6 +193,9 @@ over about 4 MP, and inline otherwise. Transfer `ArrayBuffer`s; don't copy them.
 The engine is the same module in both places. Show a progress state for
 anything over 150 ms.
 
+What a PDF can make pdf.js do, and the bound of each loop: [PDF_LIMITS.md](PDF_LIMITS.md).
+Read it again when pdf.js is updated.
+
 ## 9. Commands
 
 Every user-facing action is one entry in `commands.ts`:
@@ -257,14 +260,19 @@ SHA-256, so a file that changes on its way to the browser is not kept.
   for scripts that are gone. The next visit fills the gaps.
 - **Updates.** The app never looks for one: the browser compares `sw.js` when the page
   is opened. The new worker takes unchanged files from the older cache and then waits.
+  A change of `deploy/headers.json` alone is a new version too, because kept files keep
+  the headers they came with: its hash is the second half of the build's name, and
+  nothing is copied from a cache with another one. Files are fetched past the browser's
+  own cache for the same reason. A header changed only at a proxy or a host, without a
+  new build, does not reach people who have the worker.
   "Reload to update" in the status bar lets it take over; with unsaved work there is
   no button. If all tabs are closed, it takes over by itself.
 - **Two versions at once.** Each build has a cache of its own, and each open page holds
   a lock with its build's name. A cache is deleted when its lock is
   free and no page is still loading, so an older
   tab can still load its later files from it after the server has dropped them.
-- **The page and the worker know their build** by a hash over all the files, which the
-  build step writes into both.
+- **The page and the worker know their build** by a hash over all the files, and one of
+  the headers, which the build step writes into both.
 - **Over plain HTTP** (except on localhost) browsers have no service workers. The app
   is the same without them.
 - **The way out:** `OFFLINE=off pnpm build` gives the same app with an `sw.js` that

@@ -20,6 +20,10 @@ it, and a build script generates the Cloudflare `_headers` file and the
 CloudFront response-headers policy from it. A CI test fails if any target
 drifts.
 
+Change a header there, and build again. The worker for offline use keeps the headers with
+the files, and a new build is what tells it that they changed (ARCHITECTURE §12). People
+who have the worker do not get a header that was changed only at a proxy or a host.
+
 Every response:
 
 ```

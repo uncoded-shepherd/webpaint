@@ -9,7 +9,10 @@ import { pack, packError, unpack } from './wire.ts';
 const calls = {
   decodeImage,
   encodeImage,
-  openPdf,
+  openPdf: (data: Uint8Array, pageIndex?: number) =>
+    openPdf(data, pageIndex, (within, message) =>
+      scope.postMessage({ id: current, within, message }, []),
+    ),
   writePdf,
   readDocument,
   writeDocument,
@@ -22,7 +25,11 @@ const scope = globalThis as unknown as {
   postMessage(message: Reply, transfer: Transferable[]): void;
 };
 
+/** The page sends one call at a time. */
+let current = 0;
+
 scope.onmessage = async ({ data: { id, call, args } }) => {
+  current = id;
   try {
     const run = calls[call as keyof CodecCalls] as (...args: unknown[]) => Promise<unknown>;
     const transfer: Transferable[] = [];

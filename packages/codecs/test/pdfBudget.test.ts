@@ -196,6 +196,20 @@ describe('the memory pdf.js may ask for', () => {
     }
   });
 
+  it('counts copies of one list for each that keeps one, and not the shortest', () => {
+    const s = scope();
+    const list = s.List.from({ length: 1000 }, () => 1);
+    const held: unknown[][] = [];
+    expect(() => {
+      for (let i = 0; i < 100_000; i++) held.push(list.slice());
+    }).toThrow(RangeError);
+    expect(held.length).toBeGreaterThan(100);
+    const other = scope();
+    const short = other.List.from({ length: 100 }, () => 1);
+    for (let i = 0; i < 100_000; i++) short.slice();
+    expect(other.refused).toEqual([]);
+  });
+
   it('leaves Maps, Sets and lists working as they did', () => {
     const s = scope();
     const map = new s.Map([[1, 'a']]).set(2, 'b');

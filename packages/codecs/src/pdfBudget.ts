@@ -15,7 +15,12 @@
 // writing past the end of a list or by adding to a text: the ones whose length the
 // file decides are changed in pdf.js itself (patches/pdfjs-dist@*.patch), to ask
 // `globalThis.pdfBudget`. So do the drawings inside patterns and glyphs, which
-// pdf.js collects to the end before it sends anything.
+// pdf.js collects to the end before it sends anything, and the places where pdf.js
+// makes something large for each entry of a list in the file: annotations, layers,
+// functions, color spaces, shadings, fonts, filters. The list can be short in the file
+// and name one object millions of times.
+//
+// docs/PDF_LIMITS.md names every such loop in pdf.js, and what ends it.
 //
 // Not counted: lists copied with "...", which are as long as the list they copy,
 // single objects, and the memory of the two WebAssembly decoders, whose pictures
@@ -85,6 +90,11 @@ const GROWN = {
 
 /** Pieces from this size on are followed until they are let go. */
 const LARGE = 256 * 1024;
+/**
+ * The same for copies of lists. A thousand things in a file can each keep a copy of one
+ * list, so this is lower. Shorter ones belong to something that is counted itself.
+ */
+const COPIED = 1024;
 /** Packed bytes handed to the browser's unpacker at a time: 4 MB unpacked at the most. */
 const FEED = 4096;
 /** A list entry, which is a number or a reference. */
@@ -142,6 +152,15 @@ export class ArrayBudget {
   follow(piece: object, bytes: number): void {
     if (!(bytes >= LARGE)) return;
     this.gone.register(piece, bytes);
+    this.live += bytes;
+  }
+
+  /** A copy of a list, long enough to matter. */
+  copied(list: unknown[]): void {
+    const bytes = list.length * BYTES_PER_ENTRY;
+    if (bytes < COPIED) return;
+    if (this.live + bytes > this.limits.live) this.fail();
+    this.gone.register(list, bytes);
     this.live += bytes;
   }
 
@@ -352,16 +371,12 @@ export function limitLists(prototype: unknown[], budget: ArrayBudget): void {
     return Reflect.apply(push, this, items);
   });
 
-  // Copies. Short ones come and go; a long one counts for as long as it is held.
+  // Copies. A long one counts for as long as it is held.
   for (const name of ['slice', 'concat', 'splice', 'map', 'filter', 'flat']) {
     const native = methods[name]!;
     replace(name, function (...args) {
       const list = Reflect.apply(native, this, args) as unknown[];
-      const bytes = list.length * BYTES_PER_ENTRY;
-      if (bytes >= LARGE) {
-        budget.charge(bytes);
-        budget.follow(list, bytes);
-      }
+      budget.copied(list);
       return list;
     });
   }
