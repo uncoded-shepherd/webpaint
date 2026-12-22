@@ -33,7 +33,7 @@ Tests are named by file: `raster` is `packages/engine/test/raster.test.ts`,
 
 - [x] Pencil: a hard 1 px nib by Bresenham that ignores size and Edges (paintEngine, tools, stroke)
 - [x] Brush: sizes 1 to 96, stops 2/6/14/28 (tools)
-- [x] Brush tips: round, square and soft (raster, stroke)
+- [x] Brush tips: round, square and soft; Edges for all but soft and spray (raster, stroke, e2e/effects)
 - [x] Spray: scattered inside the nib, seeded, keeps building while held, flow 0.02 to 1 (paintEngine, tools)
 - [x] Spray keeps going while the pointer holds still (e2e/drawing)
 - [x] Flow shows only for spray (e2e/chrome)
@@ -191,7 +191,8 @@ Beyond the lines marked [WEB] in the spec:
 
 - **The end of a right-button stroke** keeps the button's color. The reference draws its last gap in Colour 1.
 - **A slanted stroke has a straight edge.** The reference rounds the path to whole pixels every two pixels and lays the pieces over each other, so the edge of a round brush is bumpy, and that of a square tip, the eraser and the highlighter is a staircase. Here the edge stays within a quarter of a pixel of the line, at every size and angle (stroke). To do that the line is smoothed; it passes within a pixel of every point the pointer reported.
-- **The square tip, the eraser and the highlighter have smooth edges** on a slant. With Edges set to Hard pixels (offered with the Shape tool) they and the round tip have none, as in the reference. Shapes already followed that setting.
+- **The square tip, the eraser and the highlighter have smooth edges** on a slant. With Edges set to Hard pixels (offered with each of these tools, one setting for all) they and the round tip have none, as in the reference. Shapes already followed that setting.
+- **The soft tip is soft.** It fades from near its middle to its edge. In the reference only its last pixel does, so it looks like the round one. The soft edge of Clone and Soften is as in the reference.
 - **A stroke is one even coat**, also where it crosses itself, with every tool but Spray. In the reference only the highlighter, Clone and Soften are; a translucent brush, pencil or eraser darkens where it overlaps itself.
 - **A click lays its color once.** The reference lays it at the press and again at the release, so a click at 50% comes out at 75%, and the end of every translucent stroke is darker. Spray puffs once for a click too.
 - **A press while a stroke is open** (the release was lost) lands that stroke where it was. The reference also draws a line to the new press.

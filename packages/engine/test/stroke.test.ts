@@ -3,7 +3,7 @@ import type { Bitmap, PaintEngine, PixelPoint, ToolSettings } from '../src/index
 import { COLOUR_BLACK, COLOUR_WHITE, WHITE, paintColour, redOf, rgba8 } from '../src/index.ts';
 import { catmullRom } from '../src/pixels/raster.ts';
 import type { Tip } from '../src/pixels/sweep.ts';
-import { sweepTip } from '../src/pixels/sweep.ts';
+import { softCoverage, sweepTip } from '../src/pixels/sweep.ts';
 import { StrokePath } from '../src/tools/strokePath.ts';
 import { at, click, countWhere, drag, engineWith, sameOutside } from './helpers.ts';
 
@@ -109,6 +109,12 @@ function edgeError(
   return most;
 }
 
+/** All the ink across a soft stroke, as a part of its size. */
+const softWidth =
+  Array.from({ length: 1000 }, (_, i) => softCoverage(((i + 0.5) / 1000) ** 2)).reduce(
+    (sum, value) => sum + value,
+  ) / 1000;
+
 describe('The edge of a stroke', () => {
   const ANGLES = Array.from({ length: 23 }, (_, i) => i * 8 + 1.5);
 
@@ -134,8 +140,10 @@ describe('The edge of a stroke', () => {
           const isSquare = name === 'square' || name === 'eraser' || name === 'highlighter';
           const width = isSquare
             ? (size * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y))) / length
-            : name === 'soft' && size > 1
-              ? size - 1
+            : name === 'soft' && size > 2
+              ? size === 3
+                ? 2
+                : size * softWidth
               : size;
           const shift = size % 2 === 0 ? 0.5 : 0;
           const error = edgeError(engine.canvas, a, b, width, shift, size * 0.75 + 2);
@@ -163,6 +171,74 @@ describe('The edge of a stroke', () => {
       const width = name === 'round' ? 14 : (14 * 190) / length;
       const error = edgeError(engine.canvas, at(30, 70), at(170, 120), width, 0.5, 14);
       expect(error, name).toBeLessThan(1);
+    }
+  });
+
+  // Pixel art depends on these: every one is as it was when hard edges were first drawn.
+  const HARD_ROUND = `
+    ...###............
+    ..########........
+    ..#########.......
+    ..##########......
+    ...###########....
+    .......########...
+    .........#######..
+    ..........######..
+    ...........#####..
+    ............###...`;
+  const HARD_SQUARE = `
+    ..########........
+    ..##########......
+    ..###########.....
+    ..############....
+    ..#############...
+    .....###########..
+    .......#########..
+    ........########..
+    .........#######..
+    ..........######..`;
+  it.each(['round', 'square', 'eraser', 'highlighter'])(
+    'Hard edges give the %s exactly these pixels',
+    (name) => {
+      const engine = blackOnWhite({ ...TIPS[name], brushSize: 5, smoothEdges: false }, 18, 12);
+      drag(engine, [at(4, 3), at(8, 4), at(13, 8)]);
+      const rows = Array.from({ length: 10 }, (_, row) =>
+        Array.from({ length: 18 }, (_, x) => {
+          const value = redOf(engine.canvas.pixelAt(x, row + 1)!);
+          return value === 0 ? '#' : value === 255 ? '.' : '?';
+        }).join(''),
+      );
+      const wanted = name === 'round' ? HARD_ROUND : HARD_SQUARE;
+      expect(rows).toEqual(wanted.trim().split(/\s+/));
+      expect(countWhere(engine.canvas, (p) => p !== WHITE)).toBe(
+        rows.join('').replaceAll('.', '').length,
+      );
+    },
+  );
+
+  it('A soft stroke fades evenly over most of its width, and a round one only at its rim', () => {
+    const across = (name: string): number[] => {
+      const engine = blackOnWhite({ ...TIPS[name], brushSize: 41 }, 160, 80);
+      drag(engine, [at(30, 40), at(130, 40)]);
+      return Array.from({ length: 24 }, (_, i) => dark(engine.canvas, 80, 40 + i));
+    };
+    const soft = across('soft');
+    expect(soft[0], 'solid in the middle').toBe(1);
+    expect(soft[21], 'no wider than its size').toBe(0);
+    expect(soft[15], 'about half at three quarters of the way').toBeCloseTo(0.5, 1);
+    const steps = soft.slice(1).map((value, i) => soft[i]! - value);
+    expect(Math.min(...steps), 'never darker further out').toBeGreaterThanOrEqual(0);
+    expect(Math.max(...steps), 'no rim').toBeLessThan(0.12);
+    const partial = (values: number[]): number => values.filter((v) => v > 0 && v < 1).length;
+    expect(partial(soft)).toBeGreaterThan(13);
+    expect(partial(across('round'))).toBeLessThanOrEqual(1);
+  });
+
+  it('A small soft brush still leaves a mark one can see', () => {
+    for (const size of [1, 2, 3]) {
+      const engine = blackOnWhite({ ...TIPS.soft, brushSize: size }, 20);
+      click(engine, at(10, 10));
+      expect(dark(engine.canvas, 10, 10), `${size} px`).toBeGreaterThan(0.5);
     }
   });
 });
@@ -421,7 +497,7 @@ describe('Sweeping a tip', () => {
     return map.values;
   };
 
-  it.each(['round', 'square', 'soft'] as const)(
+  it.each(['round', 'square', 'soft', 'rimmed'] as const)(
     'Pieces of a %s line join without a mark',
     (shape) => {
       for (const size of [1, 2, 5, 14]) {

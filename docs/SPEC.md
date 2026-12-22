@@ -51,7 +51,7 @@ modes, brush engines, accounts, cloud storage, telemetry.
 |---|---|---|
 | **Draw** | | |
 | `P` | Pencil | Always a hard 1px nib, drawn with Bresenham. Ignores brush size and the Edges setting. |
-| `B` | Brush | Sizes 1–96 with quick stops 2/6/14/28. Tips: round, square (both hard), soft (antialiased outer ring), **spray** (an airbrush that scatters coverage weighted to the centre and **keeps spraying while the pointer holds still**). Flow 0.02–1 appears only for spray. Seeded randomness, so tests are reproducible. |
+| `B` | Brush | Sizes 1–96 with quick stops 2/6/14/28. Tips: round, square, soft (fades from near its middle to nothing at its edge) [WEB], **spray** (an airbrush that scatters coverage weighted to the centre and **keeps spraying while the pointer holds still**). Flow 0.02–1 appears only for spray. Seeded randomness, so tests are reproducible. |
 | `H` | Highlighter | 4px chisel floor. Arming it raises a smaller size to 4 and restores the old size on leaving. It uses a coverage buffer so overlapping passes within one stroke **never darken**. Opacity 0.05–1. Preset inks from `ToolSettings.highlighterInks`. |
 | `C` | Clone | Click to set the source, then drag to paint. The offset is **aligned** and persists across strokes until a new source is set. Reads the canvas as it was before the stroke. Out-of-canvas sources are skipped, not wrapped. Honours the selection. Opacity 0.1–1. |
 | `F` | Soften | The second mode of the Clone cell. Blurs towards the pre-stroke neighbourhood, so holding still changes nothing after the first event. Strength 0.15–0.85. |
