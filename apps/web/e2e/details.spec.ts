@@ -282,3 +282,12 @@ test('The color panel mixes a color with the pointer and the keys, and has alpha
   await app.press('ControlOrMeta+Shift+c');
   await expect(page.locator('.picker').getByRole('group', { name: /Recent/ })).toBeVisible();
 });
+
+test('The export dialog says how large an icon will be', async ({ app }) => {
+  const { page } = app;
+  await app.press('ControlOrMeta+Shift+e');
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await expect(dialog.getByText('1280 × 800 px')).toBeVisible();
+  await dialog.getByRole('radio', { name: 'ICO', exact: true }).check();
+  await expect(dialog.getByText('256 × 256 px')).toBeVisible();
+});

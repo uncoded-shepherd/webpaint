@@ -1460,7 +1460,7 @@ export class PaintEngine {
       }
       case 'clone':
         tip = {
-          shape: settings.cloneSoftTip ? 'soft' : 'round',
+          shape: settings.cloneSoftTip ? 'rimmed' : 'round',
           size: settings.brushSize,
           isHard: !settings.cloneSoftTip,
         };

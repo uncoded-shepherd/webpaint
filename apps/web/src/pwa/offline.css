@@ -15,6 +15,15 @@
   color: var(--chosen-text);
   text-overflow: ellipsis;
 }
+/* No room for good news on a phone, only for what asks for something. */
+@media (width < 721px) {
+  .offline-note.is-ready {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
 /* The bar clips what sticks out of it. */
 .offline-note button:focus-visible {
   outline-offset: -2px;

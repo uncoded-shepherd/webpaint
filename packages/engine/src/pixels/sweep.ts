@@ -6,9 +6,10 @@ import type { PixelPoint, PixelRect } from './geometry.ts';
 import { EMPTY_RECT } from './geometry.ts';
 
 export interface Tip {
-  readonly shape: 'round' | 'square' | 'soft';
+  /** `soft` fades from near its middle. `rimmed` is round, and only its last pixel fades. */
+  readonly shape: 'round' | 'square' | 'soft' | 'rimmed';
   readonly size: number;
-  /** Full coverage or none, for pixel art. A soft tip is never hard. */
+  /** Full coverage or none, for pixel art. A tip that fades is never hard. */
   readonly isHard: boolean;
 }
 
@@ -43,6 +44,18 @@ export class Extent {
 /** A hard round tip leaves its corners out as `Brush` does, or 3 px would be a square. */
 const hardLimit = ({ shape, size }: Tip): number => (shape === 'square' || size < 2 ? 0.5 : 0.75);
 
+/** The part of a soft tip's radius that covers in full, squared. */
+const SOFT_CORE = 0.0625;
+
+/**
+ * How much a soft tip covers, by the square of the distance as a part of the radius.
+ * Level at both ends, so that a stroke shows neither a rim nor a ridge.
+ */
+export function softCoverage(part: number): number {
+  const t = Math.min(1, Math.max(0, (1 - part) / (1 - SOFT_CORE)));
+  return t * t * (3 - 2 * t);
+}
+
 /**
  * Raise the map to the coverage of a tip moved from `a` to `b`, and return what
  * rose. Each pixel keeps the highest value it has had, so short pieces laid end to
@@ -52,9 +65,14 @@ const hardLimit = ({ shape, size }: Tip): number => (shape === 'square' || size 
 export function sweepTip(map: CoverageMap, tip: Tip, a: PixelPoint, b: PixelPoint): PixelRect {
   const { values, width, height } = map;
   const half = tip.size / 2;
-  const limit = tip.isHard && tip.shape !== 'soft' ? hardLimit(tip) : 0;
+  const limit =
+    tip.isHard && (tip.shape === 'round' || tip.shape === 'square') ? hardLimit(tip) : 0;
   // The distance at which half a pixel is covered.
-  const edge = tip.shape === 'soft' && tip.size > 1 ? half - 0.5 : half;
+  const isRimmed = tip.shape === 'rimmed' ? tip.size > 1 : tip.shape === 'soft' && tip.size === 3;
+  const edge = isRimmed ? half - 0.5 : half;
+  // A smaller tip has no room to fade in: a slanted line would come out as beads.
+  const isSoft = tip.shape === 'soft' && tip.size > 3;
+  const area = half * half;
 
   // An even tip has its middle between two pixels.
   const shift = tip.size % 2 === 0 ? 0.5 : 0;
@@ -65,7 +83,7 @@ export function sweepTip(map: CoverageMap, tip: Tip, a: PixelPoint, b: PixelPoin
   const length = Math.sqrt(vx * vx + vy * vy);
   // Two pixels are too few for a circle: a dot of four grey pixels is no dot.
   const isSquare =
-    tip.shape === 'square' || (tip.shape === 'round' && tip.size === 2 && length === 0);
+    tip.shape === 'square' || (tip.shape !== 'rimmed' && tip.size === 2 && length === 0);
   const ux = length > 0 ? vx / length : 0;
   const uy = length > 0 ? vy / length : 0;
   // How far the swept shape reaches to either side of the line.
@@ -120,7 +138,8 @@ export function sweepTip(map: CoverageMap, tip: Tip, a: PixelPoint, b: PixelPoin
         const squared = dx * dx + dy * dy;
         // Most pixels are well inside or outside, and need no square root.
         if (squared >= outer) continue;
-        coverage = squared <= inner ? 1 : edge + 0.5 - Math.sqrt(squared);
+        if (isSoft) coverage = softCoverage(squared / area);
+        else coverage = squared <= inner ? 1 : edge + 0.5 - Math.sqrt(squared);
       }
       // The sums above are not exact, and a value a hair under a half must not
       // leave a hole in a hard line.

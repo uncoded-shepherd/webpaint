@@ -107,6 +107,17 @@ kbd {
   fill: currentcolor;
 }
 
+/* For screen readers. Out of the grid and the flow, so that it takes no place. */
+.only-heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Layout */
 
 .app {
@@ -906,8 +917,15 @@ input[aria-invalid='true'] {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* What is read gives way; what is clicked keeps its place and its size. */
+.status-bar > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .pages {
   display: flex;
+  flex: none;
   align-items: center;
 }
 .status-bar .icon-button {
@@ -923,6 +941,7 @@ input[aria-invalid='true'] {
 }
 .zoom {
   display: flex;
+  flex: none;
   align-items: center;
 }
 .zoom-value {
@@ -1243,8 +1262,20 @@ input[aria-invalid='true'] {
   .header-actions .button span {
     display: none;
   }
+  .status-bar {
+    gap: 10px;
+  }
   .selection-bar kbd,
-  .status-bar .pointer {
+  .status-bar .pointer,
+  .pages ~ .region {
+    display: none;
+  }
+}
+
+/* Fingers only: nobody to press the keys. */
+@media (hover: none) and (pointer: coarse) {
+  .menu-item kbd,
+  .selection-bar kbd {
     display: none;
   }
 }

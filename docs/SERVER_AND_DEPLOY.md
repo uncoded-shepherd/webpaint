@@ -45,6 +45,15 @@ Cross-Origin-Resource-Policy: same-origin
 - No `'unsafe-inline'` and no `'unsafe-eval'`. Vite must emit no inline scripts,
   and pdf.js, which has no eval path since version 6, never needs `unsafe-eval`.
 - If any library needs a looser CSP, that library is wrong for this project.
+- The CSP has no line against WebRTC: Chromium and WebKit do not know the
+  directive and log an error for it. The build check refuses
+  `RTCPeerConnection` instead.
+
+**The app needs a host name of its own.** Do not serve it from a path of a site
+that has other pages. Every page on the same origin can read what the app keeps
+in the browser (signatures the user chose to keep, and copies of unsaved
+pictures) and can write records the app will later read. The build runs at any
+path, so nothing else will stop you.
 
 Caching:
 

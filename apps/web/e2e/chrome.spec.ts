@@ -1,7 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
+import { APP_NAME } from '../src/brand.ts';
 import { COMMANDS } from '../src/commands/commands.ts';
 import { RED, WHITE } from './app.ts';
 import { expect, test } from './fixtures.ts';
+import { pdfOfThree } from './pictures.ts';
 
 test('Every command is in the menu bar', async ({ app }) => {
   const { page } = app;
@@ -103,6 +105,83 @@ test('The options are those of the tool and stay next to the canvas', async ({ a
   await brush.click();
   await brush.click();
   await expect(options).toBeVisible();
+});
+
+test('The page has a heading that is heard and not seen', async ({ app }) => {
+  const heading = app.page.getByRole('heading', { level: 1 });
+  await expect(heading).toHaveText(APP_NAME);
+  const box = (await heading.boundingBox())!;
+  expect(box.width * box.height).toBeLessThanOrEqual(1);
+  // It takes no row of the layout: the menus still start at the top.
+  expect((await app.page.locator('.menu-bar').boundingBox())!.y).toBe(0);
+});
+
+test('With the options closed, a click with the text tool moves nothing under the pointer', async ({
+  app,
+}) => {
+  const { page } = app;
+  const options = page.locator('.options');
+  await options.getByRole('button', { name: 'Close options' }).click();
+  await app.press('t');
+  const sheet = page.locator('.sheet');
+  const before = await sheet.boundingBox();
+  await page.mouse.click(900, 300);
+  await expect(options, 'closed stays closed').toBeHidden();
+  expect(await sheet.boundingBox()).toEqual(before);
+  const field = await page.getByRole('textbox', { name: 'Text', exact: true }).boundingBox();
+  expect(Math.abs(field!.x - 900), 'the letters start where the click was').toBeLessThan(40);
+});
+
+for (const width of [1280, 390]) {
+  test(`At ${width} px no button of the status bar moves as the pointer comes and goes`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    await page.setViewportSize({ width, height: 760 });
+    await app.openFile({
+      name: 'three.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfOfThree().bytes,
+    });
+    const bar = page.locator('.status-bar');
+    await expect(bar).toContainText('Page 1 of 3');
+    const places = () =>
+      bar.locator('button').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().x));
+    const right = () => bar.evaluate((it) => [it.scrollWidth, it.clientWidth] as const);
+    await page.mouse.move(width / 2, 5);
+    const before = await places();
+    expect(before, 'pages and zoom').toHaveLength(6);
+    await app.press('m');
+    await app.drag([
+      { x: 20, y: 20 },
+      { x: 90, y: 90 },
+    ]);
+    expect(await places(), 'over the picture, with a selection').toEqual(before);
+    const [content, room] = await right();
+    expect(content, 'nothing sticks out').toBeLessThanOrEqual(room);
+    await page.mouse.move(width / 2, 5);
+    expect(await places(), 'and away again').toEqual(before);
+  });
+}
+
+test('On a phone the text is not typed under the options', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  const options = page.locator('.options');
+  await expect(options).toBeVisible();
+  await app.click({ x: 300, y: 100 });
+  await expect(options).toBeHidden();
+  await page.keyboard.type('Here');
+  // They are one tap away, for the text that is being typed.
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await expect(options).toBeVisible();
+  await options.getByRole('button', { name: 'Bold' }).click();
+  await options.getByRole('button', { name: 'Close options' }).click();
+  await page.keyboard.type(' too');
+  await app.press('ControlOrMeta+Enter');
+  const texts = await page.evaluate(() => window.__webpaintTest!.textObjects());
+  expect(texts.map(({ runs }) => runs.map(({ text }) => text).join(''))).toEqual(['Here too']);
 });
 
 test('On a phone the options lie over the canvas until the first stroke', async ({ app }) => {
@@ -236,5 +315,31 @@ test.describe('In a narrow window', () => {
     await app.press('Escape');
     await app.menu('Menu', 'View', 'Actual size');
     expect(await app.zoom()).toBe(1);
+  });
+
+  test('With a mouse, no menu title moves as the pointer passes or others open', async ({
+    app,
+  }) => {
+    const { page } = app;
+    await page.getByRole('menuitem', { name: 'Menu', exact: true }).click();
+    const title = (name: string) => page.locator(`[data-submenu="${name}"]`);
+    const top = async (name: string) => Math.round((await title(name).boundingBox())!.y);
+    const names = ['File', 'Edit', 'View', 'Image', 'Tools', 'Text', 'Help'];
+    const before = await Promise.all(names.map(top));
+    for (const name of names) await title(name).hover();
+    expect(await Promise.all(names.map(top)), 'passing over them').toEqual(before);
+
+    await title('Text').click();
+    await expect(page.getByRole('menu', { name: 'Text', exact: true })).toBeVisible();
+    await title('View').click();
+    // The list is longer than the window by now, so get there as a person would.
+    await title('Help').hover();
+    const place = await top('Help');
+    await title('Help').click();
+    await expect(page.getByRole('menu', { name: 'Help', exact: true })).toBeVisible();
+    expect(await top('Help'), 'still under the pointer').toBe(place);
+    await title('Text').click();
+    await expect(page.getByRole('menu', { name: 'Text', exact: true })).toBeHidden();
+    await expect(page.getByRole('menu', { name: 'View', exact: true })).toBeVisible();
   });
 });
