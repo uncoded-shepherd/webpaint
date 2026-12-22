@@ -77,6 +77,27 @@ export function over(top: Bitmap, page: Rgba8): Bitmap {
   return out;
 }
 
+/** What most JPEGs keep: every pixel's lightness, and one color for each two by two. */
+export function colorAtHalf(bitmap: Bitmap): Bitmap {
+  const out = bitmap.clone();
+  const light = (pixel: Rgba8): number =>
+    0.299 * redOf(pixel) + 0.587 * greenOf(pixel) + 0.114 * blueOf(pixel);
+  for (let y = 0; y < bitmap.height; y++) {
+    for (let x = 0; x < bitmap.width; x++) {
+      const four = [0, 1, 2, 3].map(
+        (n) => bitmap.pixelAt((x & ~1) + (n & 1), (y & ~1) + (n >> 1)) ?? 0,
+      );
+      const own = light(bitmap.pixelAt(x, y)!);
+      const mixed = (of: (pixel: Rgba8) => number): number => {
+        const tint = four.reduce((sum, pixel) => sum + of(pixel) - light(pixel), 0) / 4;
+        return Math.min(255, Math.max(0, Math.round(own + tint)));
+      };
+      out.setPixel(x, y, rgba8(mixed(redOf), mixed(greenOf), mixed(blueOf)));
+    }
+  }
+  return out;
+}
+
 /** The most any channel of a pixel is off, for every pixel. */
 export const errors = (a: Bitmap, b: Bitmap): number[] =>
   Array.from(a.words, (pixel, i) => {

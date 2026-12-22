@@ -176,7 +176,8 @@ transparent), trim borders (`Mod+Shift+T`, tolerance 6/255 by default).
   any other there is no fringe. **Make transparent** does the same after Instant Alpha;
   a rectangle, ellipse or lasso clears exactly its pixels. Only the 3 pixels next to
   what was cleared can change, and only where the color lies between the background and
-  a clearly different, even color right behind it. Hard edges, shading and everything
+  a clearly different, even color right behind it; a JPEG's edge, with its color less
+  sharp than its light, still counts. Hard edges, shading and everything
   further in stay opaque, so a photo gets no holes.
 - A size change is **one undo step**, like any other edit, and the steps before it
   survive (as in the reference).

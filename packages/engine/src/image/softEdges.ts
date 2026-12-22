@@ -29,6 +29,11 @@ export const SOFT_EDGE_REACH = ALONG + BAND + 5;
 
 /** Squares of distances between colors over all four channels. */
 const OFF_LINE = 16 ** 2;
+/**
+ * The same as a part of the way from page to ink. A JPEG keeps color at half the
+ * sharpness of light and dark, so the edge of a red line there is no even mix.
+ */
+const OFF_WAY = 0.2 ** 2;
 const SAME = 8 ** 2;
 const CLEARLY_OTHER = 64 ** 2;
 /** Neighbors along one line differ by less than this; a line and what it runs into by more. */
@@ -37,6 +42,8 @@ const ONE_LINE = 1.6 ** 2;
 const AS_STRONG = 1.1 ** 2;
 /** Of the way to the ink, what the last step may still add. */
 const SETTLED = 0.2;
+/** So far along an edge a pixel can take the ink its neighbors found. */
+const HELPED = 8;
 /** From here on a pixel is all ink. */
 const ALL_INK = 0.94;
 /** Up to here it is all page. */
@@ -213,6 +220,7 @@ function softEdges(
    * The ink behind a pixel at the edge of something wider, or its own color where
    * that is a hard edge or the picture goes on changing.
    */
+  const goingOn = new Numbers();
   const inkBehind = (n: number): Rgba8 => {
     const start = at[n]!;
     const own = words[start]!;
@@ -249,13 +257,44 @@ function softEdges(
       i = next;
       if (inside === BAND) {
         const last = Math.sqrt(reached);
-        if (last - before > (last - first) * SETTLED) return own;
+        if (last - before > (last - first) * SETTLED) {
+          goingOn.push(n);
+          return own;
+        }
         break;
       }
     }
     const m = slot[i]! - 1;
     return m >= 0 && thin[m] ? ink[m]! : color;
   };
+
+  for (let n = 0; n < length && depth[at[n]!] === 1; n++) if (!thin[n]) ink[n] = inkBehind(n);
+  // Where an edge is as wide as the band, grain in a photo makes it look settled in
+  // one pixel and not in the next, which would leave a pale dot. What goes on in every
+  // pixel is shading, and has no neighbor to take an ink from.
+  const isUnsure = new Uint8Array(length);
+  for (let u = 0; u < goingOn.length; u++) isUnsure[goingOn.items[u]!] = 1;
+  for (let pass = 0; pass < HELPED; pass++) {
+    const helped = new Numbers();
+    for (let u = 0; u < goingOn.length; u++) {
+      const n = goingOn.items[u]!;
+      if (!isUnsure[n]) continue;
+      const i = at[n]!;
+      const x = i % width;
+      for (let k = 0; k < 8; k++) {
+        const j = beside(i, x, k);
+        if (j < 0 || depth[j] !== 1) continue;
+        const m = slot[j]! - 1;
+        if (isUnsure[m] || ink[m] === words[j] || shareOf(words[i]!, page[n]!, ink[m]!) <= 0) {
+          continue;
+        }
+        ink[n] = ink[m]!;
+        helped.push(n);
+        break;
+      }
+    }
+    for (let h = 0; h < helped.length; h++) isUnsure[helped.items[h]!] = 0;
+  }
 
   const changed = new Numbers();
   const pixels = new Numbers();
@@ -284,8 +323,6 @@ function softEdges(
         if (!thin[n]) ink[n] = outer;
       }
       if (nearest === Infinity) continue;
-    } else if (!thin[n]) {
-      ink[n] = inkBehind(n);
     }
     const color = ink[n]!;
     if (distance(color, under) < CLEARLY_OTHER) continue;
@@ -387,7 +424,7 @@ function shareOf(color: Rgba8, page: Rgba8, ink: Rgba8): number {
   const along = r * ir + g * ig + b * ib + a * ia;
   if (along <= 0) return 0;
   const off = r * r + g * g + b * b + a * a - (along * along) / whole;
-  return off <= OFF_LINE ? along / whole : 0;
+  return off <= Math.max(OFF_LINE, whole * OFF_WAY) ? along / whole : 0;
 }
 
 /** The color with the page's part taken out: over that page it is what it was. */

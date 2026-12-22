@@ -9,14 +9,17 @@ import {
   PaintEngine,
   WHITE,
   alphaOf,
+  blueOf,
+  greenOf,
   pixelRect,
+  redOf,
   rgba8,
   selectionArea,
   selectionContains,
 } from '../src/index.ts';
 import { SprayRandom } from '../src/pixels/sprayRandom.ts';
 import { at, blockText, countWhere, engineWith, sameOutside, sweep } from './helpers.ts';
-import { anyOf, drawn, errors, letterD, letterE, line, over } from './scenes.ts';
+import { anyOf, colorAtHalf, drawn, errors, letterD, letterE, line, over } from './scenes.ts';
 
 const RED = rgba8(200, 30, 30);
 const CREAM = rgba8(240, 235, 215);
@@ -232,6 +235,42 @@ describe('Soft edges of what is left', () => {
     kept.words.forEach((pixel, i) => {
       expect(engine.canvas.words[i]).toBe(pixel === WHITE ? CLEAR : pixel);
     });
+  });
+
+  /** Pixels with much of a white page left in them, on black. */
+  const pale = (bitmap: Bitmap, from: number): number =>
+    countWhere(bitmap, (pixel) => Math.min(redOf(pixel), greenOf(pixel), blueOf(pixel)) > from);
+
+  it.each([
+    ['red', RED],
+    ['blue', rgba8(36, 87, 214)],
+    ['orange', rgba8(240, 160, 32)],
+  ])('No fringe where a JPEG blurred the color more than the light: %s', (_, ink) => {
+    const picture = colorAtHalf(over(drawing(ink, 4), WHITE));
+    const { canvas } = cleared(picture);
+    expect(pale(picture, 160)).toBeGreaterThan(1000);
+    expect(pale(canvas, 160)).toBeLessThan(3);
+  });
+
+  it('No pale dots along a blurred edge with grain, as in a photo', () => {
+    const random = new SprayRandom(7);
+    const picture = new Bitmap(160, 400, WHITE);
+    for (let y = 0; y < 400; y++) {
+      for (let x = 0; x < 160; x++) {
+        const into = (x - 90 - y * 0.02) / 1.25;
+        const isCoat = y >= 10 && y < 390 && x < 150;
+        const share = isCoat ? 1 / (1 + Math.exp(-1.7 * into)) : 0;
+        const level = 246 - 196 * share + (random.unitInterval() - 0.5) * 6;
+        picture.setPixel(x, y, rgba8(Math.round(level), Math.round(level), Math.round(level)));
+      }
+    }
+    const engine = new PaintEngine(picture);
+    engine.removeBackground();
+    expect(pale(engine.canvas, 130)).toBeLessThan(5);
+    // And the coat has no holes.
+    for (let y = 14; y < 386; y++) {
+      for (let x = 105; x < 146; x++) expect(alphaOf(engine.canvas.pixelAt(x, y)!)).toBe(255);
+    }
   });
 
   it('Shading that runs on is no edge, however dark it ends', () => {
