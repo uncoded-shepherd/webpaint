@@ -193,6 +193,11 @@ over about 4 MP, and inline otherwise. Transfer `ArrayBuffer`s; don't copy them.
 The engine is the same module in both places. Show a progress state for
 anything over 150 ms.
 
+Files are read in a worker of their own (`io/codecs.ts`), and what the app writes comes
+from two others, so a file that hangs its reader does not stop the copy of unsaved work.
+That copy is written, with the stroke that is being drawn, before any file is handed to
+the reader: a hostile file can still end the whole tab.
+
 What a PDF can make pdf.js do, and the bound of each loop: [PDF_LIMITS.md](PDF_LIMITS.md).
 Read it again when pdf.js is updated.
 
@@ -258,15 +263,21 @@ SHA-256, so a file that changes on its way to the browser is not kept.
 - **When kept files are missing** the request goes to the network. The page is taken
   from the cache only while the whole core is there, or it could ask a newer server
   for scripts that are gone. The next visit fills the gaps.
-- **Updates.** The app never looks for one: the browser compares `sw.js` when the page
-  is opened. The new worker takes unchanged files from the older cache and then waits.
-  A change of `deploy/headers.json` alone is a new version too, because kept files keep
-  the headers they came with: its hash is the second half of the build's name, and
-  nothing is copied from a cache with another one. Files are fetched past the browser's
-  own cache for the same reason. A header changed only at a proxy or a host, without a
-  new build, does not reach people who have the worker.
-  "Reload to update" in the status bar lets it take over; with unsaved work there is
-  no button. If all tabs are closed, it takes over by itself.
+- **Updates.** The browser compares `sw.js` with the server's when the page is opened,
+  and the page has it do so again every hour and when the person comes back to the tab
+  (once a minute at most). That loads one of the app's own files, and tells the server
+  nothing. The new worker takes unchanged files from the older cache and then waits.
+  It takes over by itself once all its files are there and no open page has unsaved work
+  (such a page holds a lock that says so). A page that is open keeps its own version
+  until it is loaded again: "Reload to update" in the status bar does that, and with
+  unsaved work there is no button. Only a page with nothing on it, in a tab
+  nobody is looking at, is reloaded without asking.
+- **New headers.** Kept files keep the headers they came with, and `/assets/` is kept for a
+  year. So the hash of `deploy/headers.json` is a folder in the address of every
+  asset, and the second half of the build's name: a change of headers alone is a new
+  version, with new addresses, and nothing is copied from a cache with other headers.
+  Files are fetched past the browser's own cache for the same reason. A header changed
+  only at a proxy or a host, without a new build, does not reach people who have the app.
 - **Two versions at once.** Each build has a cache of its own, and each open page holds
   a lock with its build's name. A cache is deleted when its lock is
   free and no page is still loading, so an older

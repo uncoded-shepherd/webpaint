@@ -99,16 +99,31 @@ export function offline({
   headers = process.env.HEADERS_FILE ?? HEADERS,
 } = {}): Plugin {
   const icons = {} as Icons;
+  // Browsers keep these files for a year, with the headers they came with, and use them
+  // without asking. So new headers have to give every file, the workers' code too, a new
+  // address, or a person would go on with the old ones.
+  const sentWith = sha256(readFileSync(headers)).digest('hex').slice(0, 8);
+  const folder = `assets/${sentWith}`;
+  const output = {
+    entryFileNames: `${folder}/[name]-[hash].js`,
+    chunkFileNames: `${folder}/[name]-[hash].js`,
+    assetFileNames: `${folder}/[name]-[hash][extname]`,
+  };
   return {
     name: 'offline',
     apply: 'build',
     enforce: 'post',
 
+    config: () => ({
+      build: { rolldownOptions: { output } },
+      worker: { rolldownOptions: { output } },
+    }),
+
     buildStart() {
       for (const [key, name] of Object.entries(ICONS)) {
         const source = readFileSync(new URL(`../icons/${name}`, import.meta.url));
         const hash = sha256(source).digest('hex').slice(0, 8);
-        const fileName = `assets/${name.replace('.', `-${hash}.`)}`;
+        const fileName = `${folder}/${name.replace('.', `-${hash}.`)}`;
         icons[key as keyof Icons] = fileName;
         this.emitFile({ type: 'asset', fileName, source });
       }
@@ -157,9 +172,8 @@ export function offline({
         for (const name of names) {
           whole.update(`\0${name}\0`).update(sha256(bytesOf(bundle[name]!)).digest());
         }
-        // Kept files are kept with their headers. When those change and no file does, it is
-        // a new version all the same, or the old headers would stay with every visitor.
-        const sentWith = sha256(readFileSync(headers)).digest('hex').slice(0, 8);
+        // Kept files are kept with their headers, and those of the page and the manifest
+        // are not in their addresses. So the name of the build says which headers it has.
         const id = `${whole.digest('hex').slice(0, 16)}-${sentWith}`;
         page.source = Buffer.from(bytesOf(page)).toString('utf8').replaceAll(BUILD_ID, id);
 

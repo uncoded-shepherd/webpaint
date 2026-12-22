@@ -120,7 +120,9 @@ async function stroke(page: Page, y = 100): Promise<void> {
   await page.mouse.down();
   await page.mouse.move(sheet.x + 340, sheet.y + y);
   await page.mouse.up();
-  expect(await shown(page, 320, y), 'the stroke is on the picture').toEqual([0, 0, 0, 255]);
+  await expect
+    .poll(() => shown(page, 320, y), 'the stroke is on the picture')
+    .toEqual([0, 0, 0, 255]);
 }
 
 const bytesOf = async (download: Download): Promise<Buffer> => readFileSync(await download.path());
@@ -457,10 +459,8 @@ test.describe('A new version', () => {
   test('Work that starts between the click and the reload is kept', async ({ page, site }) => {
     await visit(page, site);
     await site.serve('next');
-    await open(page, site.url);
-    await expect(updateButton(page)).toBeVisible();
-    // The new worker takes over just as a stroke is drawn.
-    await page.evaluate(() => {
+    // The new worker takes over just as a stroke is drawn, and not before.
+    await page.addInitScript(() => {
       const real = ServiceWorker.prototype.postMessage;
       ServiceWorker.prototype.postMessage = function (...args: unknown[]) {
         if (args[0] !== 'activate') {
@@ -474,6 +474,7 @@ test.describe('A new version', () => {
         });
       };
     });
+    await open(page, site.url);
     await updateButton(page).click();
     await stroke(page);
     await page.evaluate(() => {
@@ -504,6 +505,101 @@ test.describe('A new version', () => {
     }).toPass();
   });
 
+  /** The browser hides a tab, or shows it again. */
+  const turn = (page: Page, to: 'hidden' | 'visible'): Promise<void> =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, 'visibilityState', { value, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, to);
+  /**
+   * Time that passes at once, for the page's clock and for what it does every hour. Not
+   * Playwright's own clock, which takes the browser's frames and pointer over as well.
+   */
+  const installClock = (page: Page): Promise<unknown> =>
+    page.addInitScript(() => {
+      const [every, now] = [window.setInterval, Date.now];
+      let ahead = 0;
+      const hourly: (() => void)[] = [];
+      Date.now = () => now() + ahead;
+      window.setInterval = ((run: () => void, ms: number) =>
+        ms === 60 * 60_000 ? hourly.push(run) : every(run, ms)) as typeof setInterval;
+      Object.assign(window, {
+        letPass: (ms: number) => {
+          ahead += ms;
+          if (ms >= 60 * 60_000) for (const run of hourly) run();
+        },
+      });
+    });
+  const wait = (page: Page, minutes: number): Promise<void> =>
+    page.evaluate((ms) => {
+      (window as unknown as { letPass(ms: number): void }).letPass(ms);
+    }, minutes * 60_000);
+  /** Which of the page's workers there are, and whether one waits. */
+  const isWaiting = (page: Page): Promise<boolean> =>
+    page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.waiting !== null);
+
+  for (const how of ['an hour', 'coming back'] as const) {
+    test(`An open tab finds it after ${how}, and it waits for unsaved work only`, async ({
+      page,
+      context,
+      site,
+    }) => {
+      await installClock(page);
+      await visit(page, site);
+      await stroke(page);
+      await site.serve('next');
+      const looks = () => site.served.filter(({ path }) => path === '/sw.js').length;
+      const before = looks();
+      await turn(page, 'hidden');
+      await turn(page, 'visible');
+      await page.waitForTimeout(1000);
+      expect(looks(), 'not at every change of tabs').toBe(before);
+      if (how === 'an hour') {
+        await wait(page, 60);
+      } else {
+        await wait(page, 2);
+        expect(looks()).toBe(before);
+        await turn(page, 'visible');
+      }
+      await expect(note(page)).toHaveText('New version: save, then reload');
+      // Another tab with nothing in it does not let it in either.
+      const other = await context.newPage();
+      await open(other, site.url);
+      await expect(updateButton(other)).toBeVisible();
+      await other.waitForTimeout(3000);
+      expect(await isWaiting(page), 'unsaved work is open').toBe(true);
+      await other.close();
+
+      await save(page);
+      await expect.poll(() => isWaiting(page), { timeout: 60_000 }).toBe(false);
+      // It is in charge, and the page that was open is left alone until the person says so.
+      await expect(updateButton(page)).toBeVisible();
+      await turn(page, 'hidden');
+      await page.waitForTimeout(1500);
+      expect(await isNext(page)).toBe(false);
+      expect(await shown(page, 320, 100)).toEqual([0, 0, 0, 255]);
+      const later = await context.newPage();
+      await open(later, site.url);
+      expect(await isNext(later)).toBe(true);
+    });
+  }
+
+  test('An empty page that nobody sees becomes the new version by itself', async ({
+    page,
+    site,
+  }) => {
+    await installClock(page);
+    await visit(page, site);
+    await site.serve('next');
+    await wait(page, 60);
+    await expect(updateButton(page)).toBeVisible();
+    await expect.poll(() => isWaiting(page), { timeout: 60_000 }).toBe(false);
+    expect(await isNext(page), 'not in front of the person').toBe(false);
+    await turn(page, 'hidden');
+    await page.waitForFunction(() => document.documentElement.dataset.next === '1');
+    await expect(note(page)).toHaveText('Ready for offline use');
+  });
+
   test('Two tabs of different versions both work, and the last one tidies up', async ({
     page: old,
     context,
@@ -522,7 +618,7 @@ test.describe('A new version', () => {
     expect(await shown(old, 320, 100)).toEqual([0, 0, 0, 255]);
     await expect(note(old)).toHaveText('New version: save, then reload');
     // It has not loaded this file yet, and the server no longer has it.
-    const encoder = fileNamed('one', /assets\/avif-.*js$/);
+    const encoder = fileNamed('one', /assets\/\w+\/avif-.*js$/);
     expect(filesOf('next').has(encoder)).toBe(false);
     expect((await exportAs(old, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
     expect((await exportAs(page, 'AVIF')).toString('latin1')).toMatch(STARTS.AVIF!);
@@ -556,11 +652,13 @@ test.describe('A new version', () => {
     const all = Object.keys(wholeBuild('one')).length;
     expect(await policies()).toEqual({ old: all });
 
-    // The same files to the byte, but for the page and the worker, which name the build.
+    // Nothing in the code has changed, and still no file that browsers keep for a year has
+    // the address it had, or it would come from there with the old headers.
     const [one, policy] = [filesOf('one'), filesOf('policy')];
-    expect([...policy].filter(([file, hash]) => one.get(file) !== hash).map(([f]) => f)).toEqual([
-      ...['index.html', 'sw.js'],
-    ]);
+    const assets = [...policy.keys()].filter((file) => file.startsWith('assets/'));
+    expect(assets).toHaveLength([...one.keys()].filter((f) => f.startsWith('assets/')).length);
+    expect(assets.filter((file) => one.has(file))).toEqual([]);
+    expect(policy.get('notices.txt')).toBe(one.get('notices.txt'));
     await site.serve('policy');
     await open(page, site.url);
     await updateButton(page).click();

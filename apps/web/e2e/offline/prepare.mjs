@@ -53,7 +53,10 @@ for (const name of ['altered', 'missing']) {
 /** The app's own script, which no older build has. */
 const script = (name) => {
   const folder = `${out}${name}/dist/assets/`;
-  return folder + readdirSync(folder).find((file) => /^index-.*\.js$/.test(file));
+  return (
+    folder +
+    readdirSync(folder, { recursive: true }).find((file) => /^\w+\/index-.*\.js$/.test(file))
+  );
 };
 appendFileSync(script('altered'), '\n// changed on the way\n');
 rmSync(script('missing'));

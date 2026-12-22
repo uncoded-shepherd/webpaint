@@ -20,9 +20,10 @@ it, and a build script generates the Cloudflare `_headers` file and the
 CloudFront response-headers policy from it. A CI test fails if any target
 drifts.
 
-Change a header there, and build again. The worker for offline use keeps the headers with
-the files, and a new build is what tells it that they changed (ARCHITECTURE §12). People
-who have the worker do not get a header that was changed only at a proxy or a host.
+Change a header there, and build again. Browsers and the worker for offline use keep the
+headers with the files. A new build puts the hash of `headers.json` in the address of
+every asset, so all of them are fetched again (ARCHITECTURE §12). People who
+have the app do not get a header that was changed only at a proxy or a host.
 
 Every response:
 
@@ -63,7 +64,7 @@ Caching:
 
 | Path | Cache-Control |
 |---|---|
-| `/assets/*` (content-hashed) | `public, max-age=31536000, immutable` |
+| `/assets/<hash of headers.json>/*` (content-hashed) | `public, max-age=31536000, immutable` |
 | `/index.html`, `/sw.js`, `/manifest.webmanifest`, `/` | `no-cache` |
 | everything else | `public, max-age=3600` |
 

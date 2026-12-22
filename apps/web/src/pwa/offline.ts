@@ -2,6 +2,14 @@ import { storageKey } from '../brand.ts';
 import type { Request as Ask, WorkerState } from './protocol.ts';
 import { cachePrefix, pageLock } from './protocol.ts';
 
+/** What a reload would cost the person. */
+export interface OpenWork {
+  isUnsaved(): boolean;
+  /** Nothing drawn, opened or asked yet: the page after a reload is the same page. */
+  isUntouched(): boolean;
+  subscribe(listener: () => void): unknown;
+}
+
 export interface OfflineState {
   /**
    * - `none`: nothing to say. No offline use here, or not yet.
@@ -17,8 +25,17 @@ export interface OfflineState {
 /** One step of `fill` may bring a few megabytes over a slow line. */
 const FILL_PATIENCE = 5 * 60_000;
 const PATIENCE = 10_000;
+/**
+ * Not under the caches' own names: the worker counts the locks there to know which
+ * pages are open.
+ */
+const UNSAVED = storageKey('unsaved-work');
 /** When to try again after a cut connection. After the last one, on the next visit. */
 const RETRIES = [15_000, 60_000, 5 * 60_000, 15 * 60_000];
+/** A tab can stay open for weeks, and the browser itself only looks on a visit. */
+const LOOK_EVERY = 60 * 60_000;
+/** Going back and forth between two tabs is not a reason to ask again. */
+const LOOK_AT_MOST_EVERY = 60_000;
 
 function ask(worker: ServiceWorker, request: Ask, patience = PATIENCE): Promise<unknown> {
   return new Promise((resolve) => {
@@ -50,8 +67,11 @@ function mayCostMoney(): boolean {
 
 /**
  * The page's half of offline use: puts the worker in place once the app has
- * started, has it fetch the rest, and knows about newer versions. It never looks
- * for one itself (the browser does, on each visit) and never reloads unasked.
+ * started, has it fetch the rest, and knows about newer versions. It has the browser
+ * look for one every hour and when the person comes back to the tab. A new version
+ * takes over by itself once no open page has unsaved work, so that new headers and
+ * fixes reach a tab that is never closed. The page is only reloaded unasked while
+ * nobody sees it and there is nothing on it.
  */
 export class Offline {
   private state: OfflineState = { status: 'none', missingBytes: 0, hasUpdate: false };
@@ -61,6 +81,12 @@ export class Offline {
   private wasCurrent = false;
   private hasConsent = false;
   private isFilling = false;
+  private work: OpenWork = {
+    isUnsaved: () => false,
+    isUntouched: () => false,
+    subscribe: () => undefined,
+  };
+  private lastLook = 0;
 
   constructor(private readonly build: string | null) {}
 
@@ -71,8 +97,9 @@ export class Offline {
   };
 
   /** Never throws: without a worker the app is the same, only not offline. */
-  async start(): Promise<void> {
+  async start(work: OpenWork): Promise<void> {
     const { build } = this;
+    this.work = work;
     // Over plain HTTP the browser has none of these.
     if (!build || !('serviceWorker' in navigator && 'caches' in window && 'locks' in navigator)) {
       return;
@@ -84,6 +111,7 @@ export class Offline {
     void navigator.locks
       .request(pageLock(cacheName), { mode: 'shared' }, () => new Promise(() => undefined))
       .catch(() => undefined);
+    this.tellOthersOfUnsavedWork();
     await afterLoad();
     try {
       const registration = await serviceWorker.register('./sw.js', { updateViaCache: 'none' });
@@ -96,6 +124,18 @@ export class Offline {
       registration.addEventListener('updatefound', watch);
       serviceWorker.addEventListener('controllerchange', refresh);
       window.addEventListener('online', refresh);
+      // The visit itself was a look.
+      this.lastLook = Date.now();
+      const look = (): void => {
+        this.lastLook = Date.now();
+        // Without a network there is nothing to find, and the next look comes.
+        registration.update().catch(() => undefined);
+      };
+      setInterval(look, LOOK_EVERY);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') refresh();
+        else if (Date.now() - this.lastLook >= LOOK_AT_MOST_EVERY) look();
+      });
       await this.refresh();
       if (registration.active) await ask(registration.active, 'tidy');
     } catch {
@@ -125,6 +165,31 @@ export class Offline {
     if (!isUnsaved()) location.reload();
   }
 
+  /** A lock for as long as this page has unsaved work. A closed page lets go of it too. */
+  private tellOthersOfUnsavedWork(): void {
+    let letGo: (() => void) | null = null;
+    const follow = (): void => {
+      if (this.work.isUnsaved() === (letGo !== null)) return;
+      if (letGo) {
+        letGo();
+        letGo = null;
+        // The version that waited for this may come now.
+        void this.refresh();
+        return;
+      }
+      const held = new Promise<void>((resolve) => (letGo = resolve));
+      void navigator.locks.request(UNSAVED, { mode: 'shared' }, () => held).catch(() => undefined);
+    };
+    this.work.subscribe(follow);
+    follow();
+  }
+
+  private async isWorkOpen(): Promise<boolean> {
+    if (this.work.isUnsaved()) return true;
+    const { held = [] } = await navigator.locks.query();
+    return held.some(({ name }) => name === UNSAVED);
+  }
+
   private async refresh(): Promise<void> {
     const { registration, build } = this;
     if (!registration) return;
@@ -145,6 +210,21 @@ export class Offline {
       missingBytes: active?.missingBytes ?? 0,
       hasUpdate: waiting !== null || (this.wasCurrent && active !== null && active.build !== build),
     });
+    // Whole only, or an app that worked without a network would stop doing so.
+    if (waiting?.missingFiles === 0 && !(await this.isWorkOpen())) {
+      // This page keeps its own files, and hears of it when the worker has changed.
+      void ask(next!, 'activate');
+      return;
+    }
+    if (
+      this.state.hasUpdate &&
+      !waiting &&
+      document.visibilityState === 'hidden' &&
+      this.work.isUntouched()
+    ) {
+      location.reload();
+      return;
+    }
     if (this.hasConsent || !mayCostMoney()) {
       if (isMissing) await this.fill(current!);
       else if (waiting && waiting.missingFiles > 0) await this.fill(next!);
