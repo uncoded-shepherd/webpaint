@@ -908,6 +908,13 @@ const withMesh = (content: string, corners: readonly (readonly number[])[]) =>
 const zigzag = (lines: number): string =>
   Array.from({ length: lines }, (_, i) => `${(i * 7919) % 612} ${i % 2 ? 0 : 792} l`).join('\n');
 
+/** Short lines on top of each other. */
+const pile = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, i) => `${300 + ((i * 79) % 200) / 100} ${390 + ((i * 131) % 200) / 100} l`,
+  ).join('\n');
+
 // Nothing can stop a step that has begun, and ending the worker in the middle of one can
 // take the whole tab along in Safari. So each of these is refused before it is drawn.
 const LONG_STEPS: Readonly<Record<string, () => Promise<string>>> = {
@@ -917,6 +924,13 @@ const LONG_STEPS: Readonly<Record<string, () => Promise<string>>> = {
   'an area with 40,000 crossing sides': () => withMesh(`0 0 m ${zigzag(40_000)} f*`, []),
   'the same as a clip': () => withMesh(`0 0 m ${zigzag(40_000)} W* n 0 0 612 792 re f`, []),
   'a wide line of 300,000 corners': () => withMesh(`9 w 0 0 m ${zigzag(300_000)} S`, []),
+  'a line as wide as the page, of 300,000 tiny pieces': () =>
+    withMesh(`600 w 1 j 300 390 m ${pile(300_000)} S`, []),
+  'the same with sharp corners': () => withMesh(`600 w 0 j 300 390 m ${pile(300_000)} S`, []),
+  'the same in fewer pieces, and not as wide': () =>
+    withMesh(`8 w 300 390 m ${pile(50_000)} S`, []),
+  'an area of 300,000 tiny pieces in one place': () => withMesh(`300 390 m ${pile(300_000)} f`, []),
+  'dashes as wide as the page': () => withMesh('600 w [0.03] 0 d 0 390 m 612 390 l S', []),
   'one line in 90 million dashes': () =>
     withMesh(`0.01 w [0.02 0.02] 0 d 0 0 m ${zigzag(5000)} S`, []),
   'a curve in short dashes': () =>

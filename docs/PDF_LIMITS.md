@@ -221,9 +221,9 @@ listed either.
 | 16914 | `PDFPageProxy._renderPageChunk` | commands sent by the worker half | no more than its steps | nothing is drawn |
 | 16928 | `PDFPageProxy._pumpOperatorList` | the same | the same | nothing is drawn |
 | 9983 | `CanvasGraphics.executeOperatorList` | commands drawn, those of a pattern or a glyph each time | 5 million **steps** (`DrawnSteps`) | that of the rows below; the clock is read between two steps |
-| 10933 | `CanvasGraphics.fill` | pieces of an outline, and how far they reach | list bytes | 0.7 µs a piece, and for each row an edge crosses 0.06 µs, or 0.8 µs with the even-odd rule; **5 s** at the most |
+| 10933 | `CanvasGraphics.fill` | pieces of an outline, and how far they reach | list bytes | 0.7 µs a piece, and for each row an edge crosses 0.06 µs, or 0.8 µs with the even-odd rule; 7 ns for every two pieces that begin in one row; **5 s** at the most |
 | 12226 | `CanvasGraphics.consumePath` | the same as a clip | the same | the same |
-| 10902 | `CanvasGraphics.stroke` | the same as a line, and its dashes | the same | 4 µs a piece (0.15 µs for a hairline), 1 µs a dash, 5 µs a dash on a curve; **5 s** at the most |
+| 10902 | `CanvasGraphics.stroke` | the same as a line, and its dashes | the same | 4 µs a piece (0.15 µs for a hairline), 1 µs a dash, 5 µs a dash on a curve; for each row a piece or dash fills, as high as the line is wide, 0.04 to 1.6 µs by how many are in it; up to 7 ns, by how sharp the corners are, for every two that begin in one row; **5 s** at the most |
 | 11553 | `CanvasGraphics.shadingFill` | a shading over the whole clip | steps | that of the mesh, or one canvas |
 | 11251 | `CanvasGraphics.showText` | letters | 1 step each, 50 when their outlines are kept as a clip | 1 µs a letter; the clock is read at each one |
 | 11034 | `CanvasGraphics.endText` | outlines joined into one clip | through the letters, 100,000 | 0.7 µs a piece of an outline and 0.06 µs a row it crosses, **5 s** at the most |

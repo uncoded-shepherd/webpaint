@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PathSize, StepBudget, countPaths, watchCanvas } from '../src/pdfDrawing.ts';
 
-const PLAIN = { a: 1, b: 0, c: 0, d: 1 };
+const PLAIN = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 const plain = () => PLAIN;
 
 const budget = (end = 10, now = 0) =>
@@ -16,6 +16,16 @@ function zigzag(count: number, height = 792): PathSize {
   const size = new PathSize();
   size.moveTo(0, 0);
   for (let i = 1; i <= count; i++) size.lineTo((i * 79) % 612, i % 2 ? height : 0);
+  return size;
+}
+
+/** `count` short lines, one below the other and from the top again. */
+function spread(count: number): PathSize {
+  const size = new PathSize();
+  for (let i = 0; i < count; i++) {
+    size.moveTo((i * 79) % 612, (i * 0.37) % 792);
+    size.lineTo(((i * 79) % 612) + 1, ((i * 0.37) % 792) + 0.3);
+  }
   return size;
 }
 
@@ -51,15 +61,15 @@ describe('what one step of a PDF may cost', () => {
     expect(() => budget().fill(zigzag(5000), false, plain, 1584)).not.toThrow();
     expect(() => budget().fill(zigzag(20_000), true, plain, 1584)).toThrow('tooLarge');
     expect(() => budget().fill(zigzag(200_000), false, plain, 1584)).toThrow('tooLarge');
-    // A map: a million short pieces.
-    expect(() => budget().fill(zigzag(1_000_000, 0.5), false, plain, 1584)).not.toThrow();
+    // A map: a million short pieces, all over the page.
+    expect(() => budget().fill(spread(1_000_000), false, plain, 1584)).not.toThrow();
     // What reaches far out of the canvas is not drawn there.
     expect(() => budget().fill(zigzag(300, 1e9), true, plain, 1584)).not.toThrow();
     // Lying on its side, a line crosses rows by its width.
     const flat = new PathSize();
     for (let i = 0; i < 20_000; i++) flat.lineTo(i % 2 ? 792 : 0, 0);
     expect(() => budget().fill(flat, true, plain, 1584)).not.toThrow();
-    const turned = () => ({ a: 0, b: 1, c: -1, d: 0 });
+    const turned = () => ({ ...PLAIN, a: 0, b: 1, c: -1, d: 0 });
     expect(() => budget().fill(flat, true, turned, 1584)).toThrow('tooLarge');
   });
 
@@ -82,8 +92,62 @@ describe('what one step of a PDF may cost', () => {
     const million = zigzag(1_300_000, 0.1);
     const line = { width: 1, dash: [] };
     expect(() => budget().stroke(million, line, plain, 1584)).not.toThrow();
-    const large = () => ({ a: 4, b: 0, c: 0, d: 4 });
+    const large = () => ({ ...PLAIN, a: 4, d: 4 });
     expect(() => budget().stroke(million, line, large, 1584)).toThrow('tooLarge');
+  });
+
+  it('counts the rows a wide line fills, for every piece and every dash', () => {
+    const line = (width: number, dash: number[] = []) => ({ width, dash, join: 'round' as const });
+    // Short lines in one place. Each is as high as the line is wide.
+    const pile = zigzag(18_000, 0.5);
+    const middle = () => ({ ...PLAIN, f: 790 });
+    expect(() => budget().stroke(pile, line(8), middle, 1584)).not.toThrow();
+    expect(() => budget().stroke(pile, line(600), middle, 1584)).toThrow('tooLarge');
+    // As wide in the file, and narrow on the canvas.
+    const small = () => ({ ...PLAIN, a: 0.01, d: 0.01 });
+    expect(() => budget().stroke(pile, line(600), small, 1584)).not.toThrow();
+    // Lying next to each other they are not in each other's way.
+    expect(() => budget().stroke(spread(100_000), line(8), plain, 1584)).not.toThrow();
+    // And what is above or below the canvas is not drawn.
+    const away = () => ({ ...PLAIN, f: -5000 });
+    expect(() => budget().stroke(pile, line(600), away, 1584)).not.toThrow();
+    const flat = new PathSize();
+    flat.moveTo(0, 390);
+    flat.lineTo(612, 390);
+    expect(() => budget().stroke(flat, line(600, [3, 3]), plain, 1584)).not.toThrow();
+    expect(() => budget().stroke(flat, line(600, [0.03, 0.03]), plain, 1584)).toThrow('tooLarge');
+  });
+
+  it('counts edges that begin in one place, which are put in order one by one', () => {
+    const pile = (count: number) => zigzag(count, 0.5);
+    const line = { width: 8, dash: [], join: 'round' as const };
+    expect(() => budget().stroke(pile(20_000), line, plain, 1584)).not.toThrow();
+    expect(() => budget().stroke(pile(60_000), line, plain, 1584)).toThrow('tooLarge');
+    expect(() => budget().fill(pile(50_000), false, plain, 1584)).not.toThrow();
+    expect(() => budget().fill(pile(150_000), false, plain, 1584)).toThrow('tooLarge');
+    // One piece far away does not make room for the others.
+    const away = pile(150_000);
+    away.moveTo(0, 0);
+    away.lineTo(0, 790);
+    expect(() => budget().fill(away, false, plain, 1584)).toThrow('tooLarge');
+    // The next outline is counted on its own.
+    const one = budget();
+    expect(() => one.fill(pile(150_000), false, plain, 1584)).toThrow('tooLarge');
+    expect(() => one.fill(pile(50_000), false, plain, 1584)).not.toThrow();
+  });
+
+  it('counts how far a sharp corner reaches', () => {
+    // Up and down between two points: every corner has a spike.
+    const sharp = new PathSize();
+    for (let i = 0; i < 15_000; i++) sharp.lineTo(300 + (i % 2) * 100, 390 + (i % 97) / 10);
+    const line = (miterLimit: number) => ({
+      width: 60,
+      dash: [],
+      join: 'miter' as const,
+      miterLimit,
+    });
+    expect(() => budget().stroke(sharp, line(1), plain, 1584)).not.toThrow();
+    expect(() => budget().stroke(sharp, line(1000), plain, 1584)).toThrow('tooLarge');
   });
 
   it('looks at the clock at every step, however small', () => {
@@ -102,6 +166,8 @@ describe('what one step of a PDF may cost', () => {
     const { across } = zigzag(10, 100);
     expect(whole.down).toBe(3000 + across);
     expect(whole.across).toBe(across + 1000);
+    // The corners go along: the last one lies on its side.
+    expect([...whole.corners.slice(-2)]).toEqual([0, 790 - 612]);
   });
 });
 
