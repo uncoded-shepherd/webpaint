@@ -8,12 +8,40 @@ import { IconButton } from './controls.tsx';
 const zoomText = (zoom: number): string =>
   `${zoom < 0.1 ? (zoom * 100).toFixed(1) : Math.round(zoom * 100)}%`;
 
+/** As wide as a digit: page 9 takes the room of page 10. */
+const FIGURE_SPACE = '\u2007';
+
 export function StatusBar() {
   const editor = useEditor();
   const { width, height } = useAppState((state) => state.canvasSize);
   const page = useAppState((state) => state.page);
   return (
     <footer className="status-bar">
+      {/* First, so that nothing that comes and goes can move them during a click. */}
+      {page && (
+        <div className="pages" role="group" aria-label="Pages">
+          <IconButton
+            icon="chevronLeft"
+            label="Previous page"
+            isDisabled={page.index === 0}
+            onClick={() => {
+              void editor.files.goToPage(page.index - 1);
+            }}
+          />
+          <span>
+            Page {String(page.index + 1).padStart(String(page.count).length, FIGURE_SPACE)} of{' '}
+            {page.count}
+          </span>
+          <IconButton
+            icon="chevronRight"
+            label="Next page"
+            isDisabled={page.index === page.count - 1}
+            onClick={() => {
+              void editor.files.goToPage(page.index + 1);
+            }}
+          />
+        </div>
+      )}
       <span title="Size of the picture" data-testid="canvas-size">
         {width} × {height} px
       </span>
@@ -27,29 +55,6 @@ export function StatusBar() {
         testId="pointer"
         text={({ pointer }) => (pointer ? `${pointer.x}, ${pointer.y}` : '')}
       />
-      {page && (
-        <div className="pages" role="group" aria-label="Pages">
-          <IconButton
-            icon="chevronLeft"
-            label="Previous page"
-            isDisabled={page.index === 0}
-            onClick={() => {
-              void editor.files.goToPage(page.index - 1);
-            }}
-          />
-          <span>
-            Page {page.index + 1} of {page.count}
-          </span>
-          <IconButton
-            icon="chevronRight"
-            label="Next page"
-            isDisabled={page.index === page.count - 1}
-            onClick={() => {
-              void editor.files.goToPage(page.index + 1);
-            }}
-          />
-        </div>
-      )}
       <Busy />
       <OfflineNote />
       <div className="zoom" role="group" aria-label="Zoom">

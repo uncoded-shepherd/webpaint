@@ -3,6 +3,7 @@ import { APP_NAME } from '../src/brand.ts';
 import { COMMANDS } from '../src/commands/commands.ts';
 import { RED, WHITE } from './app.ts';
 import { expect, test } from './fixtures.ts';
+import { pdfOfThree } from './pictures.ts';
 
 test('Every command is in the menu bar', async ({ app }) => {
   const { page } = app;
@@ -130,6 +131,38 @@ test('With the options closed, a click with the text tool moves nothing under th
   const field = await page.getByRole('textbox', { name: 'Text', exact: true }).boundingBox();
   expect(Math.abs(field!.x - 900), 'the letters start where the click was').toBeLessThan(40);
 });
+
+for (const width of [1280, 390]) {
+  test(`At ${width} px no button of the status bar moves as the pointer comes and goes`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    await page.setViewportSize({ width, height: 760 });
+    await app.openFile({
+      name: 'three.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfOfThree().bytes,
+    });
+    const bar = page.locator('.status-bar');
+    await expect(bar).toContainText('Page 1 of 3');
+    const places = () =>
+      bar.locator('button').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().x));
+    const right = () => bar.evaluate((it) => [it.scrollWidth, it.clientWidth] as const);
+    await page.mouse.move(width / 2, 5);
+    const before = await places();
+    expect(before, 'pages and zoom').toHaveLength(6);
+    await app.press('m');
+    await app.drag([
+      { x: 20, y: 20 },
+      { x: 90, y: 90 },
+    ]);
+    expect(await places(), 'over the picture, with a selection').toEqual(before);
+    const [content, room] = await right();
+    expect(content, 'nothing sticks out').toBeLessThanOrEqual(room);
+    await page.mouse.move(width / 2, 5);
+    expect(await places(), 'and away again').toEqual(before);
+  });
+}
 
 test('On a phone the text is not typed under the options', async ({ app }) => {
   const { page } = app;
