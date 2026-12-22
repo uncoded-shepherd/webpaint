@@ -30,7 +30,7 @@
     ".json": "application/json",
     ".map": "application/json",
     ".mjs": "text/javascript; charset=utf-8",
-    ".pfb": "application/octet-stream",
+    ".pfb": "application/x-font-type1",
     ".png": "image/png",
     ".svg": "image/svg+xml",
     ".ttf": "font/ttf",

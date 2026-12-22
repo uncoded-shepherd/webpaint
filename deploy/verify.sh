@@ -139,7 +139,7 @@ for call in "POST /" "PUT /$marker.txt" "PATCH /" "DELETE /index.html" "OPTIONS 
   method="${call%% *}"
   path="${call#* }"
   if [[ "$method" == TRACE || "$method" == OPTIONS ]]; then
-    request --request "$method" "$base$path"
+    request --max-time 10 --request "$method" "$base$path"
   else
     request --request "$method" --data-binary "$marker" "$base$path"
   fi
@@ -147,6 +147,8 @@ for call in "POST /" "PUT /$marker.txt" "PATCH /" "DELETE /index.html" "OPTIONS 
     echo "note: $call answered $status"
     if [[ "$method" == OPTIONS ]]; then
       ok # reads nothing and writes nothing
+    elif [[ "$method" == TRACE && "$status" == 000 ]]; then
+      ok # dropped without an answer; the last request below shows the site is up
     elif [[ "$status" == 2?? || "$status" == 000 ]]; then
       fail "$call: status $status"
     else

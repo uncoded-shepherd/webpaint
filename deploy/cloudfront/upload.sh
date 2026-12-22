@@ -17,6 +17,8 @@ upload() { # upload <name>
   cache="$(jq -er --arg path "/$1" '.cacheControl as $c | $c[$path] // (
     [$c | keys[] | select(endswith("/*")) | select(. as $k | $path | startswith($k[:-1]))]
     | max_by(length) | $c[.])' "$policy")"
+  # A missing file can exist a moment later, so its error page is not kept.
+  if [[ "$1" == 404.html ]]; then cache=no-store; fi
   aws s3 cp "$dist/$1" "s3://$bucket/$1" --only-show-errors \
     --content-type "$type" --cache-control "$cache"
 }

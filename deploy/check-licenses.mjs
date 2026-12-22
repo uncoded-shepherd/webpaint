@@ -1,6 +1,6 @@
 // Fails if a package that ships has a license that is not permissive:
 //
-//   pnpm licenses list --prod --json | node deploy/check-licenses.mjs
+//   pnpm -r licenses list --prod --json | node deploy/check-licenses.mjs
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 

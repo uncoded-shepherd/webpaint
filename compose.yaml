@@ -9,12 +9,12 @@ services:
     build: .
     image: ${APP_IMAGE:-paint-local}
     ports:
-      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8080}:8080"
+      - '${APP_BIND:-0.0.0.0}:${APP_PORT:-8080}:8080'
     restart: unless-stopped
     # The server needs none of what is taken away here. Do not add a volume.
     read_only: true
     cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    security_opt: ['no-new-privileges:true']
     pids_limit: 100
     mem_limit: 128m
     memswap_limit: 128m
@@ -23,4 +23,4 @@ services:
       driver: json-file
       options:
         max-size: 10m
-        max-file: "3"
+        max-file: '3'
