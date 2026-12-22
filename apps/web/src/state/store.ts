@@ -1,0 +1,73 @@
+import type {
+  ColourPair,
+  DirtyRect,
+  PaintEngine,
+  Palette,
+  PixelRect,
+  PixelSize,
+  ToolKind,
+  ToolSettings,
+} from '@app/engine';
+
+/**
+ * What the chrome renders from. Immutable: a new object only when a field
+ * really changed, so a stroke in progress, which changes none of them,
+ * re-renders nothing. Pointer position, zoom and the revision are NOT here.
+ */
+export interface AppState {
+  readonly settings: ToolSettings;
+  readonly colours: ColourPair;
+  readonly palette: Palette;
+  readonly canvasSize: PixelSize;
+  readonly undoName: string | null;
+  readonly redoName: string | null;
+  /** A marquee or floating content. */
+  readonly hasSelection: boolean;
+  readonly hasFloating: boolean;
+  readonly hasPendingShape: boolean;
+  readonly nextBadgeNumber: number;
+  readonly hasCloneSource: boolean;
+  readonly isEditingText: boolean;
+  /** The active tool's options panel. */
+  readonly isOptionsOpen: boolean;
+  /** Without an extension. */
+  readonly documentName: string;
+  /** Changed since the last download. */
+  readonly isUnsaved: boolean;
+}
+
+export type DirtyListener = (dirty: PixelRect) => void;
+
+/**
+ * A tiny observable over the engine. Pixel changes go to `onDirty` (the
+ * renderer); everything the chrome shows goes through `subscribe`/`getState`,
+ * made for `useSyncExternalStore`.
+ *
+ * The rule for callers: every engine call that can change something is followed
+ * by exactly one note. `store.noteChange(engine.continueStroke(p))`.
+ */
+export interface EditorStore {
+  readonly engine: PaintEngine;
+  /** Grows on every pixel change. Read it, do not render from it. */
+  readonly revision: number;
+
+  getState(): AppState;
+  subscribe(listener: () => void): () => void;
+  onDirty(listener: DirtyListener): () => void;
+
+  /** The artwork may have changed: repaint `dirty` and mark the document unsaved. */
+  noteChange(dirty: DirtyRect): void;
+  /** Only the view changed (a marquee, a highlight): repaint, nothing to save. */
+  noteVisualChange(dirty: DirtyRect): void;
+
+  /** Arm a tool; pressing the armed one again toggles its options. */
+  selectTool(tool: ToolKind): void;
+  updateSettings(patch: Partial<ToolSettings>): void;
+  setColours(colours: ColourPair): void;
+  setPalette(palette: Palette): void;
+  setEditingText(isEditing: boolean): void;
+  setDocumentName(name: string): void;
+  setOptionsOpen(isOpen: boolean): void;
+  /** Call after a download went out. */
+  markSaved(): void;
+}

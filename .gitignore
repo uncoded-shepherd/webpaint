@@ -5,3 +5,8 @@ dist/
 apps/web/dist/
 server/dist/
 .env
+test-results/
+playwright-report/
+blob-report/
+*.tsbuildinfo
+dist-test/

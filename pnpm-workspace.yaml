@@ -1,0 +1,11 @@
+packages:
+  - packages/*
+  - apps/*
+saveExact: true
+# No package may run an install script. A package that truly needs one is named
+# here, with the reason next to it.
+onlyBuiltDependencies: []
+strictDepBuilds: false
+# A release has to be three days old before it can enter the lockfile.
+minimumReleaseAge: 4320
+minimumReleaseAgeStrict: true

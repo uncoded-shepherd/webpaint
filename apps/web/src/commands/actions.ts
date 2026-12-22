@@ -1,0 +1,66 @@
+import type { ExportFormat } from '@app/codecs';
+
+// What a command may ask for beyond the engine and the store. Each interface is
+// implemented by the folder that owns the job, and handed to the commands by
+// App. A command never reaches into a component or a module directly.
+
+/** io/ : opening, saving, exporting. */
+export interface FileActions {
+  newDocument(): void;
+  open(): void;
+  /** Downloads the document. */
+  save(): Promise<void>;
+  /** Downloads the image. */
+  exportImage(options: ExportRequest): Promise<void>;
+  print(): void;
+  share(): Promise<void>;
+  captureScreen(): Promise<void>;
+}
+
+export interface ExportRequest {
+  readonly format: ExportFormat;
+  /** 1 is the size it is. */
+  readonly scale: number;
+  readonly quality: number;
+}
+
+/** io/clipboard.ts */
+export interface ClipboardActions {
+  copy(): Promise<void>;
+  cut(): Promise<void>;
+  copyWholeImage(): Promise<void>;
+  /** From the menu; `Mod+V` arrives as a paste event instead. */
+  paste(options: { readonly growToFit: boolean }): Promise<void>;
+}
+
+/** canvas/ : zoom, scroll and what is drawn over the picture. */
+export interface ViewActions {
+  zoomIn(): void;
+  zoomOut(): void;
+  zoomToActualSize(): void;
+  zoomToFit(): void;
+}
+
+/** text/ : the live text session. */
+export interface TextActions {
+  /** Lands an open session. False when it could not, and the command must stop. */
+  finishEditing(): boolean;
+}
+
+export type DialogName =
+  'imageSize' | 'rotate' | 'export' | 'signature' | 'colorPicker' | 'shortcuts' | 'about';
+
+/** chrome/ : dialogs and messages. */
+export interface DialogActions {
+  show(dialog: DialogName): void;
+  /** Tell the user something did not work, and what to do about it. */
+  report(message: string, recovery?: string): void;
+}
+
+export interface AppActions {
+  readonly files: FileActions;
+  readonly clipboard: ClipboardActions;
+  readonly view: ViewActions;
+  readonly text: TextActions;
+  readonly dialogs: DialogActions;
+}

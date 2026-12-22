@@ -1,0 +1,10 @@
+node_modules
+dist
+reference
+pnpm-lock.yaml
+*.md
+server
+deploy
+test-results
+playwright-report
+dist-test
