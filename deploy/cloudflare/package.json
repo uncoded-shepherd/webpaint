@@ -1,0 +1,8 @@
+{
+  "name": "cloudflare-deploy",
+  "private": true,
+  "description": "The Cloudflare upload tool, locked. Used by the release workflow only; not part of the app.",
+  "dependencies": {
+    "wrangler": "4.176.0"
+  }
+}

@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { isAllowed } from './check-licenses.mjs';
 import { cloudFrontPolicy, fillTemplate, pagesHeaders, policy } from './generate.mjs';
 import { checkHtml, packageDist } from './package-dist.mjs';
 
@@ -184,4 +185,13 @@ test('HTML that the policy would break is refused', () => {
     assert.throws(() => checkHtml('index.html', html), undefined, html);
   }
   checkHtml('index.html', '<!-- <script>x</script> --><script type="module" crossorigin src="./a.js"></script>\n<link rel="stylesheet" href="./a.css">');
+});
+
+test('only permissive licenses pass', () => {
+  for (const good of ['MIT', 'Apache-2.0', '(MIT OR GPL-3.0-only)', 'MIT AND ISC']) {
+    assert.equal(isAllowed(good), true, good);
+  }
+  for (const bad of ['GPL-3.0', 'MIT AND GPL-3.0', 'Unknown', '', 'SEE LICENSE', '(MIT AND (GPL-3.0 OR ISC))']) {
+    assert.equal(isAllowed(bad), false, bad);
+  }
 });
