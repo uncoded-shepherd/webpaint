@@ -1260,6 +1260,14 @@ input[aria-invalid='true'] {
   }
 }
 
+/* Fingers only: nobody to press the keys. */
+@media (hover: none) and (pointer: coarse) {
+  .menu-item kbd,
+  .selection-bar kbd {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .swatch,
   .icon-button,

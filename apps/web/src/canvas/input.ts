@@ -319,8 +319,7 @@ export class PointerInput {
     }
     if (!options.text.finishEditing()) return;
     view.focus();
-    if (tool === 'text') store.setOptionsOpen(true);
-    else store.tuckOptions();
+    store.tuckOptions();
     view.setPointer(at);
 
     // Alt samples with any tool. Instant Alpha has its own use for it.

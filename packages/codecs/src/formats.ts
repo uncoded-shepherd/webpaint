@@ -44,6 +44,11 @@ export const FORMAT_INFO: Readonly<Record<ExportFormat, FormatInfo>> = {
 
 /** Legal sides for an ICO. */
 export const ICON_SIZES = [16, 32, 48, 64, 128, 256] as const;
+/** The side of the icon that a picture of this size becomes. */
+export function iconSide({ width, height }: { width: number; height: number }): number {
+  const longest = Math.max(width, height);
+  return ICON_SIZES.findLast((size) => size <= longest) ?? ICON_SIZES[0];
+}
 
 export interface EncodeOptions {
   /** 0-1, for the formats with a quality. */

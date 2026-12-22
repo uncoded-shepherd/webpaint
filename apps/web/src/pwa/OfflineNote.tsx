@@ -15,7 +15,10 @@ export function OfflineNote({ offline = theOne }: { readonly offline?: Offline }
   );
   const isUnsaved = useAppState((state) => state.isUnsaved);
   return (
-    <span className="offline-note" role="status">
+    <span
+      className={status === 'ready' && !hasUpdate ? 'offline-note is-ready' : 'offline-note'}
+      role="status"
+    >
       {hasUpdate ? (
         isUnsaved ? (
           'New version: save, then reload'
