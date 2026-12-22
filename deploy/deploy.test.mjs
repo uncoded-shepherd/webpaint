@@ -262,9 +262,34 @@ test('the package manager is pinned by its hash', () => {
 test('a release runs every browser test that a pull request runs', () => {
   const release = read('../.github/workflows/release.yml');
   const verify = release.slice(release.indexOf('\n  verify:'), release.indexOf('\n  build:'));
-  for (const run of ['pnpm test:e2e', 'pnpm exec playwright test --config packages/codecs/e2e/playwright.config.ts']) {
+  for (const run of [
+    'pnpm test:e2e',
+    'pnpm exec playwright test --config packages/codecs/e2e/playwright.config.ts',
+    'node apps/web/e2e/offline/prepare.mjs && apps/web/e2e/offline/compile.sh',
+    'pnpm exec playwright test --config apps/web/e2e/offline/playwright.config.ts',
+  ]) {
     assert.ok(read('../.github/workflows/ci.yml').includes(run), run);
     assert.match(verify, new RegExp(`run: ${run.replace(/[.]/g, '\\.')}$`, 'm'), run);
+  }
+});
+
+test('the image is tested wherever it is built, with node there first', () => {
+  for (const [file, job] of [['ci.yml', 'image'], ['release.yml', 'container']]) {
+    const flow = read(`../.github/workflows/${file}`);
+    const steps = flow.slice(flow.indexOf(`\n  ${job}:\n`));
+    const node = steps.indexOf('uses: actions/setup-node@');
+    const check = steps.indexOf('deploy/container-test.sh app:test ');
+    assert.ok(node > 0 && check > node, file);
+  }
+});
+
+test('every action is pinned by its hash', () => {
+  for (const file of ['ci.yml', 'release.yml']) {
+    const uses = [...read(`../.github/workflows/${file}`).matchAll(/uses: (\S+)(.*)/g)];
+    assert.ok(uses.length > 5, file);
+    for (const [, action, note] of uses) {
+      assert.match(`${action}${note}`, /^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d/, file);
+    }
   }
 });
 

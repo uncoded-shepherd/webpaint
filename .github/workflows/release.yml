@@ -76,7 +76,7 @@ jobs:
     name: Verify
     needs: guard
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     permissions: { contents: read }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,6 +97,10 @@ jobs:
       - run: pnpm test:e2e
       - name: Codecs in the browsers
         run: pnpm exec playwright test --config packages/codecs/e2e/playwright.config.ts
+      - name: Production builds in the real server
+        run: node apps/web/e2e/offline/prepare.mjs && apps/web/e2e/offline/compile.sh
+      - name: Offline use
+        run: pnpm exec playwright test --config apps/web/e2e/offline/playwright.config.ts
       - name: Deployment files
         run: node deploy/generate.mjs --check && node --test deploy/*.test.mjs
       - name: Server
@@ -169,12 +173,13 @@ jobs:
             --label "org.opencontainers.image.licenses=MIT" \
             --output type=oci,dest=image/image.tar .
           skopeo copy --override-arch amd64 oci-archive:image/image.tar docker-daemon:app:test
-      - name: Test the image
-        run: deploy/container-test.sh app:test release/dist-manifest.txt
+      # Before the image test, whose load test runs in it.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
+      - name: Test the image
+        run: deploy/container-test.sh app:test release/dist-manifest.txt
       - name: Use the app in a browser
         run: |
           set -euo pipefail
