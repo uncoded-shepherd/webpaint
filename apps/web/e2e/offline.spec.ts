@@ -65,10 +65,16 @@ async function goOnline(context: BrowserContext, site: Site, build: Build) {
 }
 
 /** Bytes of the kept files, hashed again here, by cache and path. */
-const kept = (page: Page): Promise<Record<string, Record<string, string>>> =>
-  page.evaluate(async () => {
+const kept = (page: Page, isQuiet = false): Promise<Record<string, Record<string, string>>> =>
+  page.evaluate(async (isQuiet) => {
     const result: Record<string, Record<string, string>> = {};
-    for (const name of await caches.keys()) {
+    const names = await caches.keys();
+    // The app tries a failed update again by itself. A look at its files in the middle of
+    // that would bring back what is about to be deleted.
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (isQuiet && registration?.installing) throw new Error('A version is being installed.');
+    for (const name of names) {
+      if (!(await caches.has(name))) continue;
       const files: Record<string, string> = (result[name] = {});
       const cache = await caches.open(name);
       for (const request of await cache.keys()) {
@@ -80,7 +86,7 @@ const kept = (page: Page): Promise<Record<string, Record<string, string>>> =>
       }
     }
     return result;
-  });
+  }, isQuiet);
 /** What the cache of a build must hold: all it ships, the page under the folder's name. */
 function wholeBuild(build: Build): Record<string, string> {
   const files = Object.fromEntries(filesOf(build));
@@ -91,7 +97,7 @@ function wholeBuild(build: Build): Record<string, string> {
 }
 async function expectOnly(page: Page, build: Build): Promise<void> {
   await expect(async () => {
-    const caches = Object.values(await kept(page));
+    const caches = Object.values(await kept(page, true));
     expect(caches).toHaveLength(1);
     expect(caches[0]).toEqual(wholeBuild(build));
   }).toPass({ timeout: 30_000 });
@@ -688,22 +694,38 @@ test.describe('A new version', () => {
       site,
       mayFail,
     }) => {
+      test.slow();
       await visit(page, site);
       mayFail.now = true;
       await site.serve(build);
       site.served.length = 0;
       await open(page, site.url);
-      await expect(async () => {
-        expect(site.served.some(({ path }) => path === '/sw.js')).toBe(true);
-        expect(
-          await page.evaluate(async () => {
-            const { installing, waiting } = (await navigator.serviceWorker.getRegistration())!;
-            return installing === null && waiting === null;
-          }),
-        ).toBe(true);
-      }).toPass();
+      const failed = () =>
+        expect(async () => {
+          expect(site.served.some(({ path }) => path === '/sw.js')).toBe(true);
+          expect(
+            await page.evaluate(async () => {
+              const { installing, waiting } = (await navigator.serviceWorker.getRegistration())!;
+              return installing === null && waiting === null;
+            }),
+          ).toBe(true);
+        }).toPass();
+      await failed();
       await page.waitForTimeout(1000);
       await expect(updateButton(page)).toHaveCount(0);
+      // Once can be a server in the middle of a change. The app looks again by itself, and
+      // what fails twice is said. The browser may have been first, before the app listened.
+      const again = page.getByRole('button', { name: 'Update failed: try again' });
+      await expect(again).toHaveCount(0);
+      await page.evaluate(async () => {
+        const registration = (await navigator.serviceWorker.getRegistration())!;
+        await registration.update().catch(() => undefined);
+      });
+      await expect(again).toBeVisible({ timeout: 40_000 });
+      site.served.length = 0;
+      await again.click();
+      // A look at the caches in the middle of it would bring the lost one back.
+      await failed();
       await expectOnly(page, 'one');
       await goOffline(context, site, mayFail);
       await open(page, site.url);
