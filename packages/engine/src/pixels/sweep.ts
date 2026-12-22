@@ -6,8 +6,11 @@ import type { PixelPoint, PixelRect } from './geometry.ts';
 import { EMPTY_RECT } from './geometry.ts';
 
 export interface Tip {
-  /** `soft` fades from near its middle. `rimmed` is round, and only its last pixel fades. */
-  readonly shape: 'round' | 'square' | 'soft' | 'rimmed';
+  /**
+   * `soft` fades from near its middle. `rimmed` is round, and only its last pixel
+   * fades. `slash` and `backslash` are thin nibs held at 45 degrees.
+   */
+  readonly shape: 'round' | 'square' | 'soft' | 'rimmed' | 'slash' | 'backslash';
   readonly size: number;
   /** Full coverage or none, for pixel art. A tip that fades is never hard. */
   readonly isHard: boolean;
@@ -42,7 +45,21 @@ export class Extent {
 }
 
 /** A hard round tip leaves its corners out as `Brush` does, or 3 px would be a square. */
-const hardLimit = ({ shape, size }: Tip): number => (shape === 'square' || size < 2 ? 0.5 : 0.75);
+const hardLimit = ({ shape, size }: Tip): number => (shape !== 'round' || size < 2 ? 0.5 : 0.75);
+
+/**
+ * A slanted nib of a size fills the box of that size from corner to corner: from its
+ * middle to one end, and how thick it is. Never under a pixel, or a line drawn along
+ * the nib would have holes.
+ */
+export function slantedNib(
+  shape: 'slash' | 'backslash',
+  size: number,
+): { readonly end: PixelPoint; readonly thickness: number } {
+  const thickness = Math.max(1, size / 8);
+  const reach = (size - thickness) / 2;
+  return { end: { x: reach, y: shape === 'slash' ? -reach : reach }, thickness };
+}
 
 /** The part of a soft tip's radius that covers in full, squared. */
 const SOFT_CORE = 0.0625;
@@ -56,6 +73,50 @@ export function softCoverage(part: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** From a point to the line from (ax, ay) along (vx, vy), squared. */
+function squaredToLine(
+  qx: number,
+  qy: number,
+  ax: number,
+  ay: number,
+  vx: number,
+  vy: number,
+): number {
+  const px = qx - ax;
+  const py = qy - ay;
+  const t = Math.min(1, Math.max(0, (px * vx + py * vy) / (vx * vx + vy * vy || 1)));
+  const dx = px - t * vx;
+  const dy = py - t * vy;
+  return dx * dx + dy * dy;
+}
+
+/**
+ * From a point to what a slanted nib sweeps, squared: the nib from (-ex, -ey) to
+ * (ex, ey), moved along (vx, vy). 0 inside. Moved along itself, or not at all, the
+ * nib sweeps only a line, and its sides are all there is.
+ */
+function squaredToParallelogram(
+  qx: number,
+  qy: number,
+  vx: number,
+  vy: number,
+  ex: number,
+  ey: number,
+): number {
+  const area = vx * ey - vy * ex;
+  if (Math.abs(area) > 1e-9) {
+    const along = (qx * ey - qy * ex) / area;
+    const across = (vx * qy - vy * qx) / area;
+    if (along >= 0 && along <= 1 && across >= -1 && across <= 1) return 0;
+  }
+  return Math.min(
+    squaredToLine(qx, qy, -ex, -ey, vx, vy),
+    squaredToLine(qx, qy, ex, ey, vx, vy),
+    squaredToLine(qx, qy, -ex, -ey, 2 * ex, 2 * ey),
+    squaredToLine(qx, qy, vx - ex, vy - ey, 2 * ex, 2 * ey),
+  );
+}
+
 /**
  * Raise the map to the coverage of a tip moved from `a` to `b`, and return what
  * rose. Each pixel keeps the highest value it has had, so short pieces laid end to
@@ -65,11 +126,13 @@ export function softCoverage(part: number): number {
 export function sweepTip(map: CoverageMap, tip: Tip, a: PixelPoint, b: PixelPoint): PixelRect {
   const { values, width, height } = map;
   const half = tip.size / 2;
-  const limit =
-    tip.isHard && (tip.shape === 'round' || tip.shape === 'square') ? hardLimit(tip) : 0;
+  const canBeHard = tip.shape !== 'soft' && tip.shape !== 'rimmed';
+  const limit = tip.isHard && canBeHard ? hardLimit(tip) : 0;
+  const nib =
+    tip.shape === 'slash' || tip.shape === 'backslash' ? slantedNib(tip.shape, tip.size) : null;
   // The distance at which half a pixel is covered.
   const isRimmed = tip.shape === 'rimmed' ? tip.size > 1 : tip.shape === 'soft' && tip.size === 3;
-  const edge = isRimmed ? half - 0.5 : half;
+  const edge = nib ? nib.thickness / 2 : isRimmed ? half - 0.5 : half;
   // A smaller tip has no room to fade in: a slanted line would come out as beads.
   const isSoft = tip.shape === 'soft' && tip.size > 3;
   const area = half * half;
@@ -83,11 +146,16 @@ export function sweepTip(map: CoverageMap, tip: Tip, a: PixelPoint, b: PixelPoin
   const length = Math.sqrt(vx * vx + vy * vy);
   // Two pixels are too few for a circle: a dot of four grey pixels is no dot.
   const isSquare =
-    tip.shape === 'square' || (tip.shape !== 'rimmed' && tip.size === 2 && length === 0);
+    tip.shape === 'square' ||
+    (tip.shape !== 'rimmed' && nib === null && tip.size === 2 && length === 0);
   const ux = length > 0 ? vx / length : 0;
   const uy = length > 0 ? vy / length : 0;
   // How far the swept shape reaches to either side of the line.
-  const side = isSquare && length > 0 ? half * (Math.abs(ux) + Math.abs(uy)) : edge;
+  const side = nib
+    ? Math.abs(nib.end.x * uy - nib.end.y * ux) + edge
+    : isSquare && length > 0
+      ? half * (Math.abs(ux) + Math.abs(uy))
+      : edge;
 
   const top = Math.max(0, Math.ceil(ay + Math.min(0, vy) - half - 0.5));
   const bottom = Math.min(height - 1, Math.floor(ay + Math.max(0, vy) + half + 0.5));
@@ -117,7 +185,11 @@ export function sweepTip(map: CoverageMap, tip: Tip, a: PixelPoint, b: PixelPoin
       if (old === 255) continue;
       const qx = x - ax;
       let coverage: number;
-      if (isSquare) {
+      if (nib) {
+        const squared = squaredToParallelogram(qx, qy, vx, vy, nib.end.x, nib.end.y);
+        if (squared >= outer) continue;
+        coverage = squared <= inner ? 1 : edge + 0.5 - Math.sqrt(squared);
+      } else if (isSquare) {
         // Where the tip is nearest: there its leading corner points at the pixel.
         let along = 0;
         if (length > 0) {

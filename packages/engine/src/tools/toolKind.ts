@@ -5,6 +5,7 @@ import { roundAway } from '../pixels/numbers.ts';
 export const TOOL_KINDS = [
   'pencil',
   'brush',
+  'spray',
   'highlighter',
   'eraser',
   'clone',
@@ -26,6 +27,8 @@ export interface ToolInfo {
   readonly shortcut: string;
   /** One line of help, where the name alone does not say what to do. */
   readonly tip?: string;
+  /** What else its options hold, where the button cannot show it. Marked on the rail. */
+  readonly choices?: string;
   /** Paints as the pointer moves. */
   readonly isFreehand?: true;
   /** Drags a box and rewrites the pixels in or around it. */
@@ -39,10 +42,27 @@ export interface ToolInfo {
 }
 
 export const TOOL_INFO: Readonly<Record<ToolKind, ToolInfo>> = {
-  pencil: { displayName: 'Pencil', shortcut: 'p', isFreehand: true, showsBrushPreview: true },
+  pencil: {
+    displayName: 'Pencil',
+    shortcut: 'p',
+    tip: 'Hard pixels, 1 wide unless you choose more',
+    choices: 'Tips: round, square, calligraphy',
+    isFreehand: true,
+    usesBrushSize: true,
+    showsBrushPreview: true,
+  },
   brush: {
     displayName: 'Brush',
     shortcut: 'b',
+    choices: 'Tips: round, square, soft, calligraphy',
+    isFreehand: true,
+    usesBrushSize: true,
+    showsBrushPreview: true,
+  },
+  spray: {
+    displayName: 'Spray can',
+    shortcut: 'y',
+    tip: 'Hold still and it goes on spraying',
     isFreehand: true,
     usesBrushSize: true,
     showsBrushPreview: true,
@@ -51,6 +71,7 @@ export const TOOL_INFO: Readonly<Record<ToolKind, ToolInfo>> = {
     displayName: 'Highlighter',
     shortcut: 'h',
     tip: 'Keeps its own ink, and one stroke never darkens where it overlaps',
+    choices: 'Inks: yellow, green, pink, blue, Color 1',
     isFreehand: true,
     usesBrushSize: true,
     showsBrushPreview: true,
@@ -66,11 +87,18 @@ export const TOOL_INFO: Readonly<Record<ToolKind, ToolInfo>> = {
     displayName: 'Clone',
     shortcut: 'c',
     tip: 'Click a part that is intact, then drag over the part that is missing',
+    choices: 'Also: Soften (F)',
     isFreehand: true,
     usesBrushSize: true,
     showsBrushPreview: true,
   },
-  shape: { displayName: 'Shape', shortcut: 'u', usesBrushSize: true, showsBrushPreview: true },
+  shape: {
+    displayName: 'Shapes',
+    shortcut: 'u',
+    choices: '15 shapes: lines, boxes, ovals, stars, a speech bubble and more',
+    usesBrushSize: true,
+    showsBrushPreview: true,
+  },
   text: { displayName: 'Text', shortcut: 't' },
   badge: {
     displayName: 'Step badge',
@@ -93,7 +121,8 @@ export const TOOL_INFO: Readonly<Record<ToolKind, ToolInfo>> = {
   select: {
     displayName: 'Select',
     shortcut: 'm',
-    tip: 'Drag a marquee. Rectangle, ellipse, lasso or Instant Alpha in the options',
+    tip: 'Drag a marquee',
+    choices: 'Modes: rectangle, ellipse, lasso, Magic wand',
   },
   pixelate: {
     displayName: 'Pixelate',
@@ -109,9 +138,12 @@ export const TOOL_INFO: Readonly<Record<ToolKind, ToolInfo>> = {
   },
 };
 
-/** The rail, in order: Draw, Insert, Select and effects. Never more than 5 in a group. */
+/**
+ * The rail, in order: Draw, Insert, Select and effects. The rail puts an Arrow button
+ * beside Shapes. Never more than 6 buttons in a group, which is three rows of two.
+ */
 export const TOOL_GROUPS: readonly (readonly ToolKind[])[] = [
-  ['pencil', 'brush', 'highlighter', 'eraser', 'clone'],
+  ['pencil', 'brush', 'spray', 'highlighter', 'eraser', 'clone'],
   ['shape', 'text', 'badge', 'fill', 'eyedropper'],
   ['select', 'pixelate', 'spotlight'],
 ];
@@ -123,10 +155,10 @@ export const isRegionDrag = (tool: ToolKind): boolean =>
 export const SELECTION_KINDS = ['rectangle', 'ellipse', 'lasso', 'instantAlpha'] as const;
 export type SelectionKind = (typeof SELECTION_KINDS)[number];
 export const SELECTION_NAMES: Readonly<Record<SelectionKind, string>> = {
-  rectangle: 'Rectangular selection',
-  ellipse: 'Elliptical selection',
-  lasso: 'Lasso selection',
-  instantAlpha: 'Instant Alpha',
+  rectangle: 'Rectangle',
+  ellipse: 'Ellipse',
+  lasso: 'Lasso',
+  instantAlpha: 'Magic wand',
 };
 
 export const SHAPE_KINDS = [

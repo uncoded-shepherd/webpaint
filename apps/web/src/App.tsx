@@ -7,6 +7,7 @@ import { DialogHost } from './chrome/DialogHost.tsx';
 import { MenuBar } from './chrome/MenuBar.tsx';
 import { SelectionBar } from './chrome/SelectionBar.tsx';
 import { StatusBar } from './chrome/StatusBar.tsx';
+import { ToolNote } from './chrome/ToolNote.tsx';
 import { ToolOptions } from './chrome/ToolOptions.tsx';
 import { ToolRail } from './chrome/ToolRail.tsx';
 import { useEditor } from './editor.ts';
@@ -34,6 +35,7 @@ export function App() {
       <div className="stage">
         <Canvas />
         <SelectionBar />
+        <ToolNote />
       </div>
       <StatusBar />
       <ContextMenu />

@@ -127,9 +127,13 @@ test('Hard edges are offered where they apply, and leave no half tones', async (
   expect(await tonesOf(200), 'smooth').toBeGreaterThan(2);
   await hard.check();
   expect(await tonesOf(300), 'hard').toBe(2);
-  for (const tip of ['Soft', 'Spray']) {
-    await options.getByRole('radio', { name: tip }).check();
-    await expect(hard, `${tip} has no hard edge`).toBeHidden();
+  await options.getByRole('radio', { name: 'Calligraphy, leaning right' }).check();
+  await expect(hard).toBeChecked();
+  await options.getByRole('radio', { name: 'Soft' }).check();
+  await expect(hard, 'Soft has no hard edge').toBeHidden();
+  for (const key of ['p', 'y']) {
+    await app.press(key);
+    await expect(hard, 'always hard, or a cloud of dots').toBeHidden();
   }
   for (const key of ['e', 'h', 'u']) {
     await app.press(key);

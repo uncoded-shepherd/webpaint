@@ -1,5 +1,5 @@
 import type { PixelPoint, PointerButton, RectHandle } from '@app/engine';
-import { handleAt, isSpraying, rectContains, unionDirty } from '@app/engine';
+import { handleAt, rectContains, unionDirty } from '@app/engine';
 import type { CanvasView, CanvasViewOptions } from './canvasView.ts';
 
 type Mode =
@@ -352,7 +352,7 @@ export class PointerInput {
       view.commit(engine.closePolygon());
     }
     this.mode = { kind: 'stroke' };
-    if (isSpraying(engine.settings)) this.startSpraying();
+    if (tool === 'spray') this.startSpraying();
     this.showCursor();
   }
 
@@ -373,7 +373,7 @@ export class PointerInput {
     if (engine.isMovingContent || engine.resizingHandle) this.showCursor();
   }
 
-  // The airbrush keeps working while the pointer is still. That needs a clock,
+  // The spray can keeps working while the pointer is still. That needs a clock,
   // and the engine has none.
 
   private startSpraying(): void {

@@ -1,40 +1,80 @@
-import type { PaintColour, PointerButton, ToolKind } from '@app/engine';
+import type { PaintColour, PointerButton, ToolKind, ToolSettings } from '@app/engine';
 import { TOOL_GROUPS, TOOL_INFO, colourToHex, leadingColumnPairs } from '@app/engine';
+import type { Command } from '../commands/command.ts';
 import { commandById } from '../commands/commands.ts';
 import { useEditor } from '../editor.ts';
 import { useAppState } from '../state/storeContext.ts';
 import { IconButton } from './controls.tsx';
 import type { IconName } from './icons.tsx';
 
+interface RailButton {
+  readonly key: string;
+  readonly label: string;
+  readonly hint: string;
+  /** Its options hold more than the button shows: it gets the corner mark. */
+  readonly hasChoices: boolean;
+  readonly command: Command;
+  icon(settings: ToolSettings): IconName;
+  isArmed(settings: ToolSettings): boolean;
+}
+
+function buttonOf(kind: ToolKind): RailButton {
+  const { displayName, shortcut, tip, choices } = TOOL_INFO[kind];
+  return {
+    key: kind,
+    label: displayName,
+    hint: [shortcut.toUpperCase(), tip, choices].filter(Boolean).join('. '),
+    hasChoices: choices !== undefined,
+    command: commandById(`tools.${kind}`),
+    icon: ({ cloneMode }) => (kind === 'clone' && cloneMode === 'soften' ? 'soften' : kind),
+    isArmed: ({ tool, shapeKind }) => tool === kind && !(kind === 'shape' && shapeKind === 'arrow'),
+  };
+}
+
+/** The one shape a screenshot needs all the time. A button, not a tool: it arms Shapes with it. */
+const ARROW: RailButton = {
+  key: 'arrow',
+  label: 'Arrow',
+  hint: 'A',
+  hasChoices: false,
+  command: commandById('shape.arrow'),
+  icon: () => 'arrow',
+  isArmed: ({ tool, shapeKind }) => tool === 'shape' && shapeKind === 'arrow',
+};
+
+const RAIL: readonly (readonly RailButton[])[] = TOOL_GROUPS.map((group) =>
+  group.flatMap((kind) => (kind === 'shape' ? [buttonOf(kind), ARROW] : [buttonOf(kind)])),
+);
+
 export function ToolRail() {
   const editor = useEditor();
   const edge = useAppState((state) => state.railEdge);
-  const tool = useAppState((state) => state.settings.tool);
-  const shapeKind = useAppState((state) => state.settings.shapeKind);
-  const cloneMode = useAppState((state) => state.settings.cloneMode);
+  const settings = useAppState((state) => state.settings);
   const isOptionsOpen = useAppState((state) => state.isOptionsOpen);
-
-  const iconOf = (kind: ToolKind): IconName =>
-    kind === 'shape' ? shapeKind : kind === 'clone' && cloneMode === 'soften' ? 'soften' : kind;
 
   return (
     <div className="rail" data-edge={edge}>
       <div className="tools" role="toolbar" aria-label="Tools" aria-orientation="vertical">
-        {TOOL_GROUPS.map((group) => (
-          <div key={group[0]} className="tool-group">
-            {group.map((kind) => {
-              const { displayName, shortcut, tip } = TOOL_INFO[kind];
+        {RAIL.map((group) => (
+          <div key={group[0]!.key} className="tool-group">
+            {group.map(({ key, label, hint, hasChoices, command, icon, isArmed }) => {
+              const isPressed = isArmed(settings);
+              const classes = [
+                'tool',
+                hasChoices && 'has-choices',
+                isPressed && isOptionsOpen && 'is-open',
+              ];
               return (
                 <IconButton
-                  key={kind}
-                  icon={iconOf(kind)}
-                  label={displayName}
-                  hint={`${shortcut.toUpperCase()}${tip ? `. ${tip}` : ''}`}
-                  isPressed={tool === kind}
-                  className={tool === kind && isOptionsOpen ? 'tool is-open' : 'tool'}
+                  key={key}
+                  icon={icon(settings)}
+                  label={label}
+                  hint={hint}
+                  isPressed={isPressed}
+                  className={classes.filter(Boolean).join(' ')}
                   onClick={() => {
-                    if (tool === kind) editor.store.setOptionsOpen(!isOptionsOpen);
-                    else editor.run(commandById(`tools.${kind}`));
+                    if (isPressed) editor.store.setOptionsOpen(!isOptionsOpen);
+                    else editor.run(command);
                   }}
                 />
               );
