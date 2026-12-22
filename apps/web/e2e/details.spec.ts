@@ -1,4 +1,4 @@
-import { BLACK, WHITE } from './app.ts';
+import { BLACK, WHITE, pickKind } from './app.ts';
 import { expect, test } from './fixtures.ts';
 import { decoded } from './pictures.ts';
 
@@ -67,7 +67,9 @@ test('Every control can be reached by Tab, and shows that it was', async ({ app,
     const all = await page.evaluate(() => {
       const root = document.querySelector('dialog[open]') ?? document;
       for (const old of document.querySelectorAll('[data-stop]')) old.removeAttribute('data-stop');
-      const found = [...root.querySelectorAll<HTMLElement>('button, input, [tabindex]')].filter(
+      const found = [
+        ...root.querySelectorAll<HTMLElement>('button, input, select, [tabindex]'),
+      ].filter(
         (element) =>
           element.tabIndex >= 0 &&
           !element.matches(':disabled') &&
@@ -100,7 +102,9 @@ test('Every control can be reached by Tab, and shows that it was', async ({ app,
         const own = getComputedStyle(element);
         // A radio button is invisible, and the label round it wears the ring.
         const round = element.parentElement ? getComputedStyle(element.parentElement) : own;
-        const hasRing = [own, round, getComputedStyle(element, '::after')].some(
+        // The name in the Save dialog shares its frame with the ending.
+        const frame = getComputedStyle(element.closest('.file-name') ?? element);
+        const hasRing = [own, round, frame, getComputedStyle(element, '::after')].some(
           ({ outlineStyle, outlineWidth }) =>
             outlineStyle !== 'none' && parseFloat(outlineWidth) >= 2,
         );
@@ -242,9 +246,9 @@ test('Quality makes a smaller file, and BMP puts Color 2 under what is clear', a
   const jpeg = (quality: string) =>
     app.download(async () => {
       await app.press('ControlOrMeta+Shift+e');
-      await page.getByRole('radio', { name: 'JPEG', exact: true }).click();
+      await pickKind(page.getByRole('dialog'), 'JPEG');
       await page.getByRole('slider', { name: 'Quality' }).fill(quality);
-      await page.getByRole('button', { name: 'Download JPEG' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
     });
   const [fine, coarse] = [await jpeg('100'), await jpeg('10')];
   expect(coarse.bytes.length).toBeLessThan(fine.bytes.length / 2);
@@ -252,7 +256,7 @@ test('Quality makes a smaller file, and BMP puts Color 2 under what is clear', a
   await app.press('ControlOrMeta+a');
   await app.menu('Edit', 'Make transparent');
   await page.getByRole('button', { name: '#0000ff' }).click({ button: 'right' });
-  const bmp = await app.export('BMP');
+  const bmp = await app.save('BMP');
   const { pixels } = await decoded(page, bmp.bytes, 'image/bmp', [[30, 30]]);
   expect(pixels[0]).toEqual([0, 0, 255, 255]);
 });
@@ -283,11 +287,11 @@ test('The color panel mixes a color with the pointer and the keys, and has alpha
   await expect(page.locator('.picker').getByRole('group', { name: /Recent/ })).toBeVisible();
 });
 
-test('The export dialog says how large an icon will be', async ({ app }) => {
+test('The Save dialog says how large an icon will be', async ({ app }) => {
   const { page } = app;
   await app.press('ControlOrMeta+Shift+e');
-  const dialog = page.getByRole('dialog', { name: 'Export' });
+  const dialog = page.getByRole('dialog', { name: 'Save' });
   await expect(dialog.getByText('1280 × 800 px')).toBeVisible();
-  await dialog.getByRole('radio', { name: 'ICO', exact: true }).check();
+  await pickKind(dialog, 'ICO');
   await expect(dialog.getByText('256 × 256 px')).toBeVisible();
 });

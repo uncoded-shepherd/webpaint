@@ -5,7 +5,7 @@
  */
 export const APP_NAME = 'webpaint';
 
-/** What Save downloads, with the dot. */
+/** The ending of a project, with the dot. */
 export const DOCUMENT_EXTENSION = `.${APP_NAME}`;
 export const DOCUMENT_MIME_TYPE = `application/x-${APP_NAME}+zip`;
 

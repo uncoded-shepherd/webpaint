@@ -78,7 +78,7 @@ test('One undo brings back the text that Escape threw away', async ({ app }) => 
   expect(await app.undoDepth()).toBe(steps);
 });
 
-test('After an export the words say what only a save keeps', async ({ app }) => {
+test('After a flattened copy the words say what only a project keeps', async ({ app }) => {
   const { page } = app;
   const mark = page.locator('.unsaved');
   await app.press('ControlOrMeta+0');
@@ -87,10 +87,10 @@ test('After an export the words say what only a save keeps', async ({ app }) => 
   await page.keyboard.type('Hello');
   await app.press('ControlOrMeta+Enter');
   await expect(mark).toHaveText('Not saved');
-  await app.export('PNG');
-  await expect(mark).toHaveText('Exported');
+  await app.save('PNG');
+  await expect(mark).toHaveText('Copy saved');
   await expect(page.getByRole('alert')).toContainText(
-    'Only Save (.webpaint) keeps the text editable.',
+    'Only the project (.webpaint) keeps the text editable.',
   );
   await expect(page, 'still marked, as leaving still asks').toHaveTitle(/^• /);
   let asked = '';
@@ -105,21 +105,23 @@ test('After an export the words say what only a save keeps', async ({ app }) => 
 
   await app.menu('File', 'New');
   const question = page.getByRole('dialog');
-  await expect(question).toContainText('was exported, but not saved. Only Save (.webpaint)');
+  await expect(question).toContainText(
+    'A copy of "Untitled" was saved. Only the project (.webpaint)',
+  );
   await app.press('Escape');
 
   await app.press('b');
   await app.click({ x: 600, y: 400 });
   await expect(mark, 'a change after it is not in the file').toHaveText('Not saved');
-  await app.download(() => app.press('ControlOrMeta+s'));
+  await app.save('project');
   await expect(mark).toHaveCount(0);
-  await app.export('PNG');
+  await app.save('PNG');
   await expect(mark, 'what is saved stays saved').toHaveCount(0);
 });
 
-test('A picture exported as PDF opens again at its own size', async ({ app }) => {
+test('A picture saved as PDF opens again at its own size', async ({ app }) => {
   await openSquare(app, 640, 401);
-  const { bytes } = await app.export('PDF');
+  const { bytes } = await app.save('PDF');
   await app.openFile({ name: 'other.png', mimeType: 'image/png', buffer: await blank(app) });
   await expect.poll(() => app.size()).toEqual({ width: 50, height: 50 });
   await app.openFile({ name: 'square.pdf', mimeType: 'application/pdf', buffer: bytes });

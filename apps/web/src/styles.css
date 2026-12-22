@@ -752,12 +752,6 @@ input[type='range']:focus-visible {
 .choice-words > .choice-item {
   flex: 1 1 auto;
 }
-.export-formats .choice {
-  display: grid;
-  /* Two rows from the start: the browser is asked what it can write as the dialog opens. */
-  grid-template: repeat(2, minmax(28px, auto)) / repeat(5, 1fr);
-  grid-auto-flow: row;
-}
 .choice-item {
   position: relative;
   display: grid;
@@ -1068,6 +1062,180 @@ input[aria-invalid='true'] {
 .modal footer .hint {
   margin-right: auto;
 }
+/* One field: the name that is typed, and the ending that goes with the kind. */
+.file-name {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--chrome);
+  font-size: 14px;
+  cursor: text;
+}
+.file-name:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.file-stem {
+  position: relative;
+  min-width: 0;
+}
+.file-stem > span {
+  display: block;
+  /* Room for the caret behind the last letter. */
+  padding-right: 1px;
+  overflow: hidden;
+  white-space: pre;
+  visibility: hidden;
+}
+/* The hidden words above make the room, or it would be 20 letters wide at least. */
+.file-stem > input {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: none;
+}
+.file-ending {
+  flex: none;
+  color: var(--muted);
+}
+.kind {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 7px;
+}
+.kind:hover {
+  background: var(--hover);
+}
+.kind:has(:checked) {
+  background: var(--chosen);
+  color: var(--chosen-text);
+}
+.kind:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.kind input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  outline: none;
+  accent-color: var(--accent);
+}
+.kind strong {
+  display: block;
+  font-weight: 600;
+}
+.kind span span {
+  font-size: 12px;
+}
+.kind:not(:has(:checked)) span span {
+  color: var(--muted);
+}
+.dialog-fold {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--accent);
+}
+.dialog-fold:hover {
+  background: var(--hover);
+}
+.dialog-fold::before {
+  border: 4px solid transparent;
+  border-left: 6px solid currentcolor;
+  border-right: 0;
+  content: '';
+}
+.dialog-fold[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+/* It may be taller than a phone, and Save has to stay in sight. */
+.modal.save {
+  scroll-padding-bottom: 64px;
+}
+.modal.save footer {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -16px -16px;
+  padding: 10px 16px 16px;
+  background: var(--panel);
+}
+.save-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: -10px;
+}
+.filled {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.filled .swatch {
+  flex: none;
+}
+.page-options,
+.page-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.page-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.page-room {
+  display: grid;
+  flex: none;
+  place-items: center;
+  /* Every page has the same room, so nothing jumps as one is chosen. */
+  width: 108px;
+  height: 108px;
+}
+.page-sheet {
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(128 128 128 / 0.6),
+    0 2px 6px rgb(0 0 0 / 0.25);
+}
+.page-sheet canvas {
+  position: absolute;
+  /* White on white would not show where the picture ends. */
+  outline: 1px dashed rgb(128 128 128 / 0.6);
+  outline-offset: -1px;
+}
+.page-preview .hint {
+  margin: 0;
+}
+.page-cut {
+  display: block;
+  margin-top: 4px;
+  color: var(--text);
+}
 .numbers {
   display: flex;
   align-items: flex-end;
@@ -1080,6 +1248,9 @@ input[aria-invalid='true'] {
 }
 .numbers label input {
   margin-top: 4px;
+}
+.numbers select {
+  flex: 0 1 84px;
 }
 .numbers > span {
   line-height: 28px;

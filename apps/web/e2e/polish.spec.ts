@@ -91,7 +91,7 @@ test('Escape gets out of a stroke, a selection, a menu and a dialog', async ({ a
   await expect(page.getByRole('menu')).toHaveCount(0);
 
   await app.press('ControlOrMeta+Shift+e');
-  await expect(page.getByRole('dialog', { name: 'Export' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Save' })).toBeVisible();
   await app.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
@@ -112,9 +112,10 @@ test.describe('The other dialogs have names and enough contrast', () => {
         ).toEqual([]);
       };
       await app.press('ControlOrMeta+Shift+e');
-      await expect(page.getByRole('radio', { name: 'JPEG' })).toBeVisible();
-      await page.getByRole('radio', { name: 'JPEG' }).click();
-      await scan('Export');
+      await page.getByRole('button', { name: 'More kinds' }).click();
+      await expect(page.getByRole('radio', { name: 'BMP' })).toBeVisible();
+      await page.getByRole('radio', { name: 'Photo (JPEG)' }).click();
+      await scan('Save');
       await app.press('Escape');
       await app.menu('Image', 'Rotate by degrees…');
       await expect(page.getByRole('dialog')).toBeVisible();

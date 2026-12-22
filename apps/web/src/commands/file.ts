@@ -40,23 +40,25 @@ export const fileCommands: readonly Command[] = [
     : []),
   {
     id: 'file.save',
-    label: 'Save',
+    label: 'Save…',
     group: 'file',
     section: 2,
     shortcuts: [{ key: 's', mod: true }],
-    isEnabled: () => true,
-    run: ({ actions }) => actions.files.save(),
-  },
-  {
-    id: 'file.export',
-    label: 'Export…',
-    group: 'file',
-    section: 2,
-    shortcuts: [{ key: 'e', mod: true, shift: true }],
     contextMenu: 41,
     isEnabled: () => true,
     run: ({ actions }) => {
-      actions.dialogs.show('export');
+      actions.dialogs.show('save');
+    },
+  },
+  {
+    id: 'file.export',
+    label: 'Save with options…',
+    group: 'file',
+    section: 2,
+    shortcuts: [{ key: 'e', mod: true, shift: true }],
+    isEnabled: () => true,
+    run: ({ actions }) => {
+      actions.dialogs.show('saveOptions');
     },
   },
   ...(canShare

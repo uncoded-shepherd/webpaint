@@ -146,7 +146,7 @@ test('With reduced motion nothing on the page moves or fades', async ({ app }) =
   expect(await running(), 'and the caret blinks').toBeGreaterThan(0);
 });
 
-test('A picture is made, changed and exported without a mouse', async ({ app }) => {
+test('A picture is made, changed and saved without a mouse', async ({ app }) => {
   const { page } = app;
   // The menus, the options, the dialogs: by Tab, the arrows, Enter and Space only.
   const tabTo = async (name: string) => {
@@ -172,13 +172,13 @@ test('A picture is made, changed and exported without a mouse', async ({ app }) 
   }
   await app.press('Enter');
   expect(await app.undoDepth()).toBe(1);
-  await tabTo('Export');
+  await tabTo('Save');
   await app.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Export' });
-  await expect(dialog.getByRole('radio', { name: 'JPEG' })).toBeVisible();
-  await tabTo('PNG');
-  await app.press('ArrowRight');
-  await expect(dialog.getByRole('radio', { name: 'JPEG' })).toBeChecked();
+  const dialog = page.getByRole('dialog', { name: 'Save' });
+  await expect(dialog.getByRole('textbox', { name: 'File name' })).toBeFocused();
+  await tabTo('Picture (PNG)');
+  await app.press('ArrowDown');
+  await expect(dialog.getByRole('radio', { name: 'Photo (JPEG)' })).toBeChecked();
   const download = page.waitForEvent('download');
   await app.press('Enter');
   expect((await download).suggestedFilename()).toMatch(/\.jpg$/);

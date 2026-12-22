@@ -112,7 +112,7 @@ export class Clipboard implements ClipboardActions {
   private async write(picture: Bitmap): Promise<boolean> {
     const { store, dialogs } = this.options;
     if (!hasClipboard()) {
-      dialogs.report('Copying pictures needs HTTPS.', 'Export the picture as a file instead.');
+      dialogs.report('Copying pictures needs HTTPS.', 'Save the picture as a file instead.');
       return false;
     }
     try {
@@ -121,7 +121,7 @@ export class Clipboard implements ClipboardActions {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       return true;
     } catch {
-      dialogs.report('The picture could not be copied.', 'Export it as a file instead.');
+      dialogs.report('The picture could not be copied.', 'Save it as a file instead.');
       return false;
     }
   }

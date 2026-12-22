@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
-import type { AppPage } from './app.ts';
-import { BLACK, RED, WHITE } from './app.ts';
+import type { AppPage, Kind } from './app.ts';
+import { BLACK, KINDS, RED, WHITE } from './app.ts';
 import { expect, test } from './fixtures.ts';
 import { decoded, pdfOfThree, picture } from './pictures.ts';
 
@@ -52,7 +52,7 @@ test('A screenshot is opened, drawn on, undone and downloaded as PNG', async ({ 
   expect(await app.pixel(30, 100)).toEqual(BLACK);
   expect(await app.pixel(30, 110)).toEqual(WHITE);
 
-  const file = await app.export('PNG');
+  const file = await app.save('PNG');
   expect(file.name).toBe('Screenshot 1.png');
   const saved = await decoded(app.page, file.bytes, 'image/png', [
     [30, 30],
@@ -63,11 +63,11 @@ test('A screenshot is opened, drawn on, undone and downloaded as PNG', async ({ 
   expect(saved).toEqual({ width: 200, height: 120, pixels: [RED, BLUE, BLACK, WHITE] });
 });
 
-test('Save downloads the document, and opening it brings everything back', async ({ app }) => {
+test('A project keeps the document, and opening it brings everything back', async ({ app }) => {
   await openShot(app, 'plan.png');
   const first = (hex: string) => app.page.getByRole('button', { name: `Color 1, ${hex}` });
   await app.page.getByRole('button', { name: '#0000ff' }).click();
-  const file = await app.download(() => app.press('ControlOrMeta+s'));
+  const file = await app.save('project');
   expect(file.name).toBe('plan.webpaint');
   expect(file.bytes.subarray(0, 2).toString()).toBe('PK');
   await app.press('x');
@@ -87,7 +87,7 @@ test('Saving settles what is half done and marks the picture as saved', async ({
     { x: 110, y: 30 },
   ]);
   await expect(app.page).toHaveTitle(/^• /);
-  await app.download(() => app.press('ControlOrMeta+s'));
+  await app.save('project');
   await expect(app.page).not.toHaveTitle(/^• /);
   expect(await app.undoDepth(), 'the pending shape is in').toBe(1);
 });
@@ -175,36 +175,47 @@ function hugePng(): Buffer {
   return head;
 }
 
-const MAGIC: Readonly<Record<string, readonly [extension: string, start: string]>> = {
-  PNG: ['png', '89504e47'],
-  JPEG: ['jpg', 'ffd8ff'],
-  WebP: ['webp', '52494646'],
-  AVIF: ['avif', '000000'],
-  GIF: ['gif', '47494638'],
-  TIFF: ['tiff', ''],
-  BMP: ['bmp', '424d'],
-  ICO: ['ico', '00000100'],
-  PDF: ['pdf', '25504446'],
+const MAGIC: Readonly<Record<Kind, readonly [extension: string, start: string, type: string]>> = {
+  PNG: ['png', '89504e47', 'image/png'],
+  JPEG: ['jpg', 'ffd8ff', 'image/jpeg'],
+  WebP: ['webp', '52494646', 'image/webp'],
+  AVIF: ['avif', '000000', 'image/avif'],
+  GIF: ['gif', '47494638', 'image/gif'],
+  TIFF: ['tiff', '', 'image/tiff'],
+  BMP: ['bmp', '424d', 'image/bmp'],
+  ICO: ['ico', '00000100', 'image/x-icon'],
+  PDF: ['pdf', '25504446', 'application/pdf'],
+  project: ['webpaint', '504b0304', 'application/x-webpaint+zip'],
 };
 
 test('Every format on offer is what it says, and opens again', async ({ app, browserName }) => {
   test.slow();
   await openShot(app, 'all.png');
-  await app.press('ControlOrMeta+Shift+e');
-  const dialog = app.page.getByRole('dialog', { name: 'Export' });
-  const formats = dialog.getByRole('group', { name: 'Format' }).getByRole('radio');
-  await expect.poll(() => formats.count()).toBeGreaterThan(5);
-  const offered = await formats.evaluateAll((all) =>
-    all.map((one) => one.getAttribute('aria-label') ?? ''),
-  );
+  await app.press('ControlOrMeta+s');
+  const dialog = app.page.getByRole('dialog', { name: 'Save' });
+  await dialog.getByRole('button', { name: 'More kinds' }).click();
+  const kinds = dialog.getByRole('group', { name: 'Kind' }).getByRole('radio');
+  await expect.poll(() => kinds.count()).toBeGreaterThan(5);
+  const names = await kinds.evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')));
+  const offered = (Object.keys(KINDS) as Kind[]).filter((kind) => names.includes(KINDS[kind]));
+  expect(offered.length, 'every one of them is known here').toBe(names.length);
   await app.press('Escape');
-  for (const needed of ['PNG', 'JPEG', 'GIF', 'TIFF', 'BMP', 'ICO', 'PDF']) {
+  for (const needed of ['PNG', 'JPEG', 'GIF', 'TIFF', 'BMP', 'ICO', 'PDF', 'project'] as const) {
     expect(offered, browserName).toContain(needed);
   }
+  // The type a file is given in the page: the browser's own dialog goes by it.
+  await app.page.evaluate(() => {
+    const make = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob: Blob) => {
+      document.body.dataset['type'] = blob.type;
+      return make(blob);
+    };
+  });
   for (const format of offered) {
-    const [extension, start] = MAGIC[format]!;
-    const file = await app.export(format);
+    const [extension, start, type] = MAGIC[format];
+    const file = await app.save(format);
     expect(file.name).toBe(`all.${extension}`);
+    expect(await app.page.locator('body').getAttribute('data-type'), format).toBe(type);
     expect(file.bytes.toString('hex').startsWith(start), format).toBe(true);
     // AVIF is written by us, but not every browser can read it.
     if (format === 'AVIF' && browserName !== 'chromium') continue;
@@ -223,7 +234,7 @@ test('Every format on offer is what it says, and opens again', async ({ app, bro
 
 test('Scale enlarges by whole pixels; JPEG puts Color 2 under what is clear', async ({ app }) => {
   await openShot(app, 'icon.png');
-  const big = await app.export('PNG', '200%');
+  const big = await app.save('PNG', '200%');
   expect(
     await decoded(app.page, big.bytes, 'image/png', [
       [39, 60],
@@ -237,7 +248,7 @@ test('Scale enlarges by whole pixels; JPEG puts Color 2 under what is clear', as
   await app.menu('Edit', 'Make transparent');
   expect(await app.pixel(30, 30)).toEqual([0, 0, 0, 0]);
   await app.press('x');
-  const flat = await app.export('JPEG');
+  const flat = await app.save('JPEG');
   const { pixels } = await decoded(app.page, flat.bytes, 'image/jpeg', [[30, 30]]);
   expect(pixels[0]![0], 'black, the new Color 2').toBeLessThan(6);
 });
@@ -267,7 +278,7 @@ test('A PDF: sign page 2, and pages 1 and 3 come out as they were', async ({ app
   await expect(pages).toContainText('Page 2 of 3');
   expect((await app.pixel(250, 150))![0], 'the line is on the page').toBeLessThan(60);
 
-  const saved = await app.download(() => app.press('ControlOrMeta+s'));
+  const saved = await app.save();
   expect(saved.name).toBe('contract.pdf');
   expect(saved.bytes.includes(pdf.streams[0]!), 'page 1').toBe(true);
   expect(saved.bytes.includes(pdf.streams[2]!), 'page 3').toBe(true);

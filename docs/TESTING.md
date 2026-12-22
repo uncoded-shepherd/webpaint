@@ -67,7 +67,7 @@ Plus, where it applies: honours the selection, right-button swaps colours,
 - **No network:** every E2E test imports `test` from `apps/web/e2e/fixtures.ts`, and so runs with a Playwright `page.on('request')`
   listener that fails the test on any request that isn't a same-origin GET for
   a file in the build manifest.
-- **Saves download:** Save and every Export format produce a Playwright
+- **Saves download:** every kind of file produces a Playwright
   `download` event with the right filename and a valid file, and **no request**.
 - **No FS writes:** the lint rule, plus a test that greps `dist/` for
   `showSaveFilePicker` and `createWritable`.

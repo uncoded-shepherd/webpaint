@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Locator, Page, Request } from '@playwright/test';
+import { APP_NAME } from '../src/brand.ts';
 import { expect } from './fixtures.ts';
 
 type Straight = readonly [number, number, number, number];
@@ -11,6 +12,28 @@ export interface At {
   readonly x: number;
   readonly y: number;
 }
+/** The kinds of file, and what the Save dialog calls them. */
+export const KINDS = {
+  PNG: 'Picture (PNG)',
+  JPEG: 'Photo (JPEG)',
+  PDF: 'PDF',
+  project: `${APP_NAME} project`,
+  WebP: 'WebP',
+  AVIF: 'AVIF',
+  GIF: 'GIF',
+  TIFF: 'TIFF',
+  BMP: 'BMP',
+  ICO: 'ICO',
+} as const;
+export type Kind = keyof typeof KINDS;
+
+export async function pickKind(dialog: Locator, kind: Kind): Promise<void> {
+  const more = dialog.getByRole('button', { name: 'More kinds' });
+  const isRare = !['PNG', 'JPEG', 'PDF', 'project'].includes(kind);
+  if (isRare && (await more.getAttribute('aria-expanded')) === 'false') await more.click();
+  await dialog.getByRole('radio', { name: KINDS[kind], exact: true }).click();
+}
+
 export type Modifier = 'Shift' | 'Alt' | 'Control' | 'ControlOrMeta';
 
 /** The open app: real input in, pixels of the artwork and of the screen out. */
@@ -151,14 +174,14 @@ export class AppPage {
     return { name: download.suggestedFilename(), bytes };
   }
 
-  /** Through the Export dialog, by the names on the screen. */
-  export(format: string, scale?: string): Promise<{ name: string; bytes: Buffer }> {
+  /** Through the Save dialog, by the names on the screen. Without a kind, as it opens. */
+  save(kind?: Kind, scale?: string): Promise<{ name: string; bytes: Buffer }> {
     return this.download(async () => {
-      await this.press('ControlOrMeta+Shift+e');
-      const dialog = this.page.getByRole('dialog', { name: 'Export' });
-      await dialog.getByRole('radio', { name: format, exact: true }).click();
+      await this.press(scale ? 'ControlOrMeta+Shift+e' : 'ControlOrMeta+s');
+      const dialog = this.page.getByRole('dialog', { name: 'Save' });
+      if (kind) await pickKind(dialog, kind);
       if (scale) await dialog.getByRole('radio', { name: scale, exact: true }).click();
-      await dialog.getByRole('button', { name: `Download ${format}` }).click();
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     });
   }
 

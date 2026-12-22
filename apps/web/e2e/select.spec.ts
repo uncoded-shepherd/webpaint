@@ -517,7 +517,7 @@ test('The signature dialog: three ways in, a photo, and ink that can be seen', a
   expect(black).toBeGreaterThan(5);
 
   // Kept in the browser, for another day.
-  await app.download(() => app.press('ControlOrMeta+s'));
+  await app.save('project');
   await app.open();
   await app.press('ControlOrMeta+Alt+s');
   const kept = dialog.getByRole('button', { name: 'Insert signature 1' });

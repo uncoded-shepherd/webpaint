@@ -114,7 +114,7 @@ test('A signature is kept only when its owner says so, and the yes is remembered
   await sign(app, true);
   await expect.poll(async () => (await records(app, 'signatures')).length).toBe(1);
   expect(await choice()).toBe('yes');
-  await app.download(() => app.press('ControlOrMeta+s'));
+  await app.save('project');
   await app.open();
   await app.press('ControlOrMeta+Alt+s');
   await expect(toggle, 'as it was left').toBeChecked();
@@ -122,15 +122,15 @@ test('A signature is kept only when its owner says so, and the yes is remembered
   expect(await choice(), 'a no is not written down').toBeNull();
 });
 
-test('An export is not a save: the mark and the copy both stay', async ({ app }) => {
+test('A picture is not a project: the mark and the copy both stay', async ({ app }) => {
   await openShot(app, 'plan.png');
   await drawLine(app);
   await keepNow(app);
   await expect.poll(() => names(app)).toEqual(['plan']);
-  await app.export('PNG');
-  await app.export('PDF');
+  await app.save('PNG');
+  await app.save('PDF');
   await expect(app.page).toHaveTitle(`• ${APP_NAME}`);
-  await expect(app.page.locator('.unsaved')).toHaveText('Exported');
+  await expect(app.page.locator('.unsaved')).toHaveText('Copy saved');
   expect(await names(app)).toEqual(['plan']);
 });
 
@@ -140,7 +140,7 @@ test('The title of the page never has the name of the file in it', async ({ app 
   await expect(app.page).toHaveTitle(APP_NAME);
   await drawLine(app);
   await expect(app.page).toHaveTitle(`• ${APP_NAME}`);
-  const saved = await app.download(() => app.press('ControlOrMeta+s'));
+  const saved = await app.save('project');
   expect(saved.name).toBe('Offer to Jo Doe.webpaint');
   await expect(app.page).toHaveTitle(APP_NAME);
 });
@@ -150,7 +150,7 @@ test('The copy outlives a save, and goes with the document or the page', async (
   await drawLine(app);
   await keepNow(app);
   await expect.poll(() => names(app)).toEqual(['first']);
-  await app.download(() => app.press('ControlOrMeta+s'));
+  await app.save('project');
   await expect(app.page, 'saving does not nag').toHaveTitle(APP_NAME);
   await keepNow(app);
   await app.page.waitForTimeout(300);
@@ -161,7 +161,7 @@ test('The copy outlives a save, and goes with the document or the page', async (
   await drawLine(app);
   await keepNow(app);
   await expect.poll(() => names(app)).toEqual(['second']);
-  await app.download(() => app.press('ControlOrMeta+s'));
+  await app.save('project');
   await app.open();
   await app.page.waitForTimeout(600);
   await expect(offer(app), 'closed with nothing unsaved').toHaveCount(0);
@@ -356,7 +356,7 @@ test.describe('A document whose text boxes ask for more memory than a picture ma
       await app.press('ControlOrMeta+Enter');
       const fingerprint = () => page.evaluate(() => window.__webpaintTest!.fingerprint());
       const drawn = await fingerprint();
-      const good = await app.download(() => app.press('ControlOrMeta+s'));
+      const good = await app.save('project');
       const hostile = withMetadata(good.bytes, (metadata) => {
         const [one] = metadata['textObjects'] as Record<string, unknown>[];
         metadata['textObjects'] = frames.map((box, i) => ({ ...one, id: `box ${i}`, frame: box }));

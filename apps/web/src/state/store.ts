@@ -51,7 +51,7 @@ export interface AppState {
   readonly documentName: string;
   /** Changed since the last download. */
   readonly isUnsaved: boolean;
-  /** Went out as a picture, and has not changed since. That is not a save. */
+  /** A copy went out that does not keep everything, and nothing has changed since. */
   readonly isExported: boolean;
   readonly page: PageInfo | null;
   /** Lines between pixels, once they are big enough. Not the snap grid. */
@@ -117,6 +117,6 @@ export interface EditorStore {
   setRailEdge(edge: RailEdge): void;
   /** Call after a download went out. */
   markSaved(): void;
-  /** Call after an export went out. The document stays unsaved. */
+  /** Call after a copy that does not keep everything went out. The document stays unsaved. */
   markExported(): void;
 }

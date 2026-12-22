@@ -155,13 +155,15 @@ export function MenuBar() {
         <button
           type="button"
           className="button primary"
-          title="Export the picture as a file"
+          // A narrow window shows the picture alone.
+          aria-label="Save"
+          title="Save the picture as a file"
           onClick={() => {
-            editor.run(commandById('file.export'));
+            editor.run(commandById('file.save'));
           }}
         >
           <Icon name="download" size={16} />
-          <span>Export</span>
+          <span>Save</span>
         </button>
       </div>
     </header>
@@ -205,7 +207,7 @@ function DocumentName() {
       <span className="document-title">{name}</span>
       {isUnsaved && (
         <span className="unsaved" title={isExported ? files.whySave() : undefined}>
-          {isExported ? 'Exported' : 'Not saved'}
+          {isExported ? 'Copy saved' : 'Not saved'}
         </span>
       )}
     </div>

@@ -105,7 +105,7 @@ Selections and floating content:
 - [x] Handles resize and rewrap; `Mod`-drag or the outer edge moves the box (e2e/text)
 - [x] `Mod+Enter` finishes, `Escape` reverts and one undo brings the text back (e2e/text, e2e/firstuse)
 - [x] Raster edits that touch a box bake it, and undo brings the editable box back
-- [x] Exports flatten all text (e2e/text)
+- [x] Every kind but the project flattens all text (e2e/text)
 - [x] Bundled fonts, system stacks and installed fonts where the browser offers them (e2e/text, web/fonts)
 - [x] IME, dead keys and emoji (e2e/text; the input method is played by a script, no real one has been tried)
 
@@ -154,23 +154,28 @@ Selections and floating content:
 
 - [x] Open by picker, drop or paste, decoded in the browser (e2e/files)
 - [ ] Opens PNG, JPEG, GIF, WebP, AVIF, BMP, TIFF, ICO, PDF, `.webpaint`, and HEIC where the browser can (all but HEIC in codecs/images, codecs/pdf, codecs/document and e2e/files; no test opens a HEIC, which only Safari reads)
-- [x] Save (`Mod+S`) downloads `<name>.webpaint` (e2e/files)
-- [x] Export (`Mod+Shift+E`): format, scale and quality, then a download (e2e/files, e2e/details)
-- [x] Exports PNG (codecs/images, e2e/files)
-- [x] Exports JPEG, flattened onto Colour 2 (codecs/images, e2e/files)
-- [x] Exports WebP only where the browser really does (codecs/images, e2e/files)
-- [x] Exports AVIF (codecs/images, e2e/files)
-- [x] Exports GIF (codecs/images, e2e/files)
-- [x] Exports TIFF (codecs/images, e2e/files)
-- [x] Exports BMP, flattened onto Colour 2 (codecs/images, e2e/files, e2e/details)
-- [x] Exports ICO, 16 to 256 (codecs/bmpIco, e2e/files)
-- [x] Exports PDF, which opens again at the size of the picture (codecs/pdf, e2e/files, e2e/firstuse)
+- [x] Save (`Mod+S`) asks for a name and a kind, then downloads (web/saveKinds, e2e/save)
+- [x] Saves the project as `<name>.webpaint` (e2e/files)
+- [x] Scale and quality, shown at once with `Mod+Shift+E` (e2e/save, e2e/details)
+- [x] A width or height in pixels can be typed (e2e/save)
+- [x] A PDF gets the page that is chosen, fitted or at its actual size, and the choice is kept (codecs/paper, web/paper, e2e/save)
+- [x] Each kind says what becomes of clear parts, before the picture is saved (codecs/paper, e2e/save)
+- [x] Name, ending and type of the file are right for every kind (web/saveKinds, e2e/files)
+- [x] Saves PNG (codecs/images, e2e/files)
+- [x] Saves JPEG, flattened onto Colour 2 (codecs/images, e2e/files)
+- [x] Saves WebP only where the browser really does (codecs/images, e2e/files)
+- [x] Saves AVIF (codecs/images, e2e/files)
+- [x] Saves GIF (codecs/images, e2e/files)
+- [x] Saves TIFF (codecs/images, e2e/files)
+- [x] Saves BMP, flattened onto Colour 2 (codecs/images, e2e/files, e2e/details)
+- [x] Saves ICO, 16 to 256 (codecs/bmpIco, e2e/files)
+- [x] Saves PDF, which opens again at the size of the picture (codecs/pdf, e2e/files, e2e/firstuse)
 - [x] Only formats this browser can encode are offered (codecs/images, e2e/files)
 - [x] `.webpaint` is a zip of `canvas.png`, `base.png` and `document.json` (codecs/document, codecs/images)
 - [x] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo (codecs/pdf, e2e/files)
 - [x] Crash recovery in this browser, offered on the next visit for seven days, cleared by discarding, by closing a saved page or by another document (e2e/files, e2e/kept)
 - [x] Leaving with unsaved changes asks first (e2e/chrome)
-- [x] After an export the header, a message and the question say what only a save keeps (web/editorStore, e2e/firstuse)
+- [x] After a copy the header, a message and the question say what it does not keep (web/editorStore, e2e/firstuse, e2e/save)
 - [x] Nothing in the build can write to the file system (rules, build)
 
 ## 12. Keyboard
@@ -231,6 +236,7 @@ Beyond the lines marked [WEB] in the spec:
 - **Rotating by an angle and skewing** keep the transparent parts of the picture transparent. The reference shows the fill color through them.
 - **A skew that would fold the picture into a line** is refused.
 - **Text is laid out by our own rules** for line heights and line breaks, so that every browser gives the same box. The reference leaves it to AppKit.
+- **Save and Export are one dialog**, with the kinds in plain words. The reference saves its own format at once and exports the others.
 - **Saving finishes an open text box**, like every command on the whole picture. The reference saves around it and leaves it open.
 - **A text too long for a document** is refused as it is typed or pasted. The reference keeps the box open with text it cannot save.
 - **A WebP or AVIF saved in Firefox** also opens in a new tab. The browser does that with every download of a kind it can show, and no page can stop it.

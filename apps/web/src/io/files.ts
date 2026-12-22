@@ -1,14 +1,16 @@
 import type { PdfSource } from '@app/codecs';
-import { CodecError, FORMAT_INFO, resampledPdf } from '@app/codecs';
+import { CodecError, resampledPdf } from '@app/codecs';
 import { Bitmap, WHITE, fromImageData, scaled, toImageData } from '@app/engine';
-import { APP_NAME, DOCUMENT_EXTENSION, DOCUMENT_MIME_TYPE } from '../brand.ts';
+import { APP_NAME, DOCUMENT_EXTENSION } from '../brand.ts';
 import type { Dialogs } from '../chrome/dialogs.ts';
-import type { ExportRequest, FileActions } from '../commands/actions.ts';
+import type { FileActions, SaveRequest } from '../commands/actions.ts';
 import type { EditorStore } from '../state/store.ts';
 import { codecs } from './codecs.ts';
 import { download, safeFileName } from './download.ts';
 import type { Opened } from './open.ts';
 import { baseName, missingPicturesNote, openingProblem, pickFile, readFile } from './open.ts';
+import type { SaveKind } from './saveKinds.ts';
+import { KIND_INFO, savedName } from './saveKinds.ts';
 
 export const NEW_CANVAS = { width: 1280, height: 800 } as const;
 const UNTITLED = 'Untitled';
@@ -19,6 +21,7 @@ export const FLATTENED_TEXT: [message: string, recovery: string] = [
   'The text in this file is part of the picture now.',
   'Its text boxes were too large or damaged to open safely, so they can no longer be edited.',
 ];
+const ONLY_PROJECT = `Only the project (${DOCUMENT_EXTENSION}) keeps the text editable.`;
 
 export interface FilesOptions {
   readonly store: EditorStore;
@@ -38,6 +41,11 @@ export class Files implements FileActions {
   /** The PDF this document is a page of. */
   private pdf: PdfSource | null = null;
   private pageRevision = 0;
+  /** How many have been shown. */
+  private documents = 0;
+  private lastKind: SaveKind = 'png';
+  /** Said once for each document. */
+  private hasToldOfText = false;
 
   constructor(private readonly options: FilesOptions) {}
 
@@ -82,6 +90,11 @@ export class Files implements FileActions {
       store.noteChange(engine.reset(opened.canvas));
       if (opened.kind === 'pdf') this.pdf = opened.source;
     }
+    this.lastKind = this.pdf ? 'pdf' : store.getState().hasText ? 'project' : 'png';
+    this.hasToldOfText = false;
+    this.documents += 1;
+    // What was said about the old document.
+    this.options.dialogs.dismissMessage();
     store.followPicture();
     this.pageRevision = store.revision;
     this.notePage();
@@ -91,77 +104,74 @@ export class Files implements FileActions {
     this.options.onReplaced();
   }
 
-  async save(): Promise<void> {
-    const { store } = this.options;
-    if (!this.options.land()) return;
-    const name = safeFileName(store.getState().documentName);
-    const before = store.revision;
-    await this.attempt('Saving', 'The file could not be saved.', async () => {
-      if (this.pdf) {
-        const bytes = await codecs.writePdf([store.engine.renderedCanvas(), this.pdf]);
-        download(blobOf(bytes, FORMAT_INFO.pdf.mimeType), `${name}.pdf`);
-      } else {
-        const { foreground, background } = store.engine.colours;
-        const bytes = await codecs.writeDocument([
-          {
-            // Copies: the encoder runs on while the next stroke is drawn.
-            base: store.engine.canvas.clone(),
-            rendered: store.engine.renderedCanvas(),
-            foreground,
-            background,
-            palette: store.getState().palette,
-            textObjects: store.engine.textObjects,
-          },
-        ]);
-        download(blobOf(bytes, DOCUMENT_MIME_TYPE), name + DOCUMENT_EXTENSION);
-      }
-      if (store.revision === before) store.markSaved();
-    });
+  /** The kind of file this document went out as last, or what suits it. */
+  get kind(): SaveKind {
+    return this.lastKind;
   }
 
-  async exportImage({ format, scale, quality }: ExportRequest): Promise<void> {
+  /** Downloads the document, as the kind of file that was chosen. */
+  async save({ kind, name, scale, quality, paper }: SaveRequest): Promise<void> {
     const { store, dialogs } = this.options;
     if (!this.options.land()) return;
-    const picture = store.engine.renderedCanvas();
+    const { engine } = store;
+    const { pdf, documents } = this;
     const before = store.revision;
-    const { extension, mimeType } = FORMAT_INFO[format];
-    const name = `${safeFileName(store.getState().documentName)}.${extension}`;
-    await this.attempt('Exporting', 'The picture could not be exported.', async () => {
-      const image = scale === 1 ? picture : scaleBy(picture, scale);
-      if (!image) {
-        dialogs.report('The picture would be too large.', 'Choose a smaller scale.');
-        return;
+    const fileName = savedName(name, kind);
+    const { label, mimeType } = KIND_INFO[kind];
+    await this.attempt('Saving', 'The file could not be saved.', async () => {
+      // Copies: the encoder runs on while the next stroke is drawn.
+      const picture = engine.renderedCanvas();
+      const { textObjects } = engine;
+      let blob: Blob;
+      if (kind === 'project') {
+        const { foreground, background } = engine.colours;
+        const { palette } = store.getState();
+        const base = engine.canvas.clone();
+        const bytes = await codecs.writeDocument([
+          { base, rendered: picture, foreground, background, palette, textObjects },
+        ]);
+        blob = blobOf(bytes, mimeType);
+      } else {
+        const image = scale === 1 ? picture : scaleBy(picture, scale);
+        if (!image) {
+          dialogs.report('The picture would be too large.', 'Choose a smaller scale.');
+          return;
+        }
+        if (kind === 'pdf') {
+          const page = pdf ? resampledPdf(pdf, scale) : undefined;
+          const sheet = paper && { ...paper, pixelsPerPoint: paper.pixelsPerPoint * scale };
+          blob = blobOf(await codecs.writePdf([image, page, sheet]), mimeType);
+        } else {
+          const matte = engine.colours.background;
+          blob = await codecs.encodeImage([image, kind, { quality, matte }]);
+        }
       }
-      const blob =
-        format === 'pdf'
-          ? blobOf(
-              await codecs.writePdf([
-                image,
-                ...(this.pdf ? [resampledPdf(this.pdf, scale)] : []),
-              ] as [Bitmap, PdfSource?]),
-              mimeType,
-            )
-          : await codecs.encodeImage([
-              image,
-              format,
-              { quality, matte: store.engine.colours.background },
-            ]);
-      // Not saved by this: an export has no text boxes, and may have lost the
-      // clear parts, the full size or the other pages.
-      download(blob, name);
-      const { isUnsaved, isExported } = store.getState();
-      if (!isUnsaved || store.revision !== before) return;
-      if (!isExported) dialogs.report('Exported, not saved.', this.whySave());
-      store.markExported();
+      download(blob, fileName);
+      const hasLostText = kind !== 'project' && textObjects.length > 0;
+      dialogs.report(
+        `Saved ${fileName}`,
+        hasLostText && !this.hasToldOfText ? `${label}. ${ONLY_PROJECT}` : `${label}.`,
+      );
+      // Another document may have come in meanwhile.
+      if (this.documents !== documents) return;
+      this.hasToldOfText ||= hasLostText;
+      this.lastKind = kind;
+      store.setDocumentName(baseName(fileName));
+      if (store.revision !== before) return;
+      // Any other kind may have lost the text boxes, the clear parts, the full size or
+      // the other pages.
+      const isWhole = scale === 1 && (paper?.fits ?? true);
+      if (kind === (pdf ? 'pdf' : 'project') && isWhole) store.markSaved();
+      else if (store.getState().isUnsaved) store.markExported();
     });
   }
 
-  /** What Save does that the export just made did not. */
+  /** What the copy that was just saved does not keep. */
   whySave(): string {
-    if (this.pdf) return 'Save puts the page back into the PDF.';
+    if (this.pdf) return 'Only saving as PDF puts the page back.';
     return this.options.store.getState().hasText
-      ? `Only Save (${DOCUMENT_EXTENSION}) keeps the text editable.`
-      : `Save (${DOCUMENT_EXTENSION}) keeps every pixel, and new text editable.`;
+      ? ONLY_PROJECT
+      : `Only the project (${DOCUMENT_EXTENSION}) keeps new text editable.`;
   }
 
   /** Puts the picture alone on the page the browser prints. */
@@ -190,7 +200,7 @@ export class Files implements FileActions {
       const name = `${safeFileName(store.getState().documentName)}.png`;
       const files = [new File([blob], name, { type: blob.type })];
       if (!navigator.canShare({ files })) {
-        dialogs.report('This browser cannot share pictures.', 'Export the picture instead.');
+        dialogs.report('This browser cannot share pictures.', 'Save the picture instead.');
         return;
       }
       await navigator.share({ files, title: APP_NAME });
@@ -272,7 +282,7 @@ export class Files implements FileActions {
       const isSure = await dialogs.confirm({
         title: 'Discard your changes?',
         text: isExported
-          ? `"${documentName}" was exported, but not saved. ${this.whySave()}`
+          ? `A copy of "${documentName}" was saved. ${this.whySave()}`
           : `"${documentName}" has changes that were not saved.`,
         yes: 'Discard',
         no: 'Keep editing',
@@ -284,6 +294,7 @@ export class Files implements FileActions {
       dialogs.setBusy('Opening');
       const { opened, name } = await read();
       this.show(opened, name);
+      if (opened.kind === 'document') this.lastKind = 'project';
       if (opened.kind === 'pdf' && opened.missingPictures > 0) {
         dialogs.report(...missingPicturesNote(opened.missingPictures));
       }
