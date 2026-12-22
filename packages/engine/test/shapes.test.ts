@@ -19,6 +19,7 @@ import {
   paintColour,
   rectArea,
   redOf,
+  unionDirty,
   unionRects,
 } from '../src/index.ts';
 import { Brush } from '../src/pixels/brush.ts';
@@ -532,11 +533,21 @@ describe('Curve, polygon and badges', () => {
     expect(engine.hasPendingShape).toBe(true);
     return engine;
   };
-  // Paste and trim join this list with floating content and the image commands,
-  // text with the text tool.
+  // Text joins this list with the text tool.
   const commands: Record<string, (engine: PaintEngine) => DirtyRect> = {
     invert: (engine) => engine.invertColours(),
     resize: (engine) => engine.replaceCanvas(new Bitmap(140, 110), 'Resize'),
+    paste: (engine) => engine.paste(new Bitmap(140, 110, BLACK)),
+    trim: (engine) => {
+      const { applied, dirty } = engine.trimBorders();
+      expect(applied).toBe(true);
+      return dirty;
+    },
+    'remove background': (engine) => engine.removeBackground().dirty,
+    cut: (engine) => {
+      const selected = engine.selectAll();
+      return unionDirty(selected, engine.cutSelection());
+    },
     badge: (engine) => {
       engine.updateSettings({ tool: 'badge' });
       return engine.beginStroke(at(104, 14));

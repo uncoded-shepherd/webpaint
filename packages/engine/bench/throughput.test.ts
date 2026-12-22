@@ -129,6 +129,22 @@ describe('Gestures on large canvases', () => {
     },
   );
 
+  it('Resizing a large paste does not render it on every mouse move', () => {
+    const engine = new PaintEngine(new Bitmap(4000, 3000));
+    engine.paste(new Bitmap(2880, 1800, BLACK));
+    const { x, y, width, height } = engine.floating!.frame;
+    const corner = point(x + width - 1, y + height - 1);
+    engine.beginStroke(corner);
+    let sixty = 0;
+    const ms = bestOf('60 resize moves of a 2880x1800 paste', 5, () => {
+      sixty++;
+      for (let step = 1; step <= 60; step++) {
+        engine.continueStroke(point(corner.x - step * 10 - sixty, corner.y - step * 6));
+      }
+    });
+    expect(ms).toBeLessThan(60);
+  });
+
   it('Dragging a spotlight on a 4K canvas repaints only what changed', () => {
     const engine = new PaintEngine(new Bitmap(3840, 2160), { settings: { tool: 'spotlight' } });
     engine.beginStroke(point(1000, 600));
@@ -158,6 +174,28 @@ describe('Budgets on a 4K canvas', () => {
       if (dirty) toImageData(engine.canvas, dirty);
     });
     expect(ms).toBeLessThan(2);
+  });
+
+  it('Landing a full-canvas paste and dragging out a lasso stay quick', () => {
+    let engine: PaintEngine;
+    const landing = bestOf(
+      'land a full-canvas paste, 4K',
+      3,
+      () => engine.commitFloating(),
+      () => {
+        engine = new PaintEngine(new Bitmap(WIDTH, HEIGHT, WHITE));
+        engine.paste(new Bitmap(WIDTH, HEIGHT, 0x80000000));
+      },
+    );
+    expect(landing).toBeLessThan(400);
+    engine!.updateSettings({ tool: 'select', selectionKind: 'lasso' });
+    engine!.beginStroke(point(1920, 100));
+    let turn = 0;
+    const move = bestOf('lasso move, 4K', 60, () => {
+      const angle = (++turn / 60) * 2 * Math.PI;
+      engine.continueStroke(point(1920 + 1800 * Math.sin(angle), 1080 - 980 * Math.cos(angle)));
+    });
+    expect(move).toBeLessThan(16);
   });
 
   it('A flood fill of the whole canvas takes under 150 ms', () => {
