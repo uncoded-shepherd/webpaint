@@ -11,12 +11,13 @@ restates it for the web and marks every **deliberate web change** with
 
 ## 1. Product principles (from the reference, unchanged)
 
-1. **Nothing that matters is hidden.** All 13 tools, both loaded colours and the
+1. **Nothing that matters is hidden.** All 14 tools, both loaded colours and the
    palette are on screen at all times.
 2. **The rail lists jobs, and a tool's options list its variations.** 15 shapes
-   sit behind one Shape button and 4 selection modes behind one Select button.
-   Enforce this with a test: the rail never has more than 14 buttons, and no
-   group has more than 5.
+   sit behind one Shapes button and 4 selection modes behind one Select button.
+   Such a button always looks the same, carries a small mark in its corner, and
+   says in its tooltip what is behind it **[WEB]**. Enforce this with a test: the
+   rail never has more than 15 buttons, and no group has more than 6.
 3. **Raw pixel control is a promise.** Integer coordinates, nearest-neighbour
    display above 100%, a live footprint ring, and Bresenham for the pencil.
 4. **The app never lies about what it did.** For example, Pixelate is described
@@ -47,32 +48,42 @@ modes, brush engines, accounts, cloud storage, telemetry.
 - Light and dark themes follow `prefers-color-scheme`. Respect
   `prefers-reduced-motion`.
 
-## 3. Tools (13 rail buttons, 3 groups)
+## 3. Tools (15 rail buttons, 3 groups)
 
 | Key | Tool | Behaviour |
 |---|---|---|
 | **Draw** | | |
-| `P` | Pencil | Always a hard 1px nib, drawn with Bresenham. Ignores brush size and the Edges setting. |
-| `B` | Brush | Sizes 1–96 with quick stops 2/6/14/28. Tips: round, square, soft (fades from near its middle to nothing at its edge) [WEB], **spray** (an airbrush that scatters coverage weighted to the centre and **keeps spraying while the pointer holds still**). Flow 0.02–1 appears only for spray. Seeded randomness, so tests are reproducible. |
+| `P` | Pencil | A hard 1px nib, drawn with Bresenham, unless a size is picked. Ignores the size of the brush and the Edges setting. **[WEB]** Its own size, 1–96 with quick stops 1/2/6/14/28, and its own tip: round, square and the two calligraphy nibs. Wider than 1px it is still hard and still goes straight from sample to sample. |
+| `B` | Brush | Sizes 1–96 with quick stops 2/6/14/28. Tips: round, square, soft (fades from near its middle to nothing at its edge) [WEB], and two **calligraphy** nibs held at 45 degrees, `/` and `\` [WEB]. |
+| `Y` | Spray can | **[WEB]** A tool of its own; in the reference it is the fourth tip of the brush. Scatters coverage weighted to the centre and **keeps spraying while the pointer holds still**. Its own size, 1–96, with the three round ones of the classic, 9/17/25, and flow 0.02–1. Seeded randomness, so tests are reproducible. |
 | `H` | Highlighter | 4px chisel floor. Arming it raises a smaller size to 4 and restores the old size on leaving. It uses a coverage buffer so overlapping passes within one stroke **never darken**. Opacity 0.05–1. Preset inks from `ToolSettings.highlighterInks`. |
 | `C` | Clone | Click to set the source, then drag to paint. The offset is **aligned** and persists across strokes until a new source is set. Reads the canvas as it was before the stroke. Out-of-canvas sources are skipped, not wrapped. Honours the selection. Opacity 0.1–1. |
 | `F` | Soften | The second mode of the Clone cell. Blurs towards the pre-stroke neighbourhood, so holding still changes nothing after the first event. Strength 0.15–0.85. |
 | `E` | Eraser | Paints the **background colour** (Colour 2). Right-drag inverts that. |
 | **Insert** | | |
-| `U` | Shape | The 15 shapes in §4. `A` arms Shape with Arrow. `Alt+1`…`Alt+9` pick the first nine. |
+| `U` | Shapes | The 15 shapes in §4, all of them in view at the first tap, also on a phone. The button wears one icon whatever was drawn last [WEB]. `Alt+1`…`Alt+9` pick the first nine. |
+| `A` | Arrow | **[WEB]** A button beside Shapes that arms it with the arrow. Shapes goes back to the shape before. |
 | `T` | Text | See §6. |
 | `N` | Step badge | Click to drop 1, 2, 3… in Colour 1 with an auto-contrasted numeral. Size follows brush size. The options set the next number and offer "Restart at 1". |
 | `K` | Fill | Iterative scanline flood fill. The UI tolerance runs 0–32 per channel; the engine accepts 0–255. Filling with the colour already there is a no-op. |
 | `I` | Eyedropper | Samples into Colour 1, or Colour 2 with the right button. **Hold `Alt` with any tool** to sample without switching. Never enters undo. |
 | **Select & effects** | | |
-| `M` | Select | Modes: rectangle, ellipse, lasso, **Instant Alpha** (select a connected colour with a tolerance; `Shift`-click adds, `Alt`-click subtracts; **Make transparent** applies it). Marching ants follow the actual pixel mask. |
+| `M` | Select | Modes: rectangle, ellipse, lasso, **Magic wand** (Instant Alpha in the reference: select a connected colour with a tolerance; `Shift`-click adds, `Alt`-click subtracts; **Make transparent** applies it). Marching ants follow the actual pixel mask. |
 | `R` | Pixelate | Mosaic with block size 4–48. Label it as obscuring, not redaction. |
 | `S` | Spotlight | Drag a box and the outside dims by 10–90% (default 45%). Corner radius 10px. It **scales colour channels instead of compositing black**, so alpha survives. Drags under 8px in either dimension do nothing. |
 
-**[WEB]** Until the user picks one, the size of the brush, highlighter, eraser,
-outline, badge and text follows the picture that is opened or made: 2px and 36pt
+**[WEB]** A row of icons in the options says the name of the chosen one beside its
+label, and each icon has its name as a tooltip. The four modes of Select have a word
+below the icon as well: Box, Oval, Lasso, Wand. The panel of the Magic wand has Make
+transparent from the start, off until something is selected, and says so.
+
+**[WEB]** When a key arms another tool or mode, its name shows over the canvas for
+about a second, and a screen reader hears it once. A click on the rail does without.
+
+**[WEB]** Until the user picks one, the size of the brush, spray can, highlighter,
+eraser, outline, badge and text follows the picture that is opened or made: 2px and 36pt
 up to about 1200px on the long side, and as many times more as the picture is
-longer, so that a mark looks the same with all of it in view.
+longer, so that a mark looks the same with all of it in view. The pencil stays at 1px.
 
 Selections and floating content:
 
@@ -161,7 +172,7 @@ transparent), trim borders (`Mod+Shift+T`, tolerance 6/255 by default).
 
 - **Remove Background**: flood selection seeded from all four corners (tolerance
   24), made transparent. It **declines with an explanation** when the edges are
-  one region with the middle, and points the user to Instant Alpha. Port it exactly
+  one region with the middle, and points the user to the Magic wand. Port it exactly
   from the reference and read `reference/.../docs/BACKGROUND_REMOVAL.md`.
 - **[WEB] Closed-in areas**: parts with the background color that the corners do not
   reach (inside a letter, between crossing lines, a white shirt in a photo) stay. When
@@ -173,7 +184,7 @@ transparent), trim borders (`Mod+Shift+T`, tolerance 6/255 by default).
 - **[WEB] Soft edges**: a pixel at the edge of a line that is part line and part
   background keeps the line's color and only the line's share of the opacity. Over the
   old background it looks as before, so lines get neither thinner nor jagged, and over
-  any other there is no fringe. **Make transparent** does the same after Instant Alpha;
+  any other there is no fringe. **Make transparent** does the same after the Magic wand;
   a rectangle, ellipse or lasso clears exactly its pixels. Only the 3 pixels next to
   what was cleared can change, and only where the color lies between the background and
   a clearly different, even color right behind it; a JPEG's edge, with its color less

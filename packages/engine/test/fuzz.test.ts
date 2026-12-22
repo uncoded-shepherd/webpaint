@@ -3,6 +3,7 @@ import type { DirtyRect, PixelPoint } from '../src/index.ts';
 import {
   BRUSH_SHAPES,
   Bitmap,
+  PENCIL_SHAPES,
   SHAPE_KINDS,
   SHAPE_STYLES,
   STROKE_DASHES,
@@ -18,6 +19,7 @@ import { at, blockText, engineWith, hex, sameOutside } from './helpers.ts';
 const TOOLS = [
   'pencil',
   'brush',
+  'spray',
   'highlighter',
   'eraser',
   'clone',
@@ -47,6 +49,9 @@ describe('Every tool, in any order', () => {
         strokeDash: pick(STROKE_DASHES),
         brushShape: pick(BRUSH_SHAPES),
         brushSize: below(12) + 1,
+        pencilShape: pick(PENCIL_SHAPES),
+        pencilSize: pick([1, 1, 2, 5, 12]),
+        spraySize: below(20) + 1,
         cornerRadius: below(20),
         snapGrid: pick([0, 0, 8]),
         smoothEdges: below(2) === 0,

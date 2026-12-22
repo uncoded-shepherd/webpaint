@@ -179,6 +179,21 @@ describe('Budgets on a 4K canvas', () => {
     expect(ms).toBeLessThan(2);
   });
 
+  it.each([
+    ['brush', { tool: 'brush', brushShape: 'slash', brushSize: 96 }],
+    ['pencil', { tool: 'pencil', pencilShape: 'slash', pencilSize: 96 }],
+    ['spray can', { tool: 'spray', spraySize: 96, sprayDensity: 0.6 }],
+  ] as const)('So does the widest %s', (name, settings) => {
+    const engine = new PaintEngine(new Bitmap(WIDTH, HEIGHT, WHITE), { settings });
+    engine.beginStroke(point(100, 1000));
+    let x = 100;
+    const ms = bestOf(`stamp and convert, 4K, ${name} 96 px`, 200, () => {
+      const dirty = engine.continueStroke(point((x += 12), 1000 + (x % 7)));
+      if (dirty) toImageData(engine.canvas, dirty);
+    });
+    expect(ms).toBeLessThan(2);
+  });
+
   it('Landing a full-canvas paste and dragging out a lasso stay quick', () => {
     let engine: PaintEngine;
     const landing = bestOf(

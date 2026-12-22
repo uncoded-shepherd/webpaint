@@ -97,9 +97,7 @@ test('Every tool of the first set paints', async ({ app }) => {
 });
 
 test('The spray goes on while the pointer holds still', async ({ app }) => {
-  await app.press('p');
-  await app.press('b');
-  await app.page.getByRole('radio', { name: 'Spray' }).check();
+  await app.press('y');
   // Wide, or it is full before the second look.
   await app.page.getByRole('slider', { name: 'Size' }).fill('60');
   await app.press('ControlOrMeta+0');

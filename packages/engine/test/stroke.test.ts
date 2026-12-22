@@ -3,7 +3,7 @@ import type { Bitmap, PaintEngine, PixelPoint, ToolSettings } from '../src/index
 import { COLOUR_BLACK, COLOUR_WHITE, WHITE, paintColour, redOf, rgba8 } from '../src/index.ts';
 import { catmullRom } from '../src/pixels/raster.ts';
 import type { Tip } from '../src/pixels/sweep.ts';
-import { softCoverage, sweepTip } from '../src/pixels/sweep.ts';
+import { slantedNib, softCoverage, sweepTip } from '../src/pixels/sweep.ts';
 import { StrokePath } from '../src/tools/strokePath.ts';
 import { at, click, countWhere, drag, engineWith, sameOutside } from './helpers.ts';
 
@@ -13,6 +13,8 @@ const TIPS: Readonly<Record<string, Tool>> = {
   round: { tool: 'brush', brushShape: 'round' },
   square: { tool: 'brush', brushShape: 'square' },
   soft: { tool: 'brush', brushShape: 'soft' },
+  slash: { tool: 'brush', brushShape: 'slash' },
+  backslash: { tool: 'brush', brushShape: 'backslash' },
   highlighter: { tool: 'highlighter', highlighterColour: null, highlighterOpacity: 1 },
   eraser: { tool: 'eraser' },
 };
@@ -23,14 +25,26 @@ const HALF_BLACK = paintColour(0, 0, 0, 0.5);
 /** Every tool that marks along the pointer, laying half a coat of black on white. */
 const HALF_COATS: Readonly<Record<string, Tool>> = {
   pencil: { tool: 'pencil' },
+  widePencil: { tool: 'pencil', pencilShape: 'round' },
+  slashPencil: { tool: 'pencil', pencilShape: 'slash' },
   round: { tool: 'brush', brushShape: 'round' },
   square: { tool: 'brush', brushShape: 'square' },
   soft: { tool: 'brush', brushShape: 'soft' },
+  slash: { tool: 'brush', brushShape: 'slash' },
+  backslash: { tool: 'brush', brushShape: 'backslash' },
   highlighter: { tool: 'highlighter', highlighterColour: null, highlighterOpacity: 0.5 },
   eraser: { tool: 'eraser' },
   clone: { tool: 'clone', cloneMode: 'clone', cloneOpacity: 0.5 },
 };
 const coatNames = Object.keys(HALF_COATS);
+/** An even slanted nib passes between the pixels at the pointer, and lays no full coat there. */
+const evenSize = (name: string): number => (name.includes('slash') ? 7 : 6);
+
+/** How wide a slanted nib draws in a direction. */
+function slantedWidth(shape: 'slash' | 'backslash', size: number, dx: number, dy: number): number {
+  const { end, thickness } = slantedNib(shape, size);
+  return (2 * Math.abs(end.x * dy - end.y * dx)) / Math.hypot(dx, dy) + thickness;
+}
 
 /** White, with black far to the right for the clone tool to read. The stripe is red. */
 function halfCoat(
@@ -39,7 +53,11 @@ function halfCoat(
   hasStripe = false,
   more: Tool = {},
 ): PaintEngine {
-  const engine = engineWith({ ...HALF_COATS[name], brushSize, ...more }, 400, 120);
+  const engine = engineWith(
+    { ...HALF_COATS[name], brushSize, pencilSize: name === 'pencil' ? 1 : brushSize, ...more },
+    400,
+    120,
+  );
   engine.canvas.fill({ x: 200, y: 0, width: 200, height: 120 }, rgba8(0, 0, 0));
   if (hasStripe) engine.canvas.fill({ x: 45, y: 0, width: 9, height: 120 }, rgba8(200, 30, 30));
   engine.colours =
@@ -138,13 +156,16 @@ describe('The edge of a stroke', () => {
           );
           const length = Math.hypot(b.x - a.x, b.y - a.y);
           const isSquare = name === 'square' || name === 'eraser' || name === 'highlighter';
-          const width = isSquare
-            ? (size * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y))) / length
-            : name === 'soft' && size > 2
-              ? size === 3
-                ? 2
-                : size * softWidth
-              : size;
+          const width =
+            name === 'slash' || name === 'backslash'
+              ? slantedWidth(name, size, b.x - a.x, b.y - a.y)
+              : isSquare
+                ? (size * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y))) / length
+                : name === 'soft' && size > 2
+                  ? size === 3
+                    ? 2
+                    : size * softWidth
+                  : size;
           const shift = size % 2 === 0 ? 0.5 : 0;
           const error = edgeError(engine.canvas, a, b, width, shift, size * 0.75 + 2);
           if (error > most) {
@@ -168,7 +189,12 @@ describe('The edge of a stroke', () => {
       );
       expect(countWhere(engine.canvas, (p) => redOf(p) !== 0 && redOf(p) !== 255)).toBe(0);
       const length = Math.hypot(140, 50);
-      const width = name === 'round' ? 14 : (14 * 190) / length;
+      const width =
+        name === 'round'
+          ? 14
+          : name === 'slash' || name === 'backslash'
+            ? slantedWidth(name, 14, 140, 50)
+            : (14 * 190) / length;
       const error = edgeError(engine.canvas, at(30, 70), at(170, 120), width, 0.5, 14);
       expect(error, name).toBeLessThan(1);
     }
@@ -282,7 +308,7 @@ describe('One stroke is one coat', () => {
   const isHalf = (value: number): boolean => Math.abs(value - 0.5) < 0.01;
 
   it.each(coatNames)('A click with half a coat of %s lays it once', (name) => {
-    for (const size of [6, 13]) {
+    for (const size of [evenSize(name), 13]) {
       const engine = halfCoat(name, size);
       click(engine, at(50, 50));
       expect(isHalf(dark(engine.canvas, 50, 50)), String(dark(engine.canvas, 50, 50))).toBe(true);
@@ -298,7 +324,7 @@ describe('One stroke is one coat', () => {
   });
 
   it.each(coatNames)('%s is as light at the end, and where it crosses itself', (name) => {
-    const engine = halfCoat(name, 6);
+    const engine = halfCoat(name, evenSize(name));
     const loop = [at(30, 40), at(90, 40), at(90, 80), at(60, 80), at(60, 20), at(60, 90)];
     engine.beginStroke(loop[0]!);
     for (const p of loop.slice(1)) engine.continueStroke(p);
@@ -313,9 +339,8 @@ describe('One stroke is one coat', () => {
     }
   });
 
-  it('Letting go of the airbrush is not another puff', () => {
-    const spray = (): PaintEngine =>
-      engineWith({ tool: 'brush', brushShape: 'spray', brushSize: 20 }, 60);
+  it('Letting go of the spray can is not another puff', () => {
+    const spray = (): PaintEngine => engineWith({ tool: 'spray', spraySize: 20 }, 60);
     const clicked = spray();
     click(clicked, at(30, 30));
     const pressed = spray();
@@ -497,7 +522,7 @@ describe('Sweeping a tip', () => {
     return map.values;
   };
 
-  it.each(['round', 'square', 'soft', 'rimmed'] as const)(
+  it.each(['round', 'square', 'soft', 'rimmed', 'slash', 'backslash'] as const)(
     'Pieces of a %s line join without a mark',
     (shape) => {
       for (const size of [1, 2, 5, 14]) {

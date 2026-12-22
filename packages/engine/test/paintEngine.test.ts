@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { DirtyRect, PixelPoint, ToolKind } from '../src/index.ts';
 import {
   BLACK,
+  BRUSH_SHAPES,
   Bitmap,
   CLEAR,
   COLOUR_BLACK,
   COLOUR_CLEAR,
   COLOUR_WHITE,
+  PENCIL_SHAPES,
   PaintEngine,
   UndoStack,
   WHITE,
@@ -324,8 +326,10 @@ describe('Engine gestures', () => {
     const somewhere = (): PixelPoint => at(below(68) - 10, below(56) - 10);
     for (let round = 0; round < 80; round++) {
       engine.updateSettings({
-        tool: (['pencil', 'brush', 'eraser', 'fill'] as const)[below(4)]!,
-        brushShape: (['round', 'square', 'soft', 'spray'] as const)[below(4)]!,
+        tool: (['pencil', 'brush', 'spray', 'eraser', 'fill'] as const)[below(5)]!,
+        brushShape: BRUSH_SHAPES[below(5)]!,
+        pencilShape: PENCIL_SHAPES[below(4)]!,
+        pencilSize: below(4) + 1,
         brushSize: below(12) + 1,
         smoothEdges: below(2) === 0,
         fillTolerance: below(60),
@@ -403,9 +407,9 @@ describe('Whole-canvas commands', () => {
   });
 });
 
-describe('Spray tip', () => {
+describe('Spray can', () => {
   const sprayed = (density = 0.5, size = 20): PaintEngine =>
-    engineWith({ tool: 'brush', brushShape: 'spray', brushSize: size, sprayDensity: density }, 80);
+    engineWith({ tool: 'spray', spraySize: size, sprayDensity: density }, 80);
   const marks = (engine: PaintEngine): number => countWhere(engine.canvas, (p) => p !== WHITE);
 
   it('Spray lands inside the nib and nowhere else', () => {
@@ -433,9 +437,39 @@ describe('Spray tip', () => {
     const engine = sprayed();
     const before = engine.canvas.clone();
     drag(engine, [at(30, 30), at(50, 50)]);
-    expect(engine.undoStack.undoActionName).toBe('Spray');
+    expect(engine.undoStack.undoActionName).toBe('Spray can');
     engine.undo();
     expect(engine.canvas.equals(before)).toBe(true);
+  });
+
+  it('The brush keeps out of it: its size and tip change nothing', () => {
+    const run = (more: object): Bitmap => {
+      const engine = sprayed();
+      engine.updateSettings(more);
+      drag(engine, [at(40, 40), at(50, 45)]);
+      return engine.canvas;
+    };
+    expect(run({ brushSize: 60, brushShape: 'square' }).equals(run({}))).toBe(true);
+  });
+
+  it('The right button sprays Color 2, and off the canvas there is no step', () => {
+    const engine = sprayed();
+    engine.colours = { foreground: COLOUR_BLACK, background: hex('CC3300') };
+    drag(engine, [at(40, 40)], 'secondary');
+    expect(marks(engine)).toBe(countWhere(engine.canvas, (p) => p === rgba8(0xcc, 0x33, 0)));
+    engine.undo();
+    drag(engine, [at(300, 300), at(340, 300)]);
+    expect(engine.undoStack.canUndo).toBe(false);
+    expect(marks(engine)).toBe(0);
+  });
+
+  it('Escape takes all of it back and leaves no step', () => {
+    const engine = sprayed();
+    engine.beginStroke(at(40, 40));
+    engine.continueStroke(at(60, 40));
+    engine.cancelStroke();
+    expect(marks(engine)).toBe(0);
+    expect(engine.undoStack.canUndo).toBe(false);
   });
 
   it('The same seed sprays the same dots', () => {
@@ -554,13 +588,8 @@ describe('Painting with a transparent colour', () => {
     for (const x of [8, 32, 56]) expect(alphaOf(engine.canvas.pixelAt(x, 16)!)).toBe(0);
   });
 
-  it('A transparent airbrush takes paint out', () => {
-    const engine = engineWith(
-      { tool: 'brush', brushShape: 'spray', brushSize: 16, sprayDensity: 0.6 },
-      48,
-      48,
-      BLACK,
-    );
+  it('A transparent spray takes paint out', () => {
+    const engine = engineWith({ tool: 'spray', spraySize: 16, sprayDensity: 0.6 }, 48, 48, BLACK);
     engine.colours = { ...engine.colours, foreground: COLOUR_CLEAR };
     drag(engine, [at(24, 24), at(24, 24)]);
     expect(countWhere(engine.canvas, (p) => p === CLEAR)).toBeGreaterThan(0);

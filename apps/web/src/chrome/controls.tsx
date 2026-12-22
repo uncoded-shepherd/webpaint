@@ -105,9 +105,21 @@ export interface Option<T extends string> {
   readonly value: T;
   readonly label: string;
   readonly icon?: IconName;
+  /** One short word below the icon, where an icon alone is easy to miss. */
+  readonly word?: string;
 }
 
-/** One of a few, side by side. Radio buttons, drawn as one segmented strip. */
+/** A name that begins with the word on the button, for who says it to click it. */
+const spokenName = ({ label, word }: Option<string>): string =>
+  !word || label.toLowerCase().includes(word.toLowerCase())
+    ? label
+    : `${word} (${label.toLowerCase()})`;
+
+/**
+ * One of a few, side by side. Radio buttons, drawn as one segmented strip. Icons
+ * do not say what they are, so the name of the chosen one stands beside the label.
+ * That names it for the keyboard too, where the one with the focus is the chosen one.
+ */
 export function Choice<T extends string>({
   label,
   value,
@@ -123,22 +135,32 @@ export function Choice<T extends string>({
   onChange(value: T): void;
 }) {
   const name = useId();
+  const chosen = options.find((option) => option.value === value);
   return (
     <fieldset className="field">
-      <legend className="field-head">{label}</legend>
+      <legend className="field-head">
+        {label}
+        {chosen?.icon && (
+          // The radio button says it already to a screen reader.
+          <span className="field-value" aria-hidden="true">
+            {chosen.label}
+          </span>
+        )}
+      </legend>
       <div className={isWide ? 'choice choice-words' : 'choice'}>
         {options.map((option) => (
           <label key={option.value} className="choice-item" title={option.label}>
             <input
               type="radio"
               name={name}
-              aria-label={option.label}
+              aria-label={spokenName(option)}
               checked={option.value === value}
               onChange={() => {
                 onChange(option.value);
               }}
             />
             {option.icon ? <Icon name={option.icon} /> : <span>{option.label}</span>}
+            {option.word && <span className="choice-word">{option.word}</span>}
           </label>
         ))}
       </div>

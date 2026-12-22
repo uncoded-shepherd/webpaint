@@ -82,11 +82,10 @@ import {
 import type { ShapeInk } from './shapes.ts';
 import { drawBend, drawPolygon, drawShape } from './shapes.ts';
 import { SHAPE_NAMES, TOOL_INFO, drawsOutline, isClosedShape } from './toolKind.ts';
-import type { ToolSettings } from './toolSettings.ts';
+import type { SettingsPatch, ToolSettings } from './toolSettings.ts';
 import {
   DEFAULT_TOOL_SETTINGS,
   brushOf,
-  isSpraying,
   nibOf,
   pictureScale,
   updateToolSettings,
@@ -105,7 +104,7 @@ export interface CommandOutcome {
 }
 
 export interface PaintEngineOptions {
-  readonly settings?: Partial<ToolSettings>;
+  readonly settings?: SettingsPatch;
   readonly colours?: ColourPair;
   readonly textObjects?: readonly TextObject[];
   /** Pins the undo budget in bytes. Left out, it follows the canvas size. */
@@ -118,7 +117,7 @@ export interface PaintEngineOptions {
 type Gesture =
   | { readonly kind: 'idle' }
   | {
-      /** The airbrush, which builds up for as long as it is held. */
+      /** The spray can, which builds up for as long as it is held. */
       readonly kind: 'spray';
       readonly brush: Brush;
       readonly colour: Rgba8;
@@ -300,7 +299,7 @@ export class PaintEngine {
     return this.currentSettings;
   }
   /** The only way to change a setting; every clamp is applied. */
-  updateSettings(patch: Partial<ToolSettings>): void {
+  updateSettings(patch: SettingsPatch): void {
     this.currentSettings = updateToolSettings(this.currentSettings, patch);
   }
 
@@ -400,12 +399,10 @@ export class PaintEngine {
       case 'highlighter':
       case 'clone':
         dirty = unionDirty(dirty, this.commitPendingShape());
-        return unionDirty(
-          dirty,
-          isSpraying(this.currentSettings)
-            ? this.beginSpray(at, button)
-            : this.beginFreehand(tool, at, button),
-        );
+        return unionDirty(dirty, this.beginFreehand(tool, at, button));
+      case 'spray':
+        dirty = unionDirty(dirty, this.commitPendingShape());
+        return unionDirty(dirty, this.beginSpray(at, button));
       case 'shape':
         return unionDirty(dirty, this.beginShape(at, button));
       case 'badge':
@@ -491,7 +488,7 @@ export class PaintEngine {
       case 'idle':
         return dirty;
       case 'spray':
-        this.recordEdit('Spray', gesture.dirty);
+        this.recordEdit(TOOL_INFO.spray.displayName, gesture.dirty);
         return dirty;
       case 'shape':
         if (gesture.chord && !isEmptyRect(gesture.dirty)) {
@@ -1578,14 +1575,14 @@ export class PaintEngine {
     const { shape, size } = nibOf(settings);
     let name = TOOL_INFO[tool].displayName;
     let tip: Tip | 'pencil' = {
-      shape: shape === 'spray' ? 'round' : shape,
+      shape,
       size,
-      isHard: !settings.smoothEdges,
+      isHard: tool === 'pencil' || !settings.smoothEdges,
     };
     let ink: Recomposite;
     switch (tool) {
       case 'pencil':
-        tip = 'pencil';
+        if (size === 1) tip = 'pencil';
         ink = colourInk(colourToPixel(colourForButton(this.colours, button)));
         break;
       case 'brush':
@@ -1620,7 +1617,9 @@ export class PaintEngine {
         ink = cloneInk(this.cloneShift, settings.cloneOpacity, this.marquee);
     }
     this.beginPixels();
-    const stroke = new CoverageStroke(this.live, this.before, tip, ink);
+    const stroke = new CoverageStroke(this.live, this.before, tip, ink, {
+      isSmoothed: tool !== 'pencil',
+    });
     const dirty = stroke.to(at);
     const axis = tool === 'clone' ? at : null;
     this.gesture = { kind: 'coverage', name, stroke, axis, dirty };

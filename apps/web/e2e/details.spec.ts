@@ -23,9 +23,9 @@ test('All tools, both colors and the palette stay in the window, whatever is arm
         })
         .map((button) => button.getAttribute('aria-label')),
     );
-  await expect(page.locator('.tools button')).toHaveCount(13);
+  await expect(page.locator('.tools button')).toHaveCount(15);
   for (const edge of ['left', 'bottom']) {
-    for (const key of ['b', 'u', 'm', 't', 's']) {
+    for (const key of ['p', 'b', 'y', 'u', 'm', 't', 's']) {
       await app.press(key);
       expect(await outside(), `${edge}, ${key}`).toEqual([]);
     }

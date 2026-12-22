@@ -116,7 +116,7 @@ test('Floating content is resized by its handles; Shift keeps its shape', async 
 
 test('An ellipse and a lasso take only what is inside them', async ({ app }) => {
   await openBlocks(app);
-  await kind(app, 'Elliptical selection');
+  await kind(app, 'Oval (ellipse)');
   await box(app, { x: 20, y: 20 }, { x: 59, y: 59 });
   await app.press('Delete');
   expect(await app.pixel(40, 40)).toEqual(WHITE);
@@ -124,7 +124,7 @@ test('An ellipse and a lasso take only what is inside them', async ({ app }) => 
   await app.press('ControlOrMeta+z');
   await app.press('Escape');
 
-  await kind(app, 'Lasso selection');
+  await kind(app, 'Lasso');
   await app.drag([
     { x: 20, y: 20 },
     { x: 59, y: 20 },
@@ -153,12 +153,15 @@ test('An ellipse and a lasso take only what is inside them', async ({ app }) => 
   expect(await app.pixel(55, 55)).toEqual(RED);
 });
 
-test('Instant Alpha picks by color; Shift adds, Alt takes away', async ({ app }) => {
+test('Magic wand picks by color; Shift adds, Alt takes away', async ({ app }) => {
   await openBlocks(app);
-  await kind(app, 'Instant Alpha');
+  await kind(app, 'Magic wand');
+  const apply = app.page.locator('.options').getByRole('button', { name: 'Make transparent' });
+  await expect(apply).toBeDisabled();
+  await expect(apply).toHaveAccessibleDescription('Select an area first');
   await app.click({ x: 40, y: 40 });
   await app.click({ x: 140, y: 80 }, 'left', 'Shift');
-  await app.menu('Edit', 'Make transparent');
+  await apply.click();
   expect(await app.pixel(40, 40)).toEqual(CLEAR);
   expect(await app.pixel(140, 80)).toEqual(CLEAR);
   expect(await app.pixel(100, 10)).toEqual(WHITE);
@@ -296,7 +299,7 @@ test('Crop to the box, and to the shape of a lasso', async ({ app }) => {
   await app.press('ControlOrMeta+z');
   expect(await app.size()).toEqual({ width: 200, height: 120 });
 
-  await kind(app, 'Lasso selection');
+  await kind(app, 'Lasso');
   await app.drag([
     { x: 20, y: 20 },
     { x: 59, y: 20 },

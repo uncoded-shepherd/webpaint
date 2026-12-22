@@ -1,6 +1,6 @@
 import type { PaintColour } from '../colour/paintColour.ts';
 import { colourFromHex } from '../colour/paintColour.ts';
-import type { BrushShape } from '../pixels/brush.ts';
+import type { BrushShape, PencilShape } from '../pixels/brush.ts';
 import { Brush } from '../pixels/brush.ts';
 import type { PixelSize } from '../pixels/geometry.ts';
 import { clamp, clampInt } from '../pixels/numbers.ts';
@@ -11,6 +11,11 @@ import type { SelectionKind, ShapeKind, ShapeStyle, ToolKind } from './toolKind.
 
 export type CloneMode = 'clone' | 'soften';
 
+/** A change to the settings. The spray was a tip of the brush once, and still is in an old one. */
+export type SettingsPatch = Partial<Omit<ToolSettings, 'brushShape'>> & {
+  readonly brushShape?: BrushShape | 'spray';
+};
+
 /**
  * Everything the options panels change about how the active tool paints.
  * Immutable: `updateToolSettings` makes the next one, with every clamp applied.
@@ -18,8 +23,12 @@ export type CloneMode = 'clone' | 'soften';
 export interface ToolSettings {
   readonly tool: ToolKind;
   readonly shapeKind: ShapeKind;
+  /** For every tool with a size but the pencil and the spray can. */
   readonly brushSize: number;
   readonly brushShape: BrushShape;
+  readonly pencilSize: number;
+  readonly pencilShape: PencilShape;
+  readonly spraySize: number;
   readonly shapeStyle: ShapeStyle;
   /** 0-255 per channel. The slider stops at `USEFUL_TOLERANCE`. */
   readonly fillTolerance: number;
@@ -50,6 +59,10 @@ export const DEFAULT_TOOL_SETTINGS: ToolSettings = Object.freeze({
   shapeKind: 'rectangle',
   brushSize: 2,
   brushShape: 'round',
+  pencilSize: 1,
+  pencilShape: 'round',
+  // The middle one of the classic's three: the small one looks like a fuzzy pencil.
+  spraySize: 17,
   shapeStyle: 'outline',
   // Not zero: in a real screenshot no two pixels of a "flat" area are equal, so
   // an exact match looks broken. Past about 48 dark window chrome floods whole.
@@ -76,6 +89,10 @@ export const MAXIMUM_BRUSH_SIZE = 96;
 export const SNAP_GRIDS = [8, 16, 32, 64] as const;
 export const USEFUL_TOLERANCE = 32;
 const SIZE_STOPS = [2, 6, 14, 28];
+/** A pencil has to find its way back to one pixel. */
+const PENCIL_STOPS = [1, ...SIZE_STOPS];
+/** The three round sprays of the classic. */
+const SPRAY_STOPS = [9, 17, 25];
 
 export const HIGHLIGHTER_INKS: readonly { readonly name: string; readonly colour: PaintColour }[] =
   [
@@ -87,12 +104,24 @@ export const HIGHLIGHTER_INKS: readonly { readonly name: string; readonly colour
 
 const atLeast = (value: number, low: number): number => clampInt(value, low, 1_000_000);
 
+/** A brush with the old spray tip is the spray can, at the size the brush had. */
+function withSprayCan(base: ToolSettings, patch: SettingsPatch): Partial<ToolSettings> {
+  const { brushShape, ...rest } = patch;
+  if (brushShape === undefined) return rest;
+  if (brushShape !== 'spray') return { ...rest, brushShape };
+  if ((patch.tool ?? base.tool) !== 'brush') return rest;
+  const { brushSize, ...others } = rest;
+  return { ...(brushSize !== undefined && { spraySize: brushSize }), ...others, tool: 'spray' };
+}
+
 /** The settings with `patch` applied, every number held in its legal range. */
-export function updateToolSettings(base: ToolSettings, patch: Partial<ToolSettings>): ToolSettings {
-  const next = { ...base, ...patch };
+export function updateToolSettings(base: ToolSettings, patch: SettingsPatch): ToolSettings {
+  const next = { ...base, ...withSprayCan(base, patch) };
   return {
     ...next,
     brushSize: atLeast(next.brushSize, 1),
+    pencilSize: atLeast(next.pencilSize, 1),
+    spraySize: atLeast(next.spraySize, 1),
     fillTolerance: clampInt(next.fillTolerance, 0, 255),
     cornerRadius: atLeast(next.cornerRadius, 0),
     snapGrid: atLeast(next.snapGrid, 0),
@@ -111,8 +140,15 @@ export function updateToolSettings(base: ToolSettings, patch: Partial<ToolSettin
   };
 }
 
-export const createToolSettings = (patch: Partial<ToolSettings> = {}): ToolSettings =>
+export const createToolSettings = (patch: SettingsPatch = {}): ToolSettings =>
   updateToolSettings(DEFAULT_TOOL_SETTINGS, patch);
+
+/** Which size a tool goes by. The pencil and the spray can each keep their own. */
+export const sizeKeyOf = (tool: ToolKind): 'brushSize' | 'pencilSize' | 'spraySize' =>
+  tool === 'pencil' ? 'pencilSize' : tool === 'spray' ? 'spraySize' : 'brushSize';
+
+/** The size of the armed tool. */
+export const sizeOf = (settings: ToolSettings): number => settings[sizeKeyOf(settings.tool)];
 
 /** What the size slider offers for a tool. A chisel nib under 4px is a pencil. */
 export const sizeRange = (tool: ToolKind): { readonly min: number; readonly max: number } => ({
@@ -120,9 +156,12 @@ export const sizeRange = (tool: ToolKind): { readonly min: number; readonly max:
   max: MAXIMUM_BRUSH_SIZE,
 });
 
+const stopsOf = (tool: ToolKind): readonly number[] =>
+  tool === 'pencil' ? PENCIL_STOPS : tool === 'spray' ? SPRAY_STOPS : SIZE_STOPS;
+
 /** The quick stops for a tool, raised to its smallest size, no repeats. */
 export const sizeStops = (tool: ToolKind): number[] => [
-  ...new Set(SIZE_STOPS.map((stop) => Math.max(stop, sizeRange(tool).min))),
+  ...new Set(stopsOf(tool).map((stop) => Math.max(stop, sizeRange(tool).min))),
 ];
 
 /** The default sizes were chosen on a picture this long, seen whole and at 100%. */
@@ -139,17 +178,21 @@ export function pictureScale({ width, height }: PixelSize): number {
   return Math.max(1, Math.round((length / USUAL_LENGTH) * 4) / 4);
 }
 
-/** The sizes a tool starts with on a picture, until the user picks some. */
+/**
+ * The sizes a tool starts with on a picture, until the user picks some. The pencil
+ * is not among them: one pixel is what it is for.
+ */
 export function startingSizes(
   tool: ToolKind,
   picture: PixelSize,
-): { readonly brushSize: number; readonly pointSize: number } {
+): { readonly brushSize: number; readonly spraySize: number; readonly pointSize: number } {
   const scale = pictureScale(picture);
-  const { brushSize, textStyle } = DEFAULT_TOOL_SETTINGS;
+  const { brushSize, spraySize, textStyle } = DEFAULT_TOOL_SETTINGS;
   // A badge is three sizes wide and never under 18 pixels, so 6 is where it starts to grow.
   const usual = tool === 'badge' && scale > 1 ? 6 : Math.max(brushSize, sizeRange(tool).min);
   return {
     brushSize: Math.min(MAXIMUM_BRUSH_SIZE, Math.round(usual * scale)),
+    spraySize: Math.min(MAXIMUM_BRUSH_SIZE, Math.round(spraySize * scale)),
     pointSize: Math.round(textStyle.pointSize * scale),
   };
 }
@@ -166,10 +209,12 @@ export function nibOf(settings: ToolSettings): {
   readonly shape: BrushShape;
   readonly size: number;
 } {
-  const { brushShape, brushSize } = settings;
+  const { brushShape, brushSize, pencilShape, pencilSize, spraySize } = settings;
   switch (settings.tool) {
     case 'pencil':
-      return { shape: 'square', size: 1 };
+      return { shape: pencilSize === 1 ? 'square' : pencilShape, size: pencilSize };
+    case 'spray':
+      return { shape: 'round', size: spraySize };
     case 'eraser':
       return { shape: 'square', size: brushSize };
     case 'highlighter':
@@ -179,15 +224,13 @@ export function nibOf(settings: ToolSettings): {
       return { shape: brushShape, size: brushSize };
     default:
       // The rest borrow the diameter but not the tip: neither soft falloff nor
-      // a spray footprint means anything for an outline.
+      // a slanted nib means anything for an outline.
       return { shape: brushShape === 'square' ? 'square' : 'round', size: brushSize };
   }
 }
 
-export const isSpraying = (settings: ToolSettings): boolean =>
-  settings.tool === 'brush' && settings.brushShape === 'spray';
-
+/** The mask a shape's outline and the spray are laid with. */
 export function brushOf(settings: ToolSettings): Brush {
-  const nib = nibOf(settings);
-  return new Brush(nib.shape, nib.size);
+  const { shape, size } = nibOf(settings);
+  return new Brush(shape === 'square' ? 'square' : 'round', size);
 }

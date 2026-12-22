@@ -8,6 +8,8 @@ import type {
   PixelSize,
   PointerButton,
   TextStyle,
+  SettingsPatch,
+  ShapeKind,
   ToolKind,
   ToolSettings,
 } from '@app/engine';
@@ -92,7 +94,9 @@ export interface EditorStore {
 
   /** Arm a tool; pressing the armed one again toggles its options. */
   selectTool(tool: ToolKind): void;
-  updateSettings(patch: Partial<ToolSettings>): void;
+  updateSettings(patch: SettingsPatch): void;
+  /** What Shapes draws when it is armed: the last one that was not the arrow, which has its own button. */
+  readonly lastShape: ShapeKind;
   /** The style at the caret, for the controls. Nobody chose its size for what comes next. */
   showTextStyle(style: TextStyle): void;
   /** Another picture is in: sizes that were not chosen by hand start at what suits it. */

@@ -22,7 +22,7 @@ export type Recomposite = (
 ) => PixelRect;
 
 /**
- * Every tool that draws along the pointer, but the airbrush. It keeps the highest
+ * Every tool that draws along the pointer, but the spray can. It keeps the highest
  * coverage each pixel has had and repaints from the canvas before the stroke, so
  * a stroke is one even layer however often it crosses itself, and however many
  * samples it came in.
@@ -32,6 +32,7 @@ export class CoverageStroke {
   private readonly before: Bitmap;
   private readonly tip: Tip | 'pencil';
   private readonly recomposite: Recomposite;
+  private readonly isSmoothed: boolean;
   private readonly path = new StrokePath();
   /** What the canvas shows. */
   private readonly shown: CoverageMap;
@@ -42,7 +43,17 @@ export class CoverageStroke {
   private last: PixelPoint | null = null;
   private reached: PixelRect = EMPTY_RECT;
 
-  constructor(canvas: Bitmap, before: Bitmap, tip: Tip | 'pencil', recomposite: Recomposite) {
+  /**
+   * `'pencil'` is one pixel wide. A stroke that is not smoothed goes straight from
+   * sample to sample.
+   */
+  constructor(
+    canvas: Bitmap,
+    before: Bitmap,
+    tip: Tip | 'pencil',
+    recomposite: Recomposite,
+    { isSmoothed = tip !== 'pencil' }: { readonly isSmoothed?: boolean } = {},
+  ) {
     this.canvas = canvas;
     this.before = before;
     this.tip = tip;
@@ -54,7 +65,8 @@ export class CoverageStroke {
       height,
     });
     this.shown = blank();
-    this.settled = tip === 'pencil' ? this.shown : blank();
+    this.isSmoothed = isSmoothed;
+    this.settled = isSmoothed ? blank() : this.shown;
   }
 
   /** Where the stroke has been, also where it left every pixel as it was. */
@@ -65,7 +77,12 @@ export class CoverageStroke {
   /** Make the first mark, or carry on to a point. Returns what it repainted. */
   to(p: PixelPoint): PixelRect {
     const { tip } = this;
-    const changed = tip === 'pencil' ? this.dotTo(p) : this.sweepTo(tip, p);
+    const changed =
+      tip === 'pencil'
+        ? this.dotTo(p)
+        : this.isSmoothed
+          ? this.sweepTo(tip, p)
+          : this.pushTo(tip, p);
     this.reached = unionRects(this.reached, changed);
     return this.recomposite(this.canvas, this.before, this.shown.values, changed);
   }
@@ -102,6 +119,13 @@ export class CoverageStroke {
       }
     }
     return changed.rect;
+  }
+
+  /** Straight from the last sample: a wide pencil smooths no more than a thin one. */
+  private pushTo(tip: Tip, p: PixelPoint): PixelRect {
+    const from = this.last ?? p;
+    this.last = p;
+    return sweepTip(this.shown, tip, from, p);
   }
 
   /** Bresenham from the last sample, pixel by pixel: the pencil smooths nothing. */

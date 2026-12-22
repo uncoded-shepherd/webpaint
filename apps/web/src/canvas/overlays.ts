@@ -1,5 +1,5 @@
 import type { PaintEngine, PixelPoint, PixelRect, Selection } from '@app/engine';
-import { Brush, RECT_HANDLES, TOOL_INFO, nibOf } from '@app/engine';
+import { Brush, RECT_HANDLES, TOOL_INFO, nibOf, slantedNib } from '@app/engine';
 import { ClosedAreaMarks } from './closedAreaMarks.ts';
 import type { Edge } from './outline.ts';
 import { selectionEdges } from './outline.ts';
@@ -218,7 +218,9 @@ export class Overlay {
       if (w >= 3 * viewport.dpr) {
         const path = new Path2D();
         if (nib.shape === 'square') path.rect(left + 0.5, top + 0.5, w - 1, h - 1);
-        else {
+        else if (nib.shape === 'slash' || nib.shape === 'backslash') {
+          this.slantedRing(path, slantedNib(nib.shape, nib.size), left + w / 2, top + h / 2);
+        } else {
           path.ellipse(left + w / 2, top + h / 2, (w - 1) / 2, (h - 1) / 2, 0, 0, Math.PI * 2);
         }
         this.twoTone(ctx, path);
@@ -236,6 +238,25 @@ export class Overlay {
       );
       this.twoTone(ctx, cell);
     }
+  }
+
+  /** The nib itself, turned: it touches the box of its size at two corners only. */
+  private slantedRing(
+    path: Path2D,
+    { end, thickness }: ReturnType<typeof slantedNib>,
+    x: number,
+    y: number,
+  ): void {
+    const { scale } = this.viewport;
+    // Across the nib, which is as long as it is high: half the thickness, each way.
+    const side = (thickness / 2) * Math.SQRT1_2 * scale;
+    const [ex, ey] = [end.x * scale, end.y * scale];
+    const [sx, sy] = [side, end.y < 0 ? side : -side];
+    path.moveTo(x - ex - sx, y - ey - sy);
+    path.lineTo(x + ex - sx, y + ey - sy);
+    path.lineTo(x + ex + sx, y + ey + sy);
+    path.lineTo(x - ex + sx, y - ey + sy);
+    path.closePath();
   }
 
   private twoTone(ctx: CanvasRenderingContext2D, path: Path2D): void {

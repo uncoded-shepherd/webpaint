@@ -5,7 +5,14 @@ export * from './pixels/geometry.ts';
 export * from './pixels/rgba.ts';
 export { Bitmap, type PixelPatch } from './pixels/bitmap.ts';
 export { type StraightImage, fromImageData, toImageData } from './pixels/imageData.ts';
-export { BRUSH_SHAPES, Brush, type BrushShape } from './pixels/brush.ts';
+export {
+  BRUSH_SHAPES,
+  Brush,
+  PENCIL_SHAPES,
+  type BrushShape,
+  type PencilShape,
+} from './pixels/brush.ts';
+export { slantedNib } from './pixels/sweep.ts';
 export { STROKE_DASHES, type StrokeDash } from './pixels/raster.ts';
 export * from './colour/paintColour.ts';
 export * from './colour/palette.ts';
