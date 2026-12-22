@@ -64,12 +64,15 @@ describe('The production build', () => {
     expect(all).not.toContain('__webpaintTest');
   });
 
-  it.each(['showSaveFilePicker', 'createWritable', 'sendBeacon', 'WebSocket'])(
-    'Never mentions %s',
-    (name) => {
-      expect(all).not.toContain(name);
-    },
-  );
+  // The second row: other ways to send, to write to the disk, and to leave the page.
+  it.each([
+    ...['showSaveFilePicker', 'createWritable', 'sendBeacon', 'WebSocket'],
+    ...['WebTransport', 'RTCPeerConnection', 'EventSource'],
+    ...['showDirectoryPicker', 'showOpenFilePicker', 'createSyncAccessHandle'],
+    ...['pushState', 'replaceState', 'location.assign', 'location.replace'],
+  ])('Never mentions %s', (name) => {
+    expect(all).not.toContain(name);
+  });
 
   // The old request object is spelled out in two libraries, in code the app never
   // reaches (and the content security policy would stop it). So: these files,

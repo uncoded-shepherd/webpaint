@@ -17,12 +17,24 @@ const settled = <T>(request: IDBRequest<T>): Promise<T> =>
     };
   });
 
-function openDatabase(): Promise<IDBDatabase> {
-  const request = indexedDB.open(storageKey('store'), VERSION);
+function openAt(version: number | undefined): Promise<IDBDatabase> {
+  const request = indexedDB.open(storageKey('store'), version);
   request.onupgradeneeded = () => {
     for (const name of TABLES) request.result.createObjectStore(name, { keyPath: 'id' });
   };
   return settled(request);
+}
+
+async function openDatabase(): Promise<IDBDatabase> {
+  try {
+    return await openAt(VERSION);
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== 'VersionError') throw error;
+    // A newer build of the app was here, and this older one was put back. Use
+    // the database as that build left it: a table of ours that is gone fails on
+    // its own, the others still work.
+    return openAt(undefined);
+  }
 }
 
 /** Records with an `id`, kept between visits. Every method may fail: private windows, a full disk. */
@@ -35,8 +47,12 @@ export class Table<T extends { readonly id: string }> {
   async put(record: T): Promise<void> {
     await this.use('readwrite', (table) => table.put(record));
   }
-  async delete(id: string): Promise<void> {
-    await this.use('readwrite', (table) => table.delete(id));
+  /** By key and not by `id`: a record that is not what it should be still has to go. */
+  async delete(key: IDBValidKey): Promise<void> {
+    await this.use('readwrite', (table) => table.delete(key));
+  }
+  async clear(): Promise<void> {
+    await this.use('readwrite', (table) => table.clear());
   }
 
   // Opened for each use: a connection held open would block another tab that has

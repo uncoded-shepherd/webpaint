@@ -136,7 +136,7 @@ Selections and floating content:
 - [x] Arrives floating, at most 40% of the canvas, inset from the lower right, never growing the canvas (floating)
 - [x] The ink takes Colour 1; a light Colour 1 falls back to black (e2e/select)
 - [x] A nearly blank or nearly dark image is reported, not keyed (inkExtractor, e2e/select)
-- [x] Saved signatures stay in this browser and can be deleted (e2e/select)
+- [x] Signatures the user asks to keep stay in this browser and can be deleted; off until turned on (e2e/select, e2e/kept)
 
 ## 11. Files
 
@@ -156,7 +156,7 @@ Selections and floating content:
 - [x] Only formats this browser can encode are offered (codecs/images, e2e/files)
 - [x] `.webpaint` is a zip of `canvas.png`, `base.png` and `document.json` (codecs/document, codecs/images)
 - [x] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo (codecs/pdf, e2e/files)
-- [x] Crash recovery in this browser, offered on the next visit, cleared by saving or discarding (e2e/files)
+- [x] Crash recovery in this browser, offered on the next visit for seven days, cleared by discarding, by closing a saved page or by another document (e2e/files, e2e/kept)
 - [x] Leaving with unsaved changes asks first (e2e/chrome)
 - [x] Nothing in the build can write to the file system (rules, build)
 

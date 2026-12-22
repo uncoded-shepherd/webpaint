@@ -252,7 +252,12 @@ export class TextEditor implements TextLayer, TextActions {
     const { session, sized } = open;
     open.layout = layoutText(session.runs, sized.box.width, measurer, session.typingStyle);
     const fitted = fitTextBox(sized, open.layout.height);
-    const height = Math.min(fitted.height, Bitmap.maximumDimension - fitted.y);
+    // Never taller than a picture can be: the engine would refuse the whole box.
+    const height = Math.min(
+      fitted.height,
+      Bitmap.maximumDimension - fitted.y,
+      Math.floor(Bitmap.maximumPixelCount / fitted.width),
+    );
     open.sized = { box: { ...fitted, height }, floor: sized.floor };
     const { engine } = store;
     view.commit(

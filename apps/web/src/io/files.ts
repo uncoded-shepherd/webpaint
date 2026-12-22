@@ -12,6 +12,13 @@ import { baseName, missingPicturesNote, openingProblem, pickFile, readFile } fro
 
 export const NEW_CANVAS = { width: 1280, height: 800 } as const;
 const UNTITLED = 'Untitled';
+/** How long a captured screen gets to show its first frame. */
+const FIRST_FRAME_WITHIN = 5000;
+/** For a document whose text boxes were not let in. */
+export const FLATTENED_TEXT: [message: string, recovery: string] = [
+  'The text in this file is part of the picture now.',
+  'Its text boxes were too large or damaged to open safely, so they can no longer be edited.',
+];
 
 export interface FilesOptions {
   readonly store: EditorStore;
@@ -20,6 +27,8 @@ export interface FilesOptions {
   land(): boolean;
   /** A new picture is in: forget the old view of it. */
   onReplaced(): void;
+  /** Another document is in, and not another page of the same one. */
+  onNewDocument(): void;
 }
 
 /** Opening, saving and everything else that carries the document in or out. */
@@ -75,6 +84,7 @@ export class Files implements FileActions {
     this.notePage();
     store.setDocumentName(name);
     store.markSaved();
+    this.options.onNewDocument();
     this.options.onReplaced();
   }
 
@@ -110,7 +120,6 @@ export class Files implements FileActions {
     const { store, dialogs } = this.options;
     if (!this.options.land()) return;
     const picture = store.engine.renderedCanvas();
-    const before = store.revision;
     const { extension, mimeType } = FORMAT_INFO[format];
     const name = `${safeFileName(store.getState().documentName)}.${extension}`;
     await this.attempt('Exporting', 'The picture could not be exported.', async () => {
@@ -133,8 +142,9 @@ export class Files implements FileActions {
               format,
               { quality, matte: store.engine.colours.background },
             ]);
+      // Not saved by this: an export has no text boxes, and may have lost the
+      // clear parts, the full size or the other pages.
       download(blob, name);
-      if (store.revision === before) store.markSaved();
     });
   }
 
@@ -173,14 +183,24 @@ export class Files implements FileActions {
 
   /** One frame of a screen, window or tab the user picks. */
   async captureScreen(): Promise<void> {
+    const problem = (): [string, string] => ['The screen could not be captured.', 'Try again.'];
     await this.replace(async () => {
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const video = document.createElement('video');
+      let timer = 0;
       try {
-        const video = document.createElement('video');
         video.muted = true;
         video.playsInline = true;
         video.srcObject = stream;
-        await video.play();
+        // A stream that never plays would leave the capture on for good.
+        await Promise.race([
+          video.play(),
+          new Promise((_, reject) => {
+            timer = window.setTimeout(() => {
+              reject(new Error('The captured screen did not start to play.'));
+            }, FIRST_FRAME_WITHIN);
+          }),
+        ]);
         // The first frame can still show the browser's own picker.
         await new Promise((resolve) => setTimeout(resolve, 300));
         const canvas = document.createElement('canvas');
@@ -191,9 +211,11 @@ export class Files implements FileActions {
         const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
         return { opened: { kind: 'image', canvas: fromImageData(frame) }, name: 'Screenshot' };
       } finally {
+        clearTimeout(timer);
         for (const track of stream.getTracks()) track.stop();
+        video.srcObject = null;
       }
-    });
+    }, problem);
   }
 
   /** Turn to another page. The one that is open is folded back in first. */
@@ -220,7 +242,10 @@ export class Files implements FileActions {
   }
 
   /** Any other document in place of this one, after asking about unsaved work. */
-  private async replace(read: () => Promise<{ opened: Opened; name: string }>): Promise<void> {
+  private async replace(
+    read: () => Promise<{ opened: Opened; name: string }>,
+    problem: (error: unknown) => [message: string, recovery: string] = openingProblem,
+  ): Promise<void> {
     const { store, dialogs } = this.options;
     if (!this.options.land()) return;
     if (store.getState().isUnsaved) {
@@ -240,8 +265,11 @@ export class Files implements FileActions {
       if (opened.kind === 'pdf' && opened.missingPictures > 0) {
         dialogs.report(...missingPicturesNote(opened.missingPictures));
       }
+      if (opened.kind === 'document' && opened.document.hasFlattenedText) {
+        dialogs.report(...FLATTENED_TEXT);
+      }
     } catch (error) {
-      if (!isRefusal(error)) dialogs.report(...openingProblem(error));
+      if (!isRefusal(error)) dialogs.report(...problem(error));
     } finally {
       dialogs.setBusy(null);
     }

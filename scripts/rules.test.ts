@@ -49,6 +49,72 @@ describe('No network from the app, and no writes to the file system', () => {
   });
 });
 
+describe('The page goes nowhere else, and writes nothing into an address', () => {
+  const plants = [
+    "window.open('https://example.com/?name=' + document.title);",
+    "open('https://example.com');",
+    "globalThis['open']('https://example.com');",
+    "location.href = 'https://example.com/?p=1';",
+    "location.assign('https://example.com');",
+    "location.replace('/?p=1');",
+    "location['href'] = '/?p=1';",
+    "window.location = 'https://example.com' as never;",
+    "document.location.href = '/?p=1';",
+    "globalThis['location'].assign('/?p=1');",
+    "const { location: place } = window; place.assign('/?p=1');",
+    "const place = location; place.assign('/?p=1');",
+    "history.pushState(null, '', '?name=x');",
+    "history.replaceState(null, '', '#x');",
+    "history['pushState'](null, '', '?name=x');",
+    'history.back();',
+    "const { pushState } = window.history; pushState(null, '', '?x');",
+    "const link = document.createElement('a'); link.href = 'https://example.com'; link.click();",
+    "const link = document.createElement('a'); link['href'] = 'https://example.com';",
+    "document.createElement('a').setAttribute('href', 'https://example.com');",
+    "document.createElement('form').setAttribute('action', 'https://example.com');",
+  ];
+  for (const file of [APP, ENGINE, CODECS]) {
+    it.each(plants)(`${file}: %s`, async (code) => {
+      expect((await problems(file, code)).join('\n')).toContain('goes nowhere else');
+    });
+  }
+
+  it('A function of our own may be called open', async () => {
+    const code = 'const open = (n: number): number => n;\nexport const one = open(1);\n';
+    expect(await problems(APP, code)).toEqual([]);
+  });
+
+  it.each([
+    'export const a = <a href="https://example.com">x</a>;',
+    'export const a = <a href="//example.com/x">x</a>;',
+    'export const a = (to: string) => <a href={to}>x</a>;',
+    'export const a = <a href={`./${document.title}`}>x</a>;',
+    'export const a = <form action="https://example.com" />;',
+    'export const a = <button formAction="/x">x</button>;',
+    'export const a = <a href="./notices.txt" ping="https://example.com">x</a>;',
+  ])('In a component: %s', async (code) => {
+    const found = await problems('apps/web/src/planted.tsx', code);
+    expect(found.join('\n')).toContain('goes nowhere else');
+  });
+
+  it('A reload, a download and a link to a file of the app are fine', async () => {
+    const code = [
+      'export const again = (): void => {',
+      '  location.reload();',
+      '};',
+      'export function link(blob: Blob): string {',
+      "  const made = document.createElement('a');",
+      '  made.href = URL.createObjectURL(blob);',
+      '  return made.href;',
+      '}',
+      '',
+    ].join('\n');
+    expect(await problems(APP, code)).toEqual([]);
+    const markup = 'export const a = <a href="./notices.txt">Licenses</a>;\n';
+    expect(await problems('apps/web/src/planted.tsx', markup)).toEqual([]);
+  });
+});
+
 describe('The one exception: the file that loads what pdf.js ships with', () => {
   const EXCEPTION = 'packages/codecs/src/pdfAssets.ts';
   const rule = async (file: string) => {

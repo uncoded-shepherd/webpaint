@@ -91,6 +91,8 @@ export interface EditorStore {
   setColours(colours: ColourPair): void;
   /** Put the color of a button, just sampled or mixed, on top of the recent ones. */
   rememberColour(button: PointerButton): void;
+  /** Empty the list of recent colors, here and for the next visit. */
+  forgetRecentColours(): void;
   setPalette(palette: Palette): void;
   setEditingText(isEditing: boolean): void;
   setDocumentName(name: string): void;

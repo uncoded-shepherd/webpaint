@@ -1,3 +1,4 @@
+import { crc32 } from 'node:zlib';
 import type { Page } from '@playwright/test';
 
 export interface PictureOf {
@@ -88,4 +89,65 @@ export function pdfOfThree(): { bytes: Buffer; streams: readonly string[] } {
   for (const at of offsets) text += `${String(at).padStart(10, '0')} 00000 n \n`;
   text += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
   return { bytes: Buffer.from(text, 'latin1'), streams };
+}
+
+/**
+ * A document file with its `document.json` changed. Written here and not with
+ * the app's own code: the parts of a document are stored, not packed.
+ */
+export function withMetadata(
+  file: Buffer,
+  change: (metadata: Record<string, unknown>) => void,
+): Buffer {
+  const parts: { name: string; data: Buffer }[] = [];
+  let at = 0;
+  while (file.readUInt32LE(at) === LOCAL) {
+    const size = file.readUInt32LE(at + 18);
+    const start = at + 30 + file.readUInt16LE(at + 26) + file.readUInt16LE(at + 28);
+    const name = file.toString('utf8', at + 30, at + 30 + file.readUInt16LE(at + 26));
+    parts.push({ name, data: file.subarray(start, start + size) });
+    at = start + size;
+  }
+  const part = parts.find(({ name }) => name === 'document.json')!;
+  const metadata = JSON.parse(part.data.toString('utf8')) as Record<string, unknown>;
+  change(metadata);
+  part.data = Buffer.from(JSON.stringify(metadata), 'utf8');
+
+  const locals: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const { name, data } of parts) {
+    const title = Buffer.from(name, 'utf8');
+    // Version 2.0, no flags, stored, no time, 1980-01-01, then sum and sizes.
+    const fields = Buffer.alloc(26);
+    fields.writeUInt16LE(20, 0);
+    fields.writeUInt16LE(0x21, 8);
+    fields.writeUInt32LE(crc32(data), 10);
+    fields.writeUInt32LE(data.length, 14);
+    fields.writeUInt32LE(data.length, 18);
+    fields.writeUInt16LE(title.length, 22);
+    const local = Buffer.concat([word(LOCAL), fields, title, data]);
+    // No comment, disk 0, no attributes, and where the part starts.
+    const entry = Buffer.alloc(14);
+    entry.writeUInt32LE(offset, 10);
+    central.push(Buffer.concat([word(CENTRAL), Buffer.from([20, 0]), fields, entry, title]));
+    locals.push(local);
+    offset += local.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(18);
+  end.writeUInt16LE(parts.length, 4);
+  end.writeUInt16LE(parts.length, 6);
+  end.writeUInt32LE(directory.length, 8);
+  end.writeUInt32LE(offset, 12);
+  return Buffer.concat([...locals, directory, word(END), end]);
+}
+
+const LOCAL = 0x04034b50;
+const CENTRAL = 0x02014b50;
+const END = 0x06054b50;
+function word(value: number): Buffer {
+  const bytes = Buffer.alloc(4);
+  bytes.writeUInt32LE(value);
+  return bytes;
 }

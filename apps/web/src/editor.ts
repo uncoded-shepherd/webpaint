@@ -5,11 +5,13 @@ import { Dialogs } from './chrome/dialogs.ts';
 import type { AppActions } from './commands/actions.ts';
 import type { Command, CommandContext } from './commands/command.ts';
 import { COMMANDS } from './commands/commands.ts';
+import { REMOVE_KEPT } from './commands/help.ts';
 import { land } from './commands/land.ts';
 import type { Platform } from './commands/shortcuts.ts';
 import { Clipboard, imageIn } from './io/clipboard.ts';
 import { Files } from './io/files.ts';
 import { Recovery } from './io/recovery.ts';
+import { deleteAllSignatures, setKeepsSignatures } from './io/signatures.ts';
 import type { EditorStore } from './state/store.ts';
 import { Text } from './text/text.ts';
 
@@ -64,6 +66,9 @@ export class Editor implements CommandContext {
         this.view.zoomToFit();
         this.view.refreshPicture();
       },
+      onNewDocument: () => {
+        this.recovery.letGo();
+      },
     });
     this.clipboard = new Clipboard({ store, dialogs, view: this.view, land: landAll });
     this.recovery = new Recovery({
@@ -73,12 +78,37 @@ export class Editor implements CommandContext {
       isBusy: () => this.view.isBusy,
     });
     this.actions = {
+      kept: { remove: () => this.removeKept() },
       files: this.files,
       clipboard: this.clipboard,
       view: this.view,
       text,
       dialogs,
     };
+  }
+
+  /** Everything the app has put in this browser that is about its user. */
+  private async removeKept(): Promise<void> {
+    const { dialogs, store, recovery } = this;
+    const isSure = await dialogs.confirm({
+      title: `${REMOVE_KEPT}?`,
+      text: 'This deletes the unsaved pictures this browser has kept, your signatures and your recent colors. The picture that is open stays as it is.',
+      yes: 'Remove',
+      no: 'Cancel',
+      danger: 'yes',
+    });
+    if (!isSure) return;
+    setKeepsSignatures(false);
+    store.forgetRecentColours();
+    const removed = await Promise.allSettled([recovery.removeLeftBehind(), deleteAllSignatures()]);
+    if (removed.every(({ status }) => status === 'fulfilled')) {
+      dialogs.report('Removed.', 'Nothing of yours is kept in this browser now.');
+    } else {
+      dialogs.report(
+        'Not everything could be removed.',
+        'Delete the data of this site in the settings of the browser.',
+      );
+    }
   }
 
   /** For the component that draws the context menu. */

@@ -188,8 +188,10 @@ function DocumentName() {
   const name = useAppState((state) => state.documentName);
   const isUnsaved = useAppState((state) => state.isUnsaved);
   useEffect(() => {
-    document.title = `${isUnsaved ? '• ' : ''}${name === 'Untitled' ? '' : `${name} - `}${APP_NAME}`;
-  }, [name, isUnsaved]);
+    // Never the file name: titles go into the browser's history, and with sync
+    // on to its maker's servers.
+    document.title = `${isUnsaved ? '• ' : ''}${APP_NAME}`;
+  }, [isUnsaved]);
   return (
     <div className="document-name">
       <span className="document-title">{name}</span>
