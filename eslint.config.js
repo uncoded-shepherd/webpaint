@@ -24,12 +24,14 @@ const banned = [
 
 // One selector per name, so window.fetch, globalThis['fetch'], a destructured
 // alias and a bare call are all the same offence.
-const bannedSyntax = [
-  ...banned.flatMap(([name, message]) => [
-    { selector: `Identifier[name='${name}']`, message },
-    { selector: `Literal[value='${name}']`, message },
-    { selector: `TemplateElement[value.cooked='${name}']`, message },
-  ]),
+const syntaxWithout = (allowed) => [
+  ...banned
+    .filter(([name]) => name !== allowed)
+    .flatMap(([name, message]) => [
+      { selector: `Identifier[name='${name}']`, message },
+      { selector: `Literal[value='${name}']`, message },
+      { selector: `TemplateElement[value.cooked='${name}']`, message },
+    ]),
   {
     selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
     message: 'No injected HTML: the page allows no inline scripts.',
@@ -39,6 +41,7 @@ const bannedSyntax = [
     message: 'No inline scripts (AGENTS.md, hard rule).',
   },
 ];
+const bannedSyntax = syntaxWithout(null);
 
 const engineGlobals = [
   'window',
@@ -109,6 +112,13 @@ export default tseslint.config(
     // An inline "eslint-disable" would be an exception, and there are none.
     linterOptions: { noInlineConfig: true },
     rules: { 'no-restricted-syntax': ['error', ...bannedSyntax] },
+  },
+  {
+    // The one exception. pdf.js asks for the font and table files it ships with
+    // through a method it calls "fetch"; this file maps a closed list of names to
+    // our own bundled files and can reach nothing else.
+    files: ['packages/codecs/src/pdfAssets.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...syntaxWithout('fetch')] },
   },
   {
     files: ['packages/engine/src/**'],

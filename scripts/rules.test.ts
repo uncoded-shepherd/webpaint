@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 import { findInlineScripts } from './check-html.mjs';
@@ -45,6 +46,62 @@ describe('No network from the app, and no writes to the file system', () => {
   it('An inline exception does not switch the rule off', async () => {
     const found = await problems(APP, "/* eslint-disable */\nvoid fetch('/x');");
     expect(found.join('\n')).toContain('no network calls');
+  });
+});
+
+describe('The one exception: the file that loads what pdf.js ships with', () => {
+  const EXCEPTION = 'packages/codecs/src/pdfAssets.ts';
+  const rule = async (file: string) => {
+    const config = (await eslint.calculateConfigForFile(file)) as {
+      rules: Record<string, unknown>;
+    };
+    return JSON.stringify(config.rules['no-restricted-syntax']);
+  };
+
+  it('May use the name fetch, and none of the others', async () => {
+    expect(await problems(EXCEPTION, "void fetch('/x');\n")).toEqual([]);
+    for (const name of [
+      'XMLHttpRequest',
+      'WebSocket',
+      'WebTransport',
+      'EventSource',
+      'RTCPeerConnection',
+      'sendBeacon',
+      'importScripts',
+      'showSaveFilePicker',
+      'showDirectoryPicker',
+      'createWritable',
+      'createSyncAccessHandle',
+      'FileSystemWritableFileStream',
+    ]) {
+      const found = await problems(EXCEPTION, `export const a = globalThis['${name}' as never];\n`);
+      expect(found.join('\n'), name).toContain('hard rule');
+    }
+  });
+
+  it.each([
+    'packages/codecs/src/pdf.ts',
+    'packages/codecs/src/pdfAssets2.ts',
+    'packages/codecs/src/worker/pdfAssets.ts',
+    'packages/codecs/test/pdfAssets.ts',
+    'packages/engine/src/pdfAssets.ts',
+    'apps/web/src/pdfAssets.ts',
+  ])('Does not reach %s', async (file) => {
+    expect((await problems(file, "void fetch('/x');")).join('\n')).toContain('no network calls');
+  });
+
+  it('Is the only file in the project with a rule of its own', async () => {
+    const everywhere = await rule(CODECS);
+    const files = ['apps', 'packages'].flatMap((folder) =>
+      readdirSync(folder, { recursive: true, encoding: 'utf8' })
+        .map((file) => `${folder}/${file}`)
+        .filter((file) => /\.(ts|tsx|js|mjs)$/.test(file))
+        .filter((file) => !/node_modules|dist/.test(file)),
+    );
+    expect(files).toContain(EXCEPTION);
+    const different: string[] = [];
+    for (const file of files) if ((await rule(file)) !== everywhere) different.push(file);
+    expect(different).toEqual([EXCEPTION]);
   });
 });
 
