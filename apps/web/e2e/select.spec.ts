@@ -430,6 +430,33 @@ test('A signature is drawn, kept, put on the page in Color 1 and deleted', async
   await expect(dialog.getByRole('alert')).toContainText('No signature found');
 });
 
+test('A signature that is still being kept is in the list when the dialog opens', async ({
+  app,
+}) => {
+  const { page } = app;
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage as (...args: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest) {
+      const isSlow = (message as { call?: string }).call === 'encodeImage';
+      setTimeout(() => post.call(this, message, ...rest), isSlow ? 1500 : 0);
+    };
+  });
+  await page.reload();
+  await app.open();
+  await app.press('ControlOrMeta+Alt+s');
+  const dialog = page.getByRole('dialog', { name: 'Signature' });
+  const pad = (await dialog.getByRole('img', { name: 'Sign here' }).boundingBox())!;
+  await page.mouse.move(pad.x + 40, pad.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(pad.x + 200, pad.y + 100, { steps: 5 });
+  await page.mouse.up();
+  await dialog.getByRole('checkbox').check();
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
+  await app.press('Enter');
+  await app.press('ControlOrMeta+Alt+s');
+  await expect(dialog.getByRole('button', { name: 'Insert signature 1' })).toBeVisible();
+});
+
 test('A paste goes to the corner of the selection, or to the middle', async ({ app }) => {
   await openBlocks(app);
   await box(app, { x: 100, y: 40 }, { x: 180, y: 100 });

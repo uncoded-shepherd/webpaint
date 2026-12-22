@@ -24,12 +24,26 @@ export interface Signature {
 
 const table = new Table<StoredSignature>('signatures');
 
+/**
+ * What is still on its way to the table. The dialog can be open again before a
+ * signature is written, and must find it; and one that is being kept must not
+ * outlive the wish to delete them all.
+ */
+let writing: Promise<unknown> = Promise.resolve();
+function afterTheOthers<T>(job: () => Promise<T>): Promise<T> {
+  const done = writing.then(job);
+  // Its own caller hears of a failure. The next one starts all the same.
+  writing = done.catch(() => undefined);
+  return done;
+}
+
 /** Color 1, but never one that cannot be seen on paper. */
 export const inkColour = (colour: PaintColour): PaintColour =>
   colour.alpha < 1 || prefersDarkContrast(colour) ? COLOUR_BLACK : colour;
 
 /** Newest first. One that cannot be read any more is left out. */
 export async function savedSignatures(): Promise<Signature[]> {
+  await writing;
   const stored = (await table.all()).sort((a, b) => b.createdAt - a.createdAt);
   const read = await Promise.all(
     stored.map(async ({ id, png }) => {
@@ -44,17 +58,19 @@ export async function savedSignatures(): Promise<Signature[]> {
   return read.filter((signature) => signature !== null);
 }
 
-export async function saveSignature(picture: Bitmap): Promise<void> {
-  const blob = await codecs.encodeImage([picture, 'png', { matte: COLOUR_WHITE }]);
-  await table.put({
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
-    createdAt: Date.now(),
-    png: await bytesOf(blob),
+export const saveSignature = (picture: Bitmap): Promise<void> =>
+  afterTheOthers(async () => {
+    const blob = await codecs.encodeImage([picture, 'png', { matte: COLOUR_WHITE }]);
+    await table.put({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      createdAt: Date.now(),
+      png: await bytesOf(blob),
+    });
   });
-}
 
-export const deleteSignature = (id: string): Promise<void> => table.delete(id);
-export const deleteAllSignatures = (): Promise<void> => table.clear();
+export const deleteSignature = (id: string): Promise<void> =>
+  afterTheOthers(() => table.delete(id));
+export const deleteAllSignatures = (): Promise<void> => afterTheOthers(() => table.clear());
 
 const KEEPS = storageKey('keeps-signatures');
 
