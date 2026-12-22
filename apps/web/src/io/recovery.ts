@@ -30,6 +30,8 @@ export interface RecoveryOptions {
   readonly files: Files;
   /** A stroke is being drawn: come back later. */
   isBusy(): boolean;
+  /** Finish the stroke, as if the pointer had been released. */
+  finishPress(): void;
 }
 
 /**
@@ -136,9 +138,14 @@ export class Recovery {
     }
   }
 
-  /** Write a copy of what is on the canvas at this moment, even if an older one is being written. */
+  /**
+   * Write a copy of what is on the canvas at this moment, even if an older one is being
+   * written, and with the stroke that is being drawn. Before anything that could end the
+   * page, such as a file from outside.
+   */
   async keepNow(): Promise<void> {
-    await this.writing;
+    while (this.writing) await this.writing;
+    this.options.finishPress();
     await this.keep();
   }
 

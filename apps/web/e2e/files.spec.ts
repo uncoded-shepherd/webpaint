@@ -253,6 +253,48 @@ test('Scale enlarges by whole pixels; JPEG puts Color 2 under what is clear', as
   expect(pixels[0]![0], 'black, the new Color 2').toBeLessThan(6);
 });
 
+test('A PDF: two taps turn one page, and what is drawn while it turns is kept', async ({ app }) => {
+  // A large page takes its time.
+  await app.page.evaluate(() => {
+    const post = Worker.prototype.postMessage as (...args: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const { call } = args[0] as { call?: string };
+      if (call !== 'openPdf') {
+        post.apply(this, args);
+        return;
+      }
+      document.body.dataset['opening'] = String(Number(document.body.dataset['opening'] ?? 0) + 1);
+      setTimeout(() => {
+        post.apply(this, args);
+      }, 800);
+    };
+  });
+  await app.openFile({
+    name: 'contract.pdf',
+    mimeType: 'application/pdf',
+    buffer: pdfOfThree().bytes,
+  });
+  const pages = app.page.getByRole('group', { name: 'Pages' });
+  await expect(pages).toContainText('Page 1 of 3');
+  await app.press('p');
+  await pages.getByRole('button', { name: 'Next page' }).dblclick();
+  await expect(app.page.locator('body')).toHaveAttribute('data-opening', '2');
+  await app.move({ x: 200, y: 150 });
+  await app.page.mouse.down();
+  await app.move({ x: 250, y: 150 });
+  await app.page.waitForTimeout(1500);
+  await expect(pages, 'the stroke is not cut short').toContainText('Page 1 of 3');
+  await app.move({ x: 300, y: 150 });
+  await app.page.mouse.up();
+  await expect(pages).toContainText('Page 2 of 3');
+  expect((await app.pixel(250, 150))![1], 'nothing on the new page').toBeGreaterThan(200);
+  await app.page.waitForTimeout(1200);
+  await expect(pages, 'and it stays').toContainText('Page 2 of 3');
+  await pages.getByRole('button', { name: 'Previous page' }).click();
+  await expect(pages).toContainText('Page 1 of 3');
+  expect((await app.pixel(290, 150))![0], 'the line is on the page').toBeLessThan(60);
+});
+
 test('A PDF: sign page 2, and pages 1 and 3 come out as they were', async ({ app }) => {
   const pdf = pdfOfThree();
   await app.openFile({ name: 'contract.pdf', mimeType: 'application/pdf', buffer: pdf.bytes });

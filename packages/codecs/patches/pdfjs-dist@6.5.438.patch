@@ -1,3 +1,24 @@
+diff --git a/build/pdf.mjs b/build/pdf.mjs
+--- a/build/pdf.mjs
++++ b/build/pdf.mjs
+@@ -22,6 +22,9 @@
+ /**
+  * pdfjsVersion = 6.5.438
+  * pdfjsBuild = 0a4153349
++ *
++ * This copy is changed. The line with "pdfDrawing" in it was added: it asks the app
++ * that loaded this file whether a mesh may take the time it needs.
+  */
+ 
+ ;// ./src/shared/util.js
+@@ -9246,6 +9249,7 @@
+     const paddedWidth = width + BORDER_SIZE * 2;
+     const paddedHeight = height + BORDER_SIZE * 2;
+     const tmpCanvas = canvasFactory.create(paddedWidth, paddedHeight);
++    globalThis.pdfDrawing?.mesh(context, this._vertexCount);
+     if (isGPUReady() && this._vertexCount > 48) {
+       tmpCanvas.context.drawImage(drawMeshWithGPU(this._posData, this._colData, this._vertexCount, context, backgroundColor, paddedWidth, paddedHeight, BORDER_SIZE), 0, 0);
+     } else {
 diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
 --- a/build/pdf.worker.mjs
 +++ b/build/pdf.worker.mjs
@@ -75,7 +96,15 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      const dict = fn.dict || fn;
      const typeNum = dict.get("FunctionType");
      switch (typeNum) {
-@@ -37053,6 +37064,7 @@ class PartialEvaluator {
+@@ -34599,6 +34610,7 @@ class PartialEvaluator {
+       return;
+     }
+     if (maxImageSize !== -1 && w * h > maxImageSize) {
++      globalThis.pdfBudget?.refusePicture();
+       const msg = "Image exceeded maximum allowed size and was removed.";
+       if (!ignoreErrors) {
+         throw new Error(msg);
+@@ -37053,6 +37065,7 @@ class PartialEvaluator {
            const code = xref.fetchIfRef(widths[i]);
            if (Array.isArray(code)) {
              for (const c of code) {
@@ -83,7 +112,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
                const width = xref.fetchIfRef(c);
                if (typeof width === "number") {
                  glyphsWidths[start] = width;
-@@ -37065,6 +37077,7 @@ class PartialEvaluator {
+@@ -37065,6 +37078,7 @@ class PartialEvaluator {
                continue;
              }
              for (let j = start; j <= code; j++) {
@@ -91,7 +120,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
                glyphsWidths[j] = width;
              }
            } else {
-@@ -37086,6 +37099,7 @@ class PartialEvaluator {
+@@ -37086,6 +37100,7 @@ class PartialEvaluator {
              const code = xref.fetchIfRef(vmetrics[i]);
              if (Array.isArray(code)) {
                for (let j = 0, jj = code.length; j < jj; j++) {
@@ -99,7 +128,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
                  const vmetric = [xref.fetchIfRef(code[j++]), xref.fetchIfRef(code[j++]), xref.fetchIfRef(code[j])];
                  if (isNumberArray(vmetric, null)) {
                    glyphsVMetrics[start] = vmetric;
-@@ -37098,6 +37112,7 @@ class PartialEvaluator {
+@@ -37098,6 +37113,7 @@ class PartialEvaluator {
                  continue;
                }
                for (let j = start; j <= code; j++) {
@@ -107,7 +136,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
                  glyphsVMetrics[j] = vmetric;
                }
              } else {
-@@ -37111,6 +37126,7 @@ class PartialEvaluator {
+@@ -37111,6 +37127,7 @@ class PartialEvaluator {
        if (Array.isArray(widths)) {
          let j = properties.firstChar;
          for (const w of widths) {
@@ -115,7 +144,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
            const width = xref.fetchIfRef(w);
            if (typeof width === "number") {
              glyphsWidths[j] = width;
-@@ -37192,6 +37208,7 @@ class PartialEvaluator {
+@@ -37192,6 +37209,7 @@ class PartialEvaluator {
      return widths;
    }
    preEvaluateFont(dict) {
@@ -123,7 +152,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      const baseDict = dict;
      let type = dict.get("Subtype");
      if (!(type instanceof Name)) {
-@@ -39076,6 +39093,7 @@ class XMLParserBase {
+@@ -39076,6 +39094,7 @@ class XMLParserBase {
          attrValue = "";
        while (pos < s.length && !isWhitespace(s, pos) && s[pos] !== "=") {
          attrName += s[pos];
@@ -131,7 +160,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
          ++pos;
        }
        skipWs();
-@@ -40999,6 +41017,7 @@ class Catalog {
+@@ -40999,6 +41018,7 @@ class Catalog {
      return shadow(this, "optionalContentConfig", config);
    }
    #readOptionalContentGroup(groupRef) {
@@ -139,7 +168,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      const group = this.xref.fetch(groupRef);
      const obj = {
        id: groupRef.toString(),
-@@ -53045,6 +53064,7 @@ class AnnotationFactory {
+@@ -53045,6 +53065,7 @@ class AnnotationFactory {
      return annotationGlobals.pdfManager.ensure(this, "_create", [xref, ref, annotationGlobals, idFactory, collectFields, orphanFields, collectByType, pageIndex, pageRef]);
    }
    static _create(xref, ref, annotationGlobals, idFactory, collectFields = false, orphanFields = null, collectByType = null, pageIndex = null, pageRef = null) {
@@ -147,7 +176,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      const dict = xref.fetchIfRef(ref);
      if (!(dict instanceof Dict)) {
        return undefined;
-@@ -58673,6 +58693,7 @@ class XRef {
+@@ -58673,6 +58694,7 @@ class XRef {
          if (i === 0 && entry.free && first === 1) {
            first = 0;
          }
@@ -155,7 +184,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
          this.#entries[first + i] ??= entry;
        }
        tableState.entryNum = 0;
-@@ -58767,6 +58788,7 @@ class XRef {
+@@ -58767,6 +58789,7 @@ class XRef {
            default:
              throw new FormatError(`Invalid XRef entry type: ${type}`);
          }
@@ -163,7 +192,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
          this.#entries[first + i] ??= entry;
        }
        streamState.entryNum = 0;
-@@ -58789,6 +58811,7 @@ class XRef {
+@@ -58789,6 +58812,7 @@ class XRef {
            break;
          }
          token += String.fromCharCode(ch);
@@ -171,7 +200,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
          ch = data[offset];
        }
        return token;
-@@ -58872,6 +58895,7 @@ class XRef {
+@@ -58872,6 +58896,7 @@ class XRef {
            }
          }
          if (updateEntries) {
@@ -179,7 +208,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
            this.#entries[num] = {
              offset: position - stream.start,
              gen,
-@@ -60000,6 +60024,7 @@ class PDFDocument {
+@@ -60000,6 +60025,7 @@ class PDFDocument {
          let str = "";
          while (ch >= 0x20 && ch <= 0x39) {
            str += String.fromCharCode(ch);

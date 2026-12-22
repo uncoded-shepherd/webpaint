@@ -12,6 +12,8 @@ export interface ClipboardOptions {
   readonly dialogs: Dialogs;
   readonly view: CanvasView;
   land(): boolean;
+  /** Write the copy of unsaved work now, and come back when it is written. */
+  keepWork(): Promise<void>;
 }
 
 /** Copy, cut and paste, and pictures dropped on the canvas. */
@@ -73,6 +75,8 @@ export class Clipboard implements ClipboardActions {
     let opened: Opened;
     try {
       dialogs.setBusy('Opening');
+      // The file may be the one that is too much for the browser.
+      await this.options.keepWork();
       opened = await readFile(file);
     } catch (error) {
       dialogs.report(...openingProblem(error));

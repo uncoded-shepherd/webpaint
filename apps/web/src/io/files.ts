@@ -28,6 +28,8 @@ export interface FilesOptions {
   readonly dialogs: Dialogs;
   /** Finish text, shapes and floating content. False when that is not possible. */
   land(): boolean;
+  /** A stroke is being drawn. */
+  isBusy(): boolean;
   /** A new picture is in: forget the old view of it. */
   onReplaced(): void;
   /** Write the copy of unsaved work now, and come back when it is written. */
@@ -46,6 +48,8 @@ export class Files implements FileActions {
   private lastKind: SaveKind = 'png';
   /** Said once for each document. */
   private hasToldOfText = false;
+  /** The page being turned to. */
+  private nextPage: number | null = null;
 
   constructor(private readonly options: FilesOptions) {}
 
@@ -66,7 +70,11 @@ export class Files implements FileActions {
 
   /** Open a file as the document, in place of the one that is open. */
   async openFile(file: File): Promise<void> {
-    await this.replace(async () => ({ opened: await readFile(file), name: baseName(file.name) }));
+    await this.replace(async () => {
+      // The file may be the one that is too much for the browser.
+      await this.options.keepWork();
+      return { opened: await readFile(file), name: baseName(file.name) };
+    });
   }
 
   get source(): PdfSource | null {
@@ -244,21 +252,45 @@ export class Files implements FileActions {
     }, problem);
   }
 
-  /** Turn to another page. The one that is open is folded back in first. */
+  /**
+   * Turn to another page. While one is being drawn the buttons still work: the last
+   * press counts, and two of them do not turn the same page twice.
+   */
   async goToPage(index: number): Promise<void> {
+    const isTurning = this.nextPage !== null;
+    this.nextPage = index;
+    if (isTurning) return;
+    try {
+      while (await this.turnTo(this.nextPage ?? index));
+    } finally {
+      this.nextPage = null;
+    }
+  }
+
+  /** The page that is open is folded back in first. True when there is more to do. */
+  private async turnTo(index: number): Promise<boolean> {
     const { store } = this.options;
     const { pdf } = this;
-    if (!pdf || index < 0 || index >= pdf.pageCount || index === pdf.pageIndex) return;
-    if (!this.options.land()) return;
-    const isEdited = store.revision !== this.pageRevision;
-    const wasUnsaved = store.getState().isUnsaved;
+    if (!pdf || index < 0 || index >= pdf.pageCount || index === pdf.pageIndex) return false;
+    if (!this.options.land()) return false;
+    let isMore = false;
     await this.attempt('Turning the page', 'That page could not be opened.', async () => {
       // The next page may be the one that is too much for the browser.
       await this.options.keepWork();
-      const data = isEdited
-        ? await codecs.writePdf([store.engine.renderedCanvas(), pdf])
-        : pdf.data;
+      const { revision } = store;
+      const wasUnsaved = store.getState().isUnsaved;
+      const data =
+        revision !== this.pageRevision
+          ? await codecs.writePdf([store.engine.renderedCanvas(), pdf])
+          : pdf.data;
       const { bitmap, source, missingPictures } = await codecs.openPdf([data, index]);
+      // A stroke that was begun meanwhile is not cut short.
+      while (this.options.isBusy()) await new Promise((resolve) => setTimeout(resolve, 50));
+      // Another document has come in meanwhile, and stays.
+      if (this.pdf !== pdf) return;
+      isMore = true;
+      // Something was drawn meanwhile. It is on the old page, which is folded in again.
+      if (!this.options.land() || store.revision !== revision) return;
       this.pdf = source;
       store.noteChange(store.engine.reset(bitmap));
       store.followPicture();
@@ -268,6 +300,7 @@ export class Files implements FileActions {
       this.options.onReplaced();
       if (missingPictures > 0) this.options.dialogs.report(...missingPicturesNote(missingPictures));
     });
+    return isMore;
   }
 
   /** Any other document in place of this one, after asking about unsaved work. */

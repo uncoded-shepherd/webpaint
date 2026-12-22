@@ -551,6 +551,63 @@ test('a page of six large photos opens, and one with too many says so', async ({
   expect((await open(codecs, await sample(1))).pageCount).toBe(1);
 });
 
+/** A page with one gray picture of 8000 pixels by so many. */
+const largePicture = (height: number) =>
+  sample(1, (document) => {
+    const { context } = document;
+    const picture = context.flateStream(Buffer.alloc(8000 * height, 99), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 8000,
+      Height: height,
+      BitsPerComponent: 8,
+      ColorSpace: 'DeviceGray',
+    });
+    const { node } = document.getPage(0);
+    node.setXObject(name('Large'), context.register(picture));
+    node.addContentStream(context.register(context.stream('q 400 0 0 400 50 50 cm /Large Do Q')));
+  });
+
+test('a picture past the limit is refused with a reason, and never just left out', async ({
+  codecs,
+  browserName,
+}) => {
+  test.slow();
+  // Safari gets half of what the others may take, and that still holds any photo.
+  const [most, over] = browserName === 'webkit' ? [4000, 5000] : [8000, 9000];
+  const { bitmap, missingPictures } = await open(codecs, await largePicture(most));
+  expect(missingPictures).toBe(0);
+  expect(bitmap.pixelAt(400, 1200)).not.toBe(WHITE);
+  expect(await words(codecs, await largePicture(over))).toBe(
+    'This PDF page needs too much memory to open. Save it with smaller pictures, then open that.',
+  );
+  expect((await open(codecs, await sample(1))).pageCount).toBe(1);
+});
+
+test('Safari takes more memory for the same page, so it is refused earlier there', async ({
+  codecs,
+  browserName,
+}) => {
+  test.slow();
+  // A picture for a printer: four inks of 16 bits. pdf.js holds it three times over.
+  const data = await sample(1, (document) => {
+    const { context } = document;
+    const picture = context.flateStream(Buffer.alloc(4000 * 6000 * 8, 99), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 4000,
+      Height: 6000,
+      BitsPerComponent: 16,
+      ColorSpace: 'DeviceCMYK',
+    });
+    const { node } = document.getPage(0);
+    node.setXObject(name('Large'), context.register(picture));
+    node.addContentStream(context.register(context.stream('q 400 0 0 400 50 50 cm /Large Do Q')));
+  });
+  if (browserName === 'webkit') expect(await refusal(codecs, data)).toBe('tooLarge');
+  else expect((await open(codecs, data)).missingPictures).toBe(0);
+});
+
 /** Page 1 with a letter in each of these fonts. */
 const withFonts = (make: (context: PDFDocument['context']) => PDFRef[]) =>
   sample(1, (document) => {
@@ -777,10 +834,107 @@ for (const [what, [start, again]] of Object.entries(SLOW)) {
     });
     const before = Date.now();
     expect(await words(codecs, data)).toBe('This PDF page takes too long to draw.');
-    expect(Date.now() - before).toBeLessThan(45_000);
+    // Chromium puts lines off until it has many of them, and is ended from outside.
+    expect(Date.now() - before).toBeLessThan(50_000);
     expect((await open(codecs, await sample(1))).pageCount).toBe(1);
   });
 }
+
+/** The triangles of a mesh, as corners at any of 65,536 places across a letter page. */
+const meshOf = (context: PDFDocument['context'], corners: readonly (readonly number[])[]) =>
+  context.register(
+    context.flateStream(
+      Buffer.concat(
+        corners.map(([x, y], i) => {
+          const corner = Buffer.from([0, 0, 0, 0, 0, i & 255, 99, 200]);
+          corner.writeUInt16BE(x!, 1);
+          corner.writeUInt16BE(y!, 3);
+          return corner;
+        }),
+      ),
+      {
+        ShadingType: 4,
+        ColorSpace: 'DeviceRGB',
+        BitsPerCoordinate: 16,
+        BitsPerComponent: 8,
+        BitsPerFlag: 8,
+        Decode: [0, 612, 0, 792, 0, 1, 0, 1, 0, 1],
+      },
+    ),
+  );
+const pageMesh = (count: number) =>
+  Array.from({ length: count }, (_, i) => [
+    [0, 0],
+    [65535, i % 7],
+    [i % 5, 65535],
+  ]).flat();
+const withMesh = (content: string, corners: readonly (readonly number[])[]) =>
+  sample(1, (document) => {
+    const { context } = document;
+    const mesh = meshOf(context, corners);
+    const resources = document.getPage(0).node.Resources()!;
+    resources.set(name('Shading'), context.obj({ S: mesh }));
+    resources.set(name('Pattern'), context.obj({ P: { PatternType: 2, Shading: mesh } }));
+    document.getPage(0).node.addContentStream(context.register(context.flateStream(content)));
+  });
+/** One outline of lines from top to bottom, across the whole page. */
+const zigzag = (lines: number): string =>
+  Array.from({ length: lines }, (_, i) => `${(i * 7919) % 612} ${i % 2 ? 0 : 792} l`).join('\n');
+
+// Nothing can stop a step that has begun, and ending the worker in the middle of one can
+// take the whole tab along in Safari. So each of these is refused before it is drawn.
+const LONG_STEPS: Readonly<Record<string, () => Promise<string>>> = {
+  'a mesh of 20,000 triangles as large as the page': () => withMesh('/S sh', pageMesh(20_000)),
+  'the same mesh as the color of an area': () =>
+    withMesh('/Pattern cs /P scn 0 0 612 792 re f', pageMesh(20_000)),
+  'an area with 40,000 crossing sides': () => withMesh(`0 0 m ${zigzag(40_000)} f*`, []),
+  'the same as a clip': () => withMesh(`0 0 m ${zigzag(40_000)} W* n 0 0 612 792 re f`, []),
+  'a wide line of 300,000 corners': () => withMesh(`9 w 0 0 m ${zigzag(300_000)} S`, []),
+  'one line in 90 million dashes': () =>
+    withMesh(`0.01 w [0.02 0.02] 0 d 0 0 m ${zigzag(5000)} S`, []),
+  'a curve in short dashes': () =>
+    withMesh(
+      `2 w [0.01] 0 d 0 0 m ${'0 300 300 -300 612 792 c 600 0 9 700 0 0 c '.repeat(50)} S`,
+      [],
+    ),
+};
+for (const [what, make] of Object.entries(LONG_STEPS)) {
+  test(`refused before it is drawn: ${what}`, async ({ codecs }) => {
+    const data = await make();
+    const start = Date.now();
+    expect(await words(codecs, data)).toBe(
+      'This PDF page has too many parts to open. Save it as a picture, then open that.',
+    );
+    expect(Date.now() - start).toBeLessThan(5000);
+    expect((await open(codecs, await sample(1))).pageCount).toBe(1);
+  });
+}
+
+test('a colored surface, a plan and a map open, and are on the page', async ({ codecs }) => {
+  // 20,000 small triangles, as a plotting program writes them.
+  const surface = Array.from({ length: 10_000 }, (_, i) => {
+    const [x, y] = [(i % 100) * 500 + 5000, Math.floor(i / 100) * 200 + 5000];
+    return [
+      [x, y],
+      [x + 500, y],
+      [x, y + 200],
+      [x + 500, y],
+      [x, y + 200],
+      [x + 500, y + 200],
+    ];
+  }).flat();
+  const shaded = await open(codecs, await withMesh('/S sh', surface));
+  expect(shaded.bitmap.pixelAt(300, 1300)).not.toBe(WHITE);
+  const short = Array.from({ length: 200_000 }, (_, i) => {
+    const angle = (i / 200_000) * 400 * Math.PI;
+    const way = 50 + (i / 200_000) * 200;
+    return `${(306 + way * Math.cos(angle)).toFixed(2)} ${(396 + way * Math.sin(angle)).toFixed(2)} l`;
+  }).join('\n');
+  for (const paint of ['0.5 w [3 2] 0 d S', '2 w S', 'f']) {
+    const { bitmap } = await open(codecs, await withMesh(`306 396 m ${short} ${paint}`, []));
+    expect(ink(bitmap, 0.3, 0.3, 0.7, 0.7)).toBeGreaterThan(5000);
+  }
+});
 
 test('the reason a page is too heavy says what to do', async ({ codecs }) => {
   expect(await words(codecs, await photos(8))).toBe(

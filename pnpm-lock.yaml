@@ -185,7 +185,7 @@ overrides:
   pdfjs-dist>@napi-rs/canvas: '-'
 
 patchedDependencies:
-  pdfjs-dist@6.5.438: fcdf7b800daaaf5c0e0102589914696bebbab2fd97b3a4ea1f81c54e3748391e
+  pdfjs-dist@6.5.438: 3fd36afd77445740df182258628cf649d3431d49e512f22efa128b122cb935d9
 
 importers:
 
@@ -272,7 +272,7 @@ importers:
         version: 1.17.1
       pdfjs-dist:
         specifier: 6.5.438
-        version: 6.5.438(patch_hash=fcdf7b800daaaf5c0e0102589914696bebbab2fd97b3a4ea1f81c54e3748391e)
+        version: 6.5.438(patch_hash=3fd36afd77445740df182258628cf649d3431d49e512f22efa128b122cb935d9)
 
   packages/engine: {}
 
@@ -2268,7 +2268,7 @@ snapshots:
       pako: 1.0.11
       tslib: 1.14.1
 
-  pdfjs-dist@6.5.438(patch_hash=fcdf7b800daaaf5c0e0102589914696bebbab2fd97b3a4ea1f81c54e3748391e): {}
+  pdfjs-dist@6.5.438(patch_hash=3fd36afd77445740df182258628cf649d3431d49e512f22efa128b122cb935d9): {}
 
   picocolors@1.1.1: {}
 

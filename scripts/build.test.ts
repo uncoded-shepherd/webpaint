@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Rolldown } from 'vite';
 import { build } from 'vite';
@@ -75,7 +77,7 @@ describe('The production build', () => {
   it('Mentions XMLHttpRequest only inside pdf.js and the AVIF encoder', () => {
     const found = [...files]
       .map(([name, text]) => ({
-        chunk: name.replace(/^assets\/(.+)-[\w-]{8}(\.\w+)$/, '$1$2'),
+        chunk: name.replace(/^assets\/[\da-f]{8}\/(.+)-[\w-]{8}(\.\w+)$/, '$1$2'),
         name,
         text,
         count: text.split('XMLHttpRequest').length - 1,
@@ -95,9 +97,26 @@ describe('The production build', () => {
       }
       // Without our patch it would open every file, and stop none that takes all memory.
       if (name.includes('pdf.worker')) {
-        expect(text.split('globalThis.pdfBudget?.').length - 1, 'lines of the patch').toBe(22);
+        expect(text.split('globalThis.pdfBudget?.').length - 1, 'lines of the patch').toBe(23);
+      }
+      // And would draw any number of triangles.
+      if (/\/pdf-[\w-]{8}\.js$/.test(name)) {
+        expect(text.split('globalThis.pdfDrawing?.').length - 1, 'lines of the patch').toBe(1);
       }
     }
+  });
+
+  // Browsers keep what is under /assets/ for a year, with the headers it came with. New
+  // headers have to change every address there, the workers' parts and the icons included.
+  it('Has the hash of the headers in the address of every file that is kept', () => {
+    const headers = readFileSync(new URL('../deploy/headers.json', import.meta.url));
+    const folder = `assets/${createHash('sha256').update(headers).digest('hex').slice(0, 8)}/`;
+    const kept = [...files.keys()].filter((name) => name.startsWith('assets/'));
+    expect(kept.length).toBeGreaterThan(20);
+    expect(kept.filter((name) => !name.startsWith(folder))).toEqual([]);
+    // And nothing with a name of its own is anywhere else.
+    const others = [...files.keys()].filter((name) => !name.startsWith('assets/')).sort();
+    expect(others).toEqual(['index.html', 'manifest.webmanifest', 'notices.txt', 'sw.js']);
   });
 
   it('Has no inline script and loads nothing from another origin', () => {

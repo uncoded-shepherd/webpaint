@@ -207,6 +207,11 @@ export class CanvasView implements ViewActions {
     return this.mounted?.input.isBusy ?? false;
   }
 
+  /** The end of a press before its time: what was drawn stays. */
+  finishPress(): void {
+    this.mounted?.input.finishPress();
+  }
+
   /** Escape: whatever the pointer was doing is over. */
   abandon(): void {
     this.mounted?.input.abandon();

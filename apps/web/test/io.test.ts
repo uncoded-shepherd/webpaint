@@ -107,6 +107,7 @@ describe('Turning a page', () => {
     const files: Files = new Files({
       store,
       dialogs,
+      isBusy: () => false,
       land: () => true,
       keepWork: async () => {
         await Promise.resolve();
@@ -118,7 +119,7 @@ describe('Turning a page', () => {
     const source: PdfSource = {
       data: new Uint8Array(1),
       pageIndex: 0,
-      pageCount: 2,
+      pageCount: 3,
       pageSize: { width: 1, height: 1 },
       renderScale: 2,
     };
@@ -150,9 +151,77 @@ describe('Turning a page', () => {
     });
   });
 
+  /** Opens any page, once `meanwhile` has happened. */
+  const opens = (source: PdfSource, meanwhile: (time: number) => unknown = () => undefined) => {
+    const asked: string[] = [];
+    vi.spyOn(codecs, 'writePdf').mockImplementation(() => {
+      asked.push('written');
+      return Promise.resolve(new Uint8Array(1));
+    });
+    vi.spyOn(codecs, 'openPdf').mockImplementation(async ([data, pageIndex = 0]) => {
+      asked.push(`opened ${pageIndex}`);
+      await meanwhile(asked.length);
+      return {
+        bitmap: new Bitmap(2, 2),
+        source: { ...source, data, pageIndex },
+        missingPictures: 0,
+      };
+    });
+    return asked;
+  };
+
+  it('Takes the last of the presses made while a page is drawn, and none twice', async () => {
+    const { store, files } = setUp();
+    const asked = opens(files.source!);
+    await Promise.all([files.goToPage(1), files.goToPage(1)]);
+    expect(asked).toEqual(['opened 1']);
+    expect(store.getState().page).toEqual({ index: 1, count: 3 });
+    await Promise.all([files.goToPage(0), files.goToPage(2)]);
+    expect(asked).toEqual(['opened 1', 'opened 0', 'opened 2']);
+    await Promise.all([files.goToPage(1), files.goToPage(-1), files.goToPage(0)]);
+    expect(store.getState().page).toEqual({ index: 0, count: 3 });
+  });
+
+  it('Keeps what is drawn while the next page is on its way', async () => {
+    const { store, files } = setUp();
+    const asked = opens(files.source!, (time) => {
+      if (time === 1) store.noteChange(store.engine.canvas.bounds);
+    });
+    await files.goToPage(1);
+    expect(asked).toEqual(['opened 1', 'written', 'opened 1']);
+    expect(store.getState().page?.index).toBe(1);
+    expect(store.getState().isUnsaved).toBe(true);
+  });
+
+  it('Does not put its page over a document that was opened meanwhile', async () => {
+    const { store, files } = setUp();
+    const { source } = files;
+    opens(source!, () => {
+      files.show(
+        {
+          kind: 'pdf',
+          canvas: new Bitmap(5, 5),
+          source: { ...source!, pageCount: 9 },
+          missingPictures: 0,
+        },
+        'another',
+      );
+    });
+    await files.goToPage(1);
+    expect(store.getState().documentName).toBe('another');
+    expect(store.getState().page).toEqual({ index: 0, count: 9 });
+    expect(store.engine.canvas.width).toBe(5);
+  });
+
   it('Keeps what is there now, not what an older copy in the making holds', async () => {
     const { store, dialogs, files } = setUp();
-    const recovery = new Recovery({ store, dialogs, files, isBusy: () => false });
+    const recovery = new Recovery({
+      store,
+      dialogs,
+      files,
+      isBusy: () => false,
+      finishPress: () => undefined,
+    });
     const written: number[] = [];
     let finish: () => void = () => undefined;
     vi.spyOn(codecs, 'writeDocument').mockImplementation(async () => {
@@ -167,5 +236,28 @@ describe('Turning a page', () => {
     finish();
     await Promise.all([slow, now]);
     expect(written).toEqual([store.revision - 1, store.revision]);
+  });
+
+  it('Finishes the stroke that is being drawn, and keeps it with the rest', async () => {
+    const { store, dialogs, files } = setUp();
+    let isBusy = true;
+    const recovery = new Recovery({
+      store,
+      dialogs,
+      files,
+      isBusy: () => isBusy,
+      finishPress: () => {
+        isBusy = false;
+        store.noteChange(store.engine.canvas.bounds);
+      },
+    });
+    const written: number[] = [];
+    vi.spyOn(codecs, 'writeDocument').mockImplementation(() => {
+      written.push(store.revision);
+      return Promise.resolve(new Uint8Array(1));
+    });
+    const before = store.revision;
+    await recovery.keepNow();
+    expect(written).toEqual([before + 1]);
   });
 });
