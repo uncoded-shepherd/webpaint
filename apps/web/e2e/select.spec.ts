@@ -443,6 +443,8 @@ test('On a phone the panel fits, clear of the options, and a finger hits a small
   await openFrames(app);
   await app.press('ControlOrMeta+z');
   await app.page.setViewportSize({ width: 390, height: 844 });
+  // The page learns of its new width a frame later, and folds them then.
+  await expect(app.page.locator('.options')).toBeHidden();
   await app.press('b');
   await expect(app.page.locator('.options')).toBeVisible();
   await app.page.getByRole('menuitem', { name: 'Menu', exact: true }).click();
