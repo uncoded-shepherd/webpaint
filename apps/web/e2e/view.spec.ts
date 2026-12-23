@@ -1,3 +1,4 @@
+import type { AppPage } from './app.ts';
 import { BLACK } from './app.ts';
 import { expect, test } from './fixtures.ts';
 
@@ -168,20 +169,19 @@ test('The scroll bars move the view', async ({ app }) => {
   expect((await app.where(at)).x).toBeLessThan(before.x - 60);
 });
 
-test('A pinch ends where it is when one finger leaves first', async ({ app }) => {
-  await app.press('p');
-  await app.press('ControlOrMeta+0');
-  const at = await app.where({ x: 640, y: 400 });
-  type Touch = readonly [type: 'down' | 'move' | 'up' | 'cancel', id: number, dx: number];
-  const touch = (...steps: readonly Touch[]) =>
+type Touch = readonly [type: 'down' | 'move' | 'up' | 'cancel', id: number, dx: number];
+/** Fingers have the numbers from 11, the pen has 5. `dx` is window pixels beside `at`. */
+const toucher =
+  (app: AppPage, at: { readonly x: number; readonly y: number }) =>
+  (...steps: readonly Touch[]) =>
     app.canvas.evaluate(
       (host, { steps, at }) => {
         for (const [type, pointerId, dx] of steps) {
           host.dispatchEvent(
             new PointerEvent(`pointer${type}`, {
               pointerId,
-              pointerType: 'touch',
-              isPrimary: pointerId === 11,
+              pointerType: pointerId === 5 ? 'pen' : 'touch',
+              isPrimary: pointerId === 11 || pointerId === 5,
               clientX: at.x + dx,
               clientY: at.y,
               bubbles: true,
@@ -192,6 +192,12 @@ test('A pinch ends where it is when one finger leaves first', async ({ app }) =>
       },
       { steps, at },
     );
+
+test('A pinch ends where it is when one finger leaves first', async ({ app }) => {
+  await app.press('p');
+  await app.press('ControlOrMeta+0');
+  const at = await app.where({ x: 640, y: 400 });
+  const touch = toucher(app, at);
 
   await touch(['down', 11, -50], ['down', 12, 50], ['move', 11, -100], ['move', 12, 100]);
   expect(await app.zoom()).toBeCloseTo(2);
@@ -213,4 +219,40 @@ test('A pinch ends where it is when one finger leaves first', async ({ app }) =>
   await touch(['cancel', 12, 31], ['cancel', 13, 200]);
   await touch(['down', 14, 0], ['move', 14, 20], ['up', 14, 20]);
   expect(await app.undoDepth()).toBe(1);
+});
+
+test('A pinch does not do what the tool does', async ({ app }) => {
+  await app.press('ControlOrMeta+0');
+  const at = await app.where({ x: 640, y: 400 });
+  const touch = toucher(app, at);
+  const pinch = () =>
+    touch(['down', 11, -50], ['down', 12, 50], ['move', 12, 60], ['up', 12, 60], ['up', 11, -50]);
+  const before = await app.pixel(640, 400);
+
+  await app.press('k');
+  await pinch();
+  expect(await app.undoDepth(), 'nothing is filled').toBe(0);
+  await touch(['down', 11, 0], ['up', 11, 0]);
+  expect(await app.undoDepth(), 'a tap fills').toBe(1);
+  expect(await app.pixel(640, 400)).not.toEqual(before);
+  await app.press('ControlOrMeta+z');
+
+  await app.press('n');
+  await pinch();
+  expect(await app.undoDepth(), 'no badge').toBe(0);
+  await touch(['down', 11, 0], ['up', 11, 0]);
+  expect(await app.undoDepth(), 'a tap leaves one').toBe(1);
+});
+
+test('A resting hand does not end the stroke of the pen', async ({ app }) => {
+  await app.press('p');
+  await app.press('ControlOrMeta+0');
+  const touch = toucher(app, await app.where({ x: 640, y: 400 }));
+  await touch(['down', 5, 0], ['move', 5, 10], ['down', 11, 80], ['down', 12, 100]);
+  await touch(['move', 11, 90], ['move', 5, 30], ['up', 5, 30]);
+  expect(await app.undoDepth()).toBe(1);
+  expect(await app.zoom()).toBe(1);
+  await touch(['up', 11, 90], ['up', 12, 100]);
+  await touch(['down', 11, 0], ['move', 11, 20], ['up', 11, 20]);
+  expect(await app.undoDepth(), 'then a finger draws again').toBe(2);
 });

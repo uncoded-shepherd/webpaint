@@ -212,6 +212,31 @@ test('Copy and paste go through the real clipboard', async ({ app, context, brow
   await expect.poll(() => app.pixel(40, 40), 'cut leaves Color 2').toEqual(WHITE);
 });
 
+test('Two fingers beside a pasted picture zoom and do not land it', async ({ app }) => {
+  await openBlocks(app);
+  await hand(app, 'paste', await green(app, 40, 40));
+  await expect.poll(() => app.shown({ x: 100, y: 60 })).toEqual(GREEN);
+  const fingers = async (...steps: readonly [type: string, id: number, x: number][]) => {
+    const { x, y } = await app.where({ x: 0, y: 10 });
+    await app.canvas.evaluate(
+      (host, { steps, x, y }) => {
+        for (const [type, pointerId, dx] of steps) {
+          const place = { clientX: x + dx, clientY: y, bubbles: true, cancelable: true };
+          host.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: 'touch', ...place }));
+        }
+      },
+      { steps, x, y },
+    );
+  };
+  const steps = await app.undoDepth();
+  await fingers(['pointerdown', 11, 10], ['pointerdown', 12, 30], ['pointermove', 12, 40]);
+  await fingers(['pointerup', 12, 40], ['pointerup', 11, 10]);
+  await expect(app.page.getByTestId('region')).toHaveText('40 × 40');
+  expect(await app.undoDepth()).toBe(steps);
+  await fingers(['pointerdown', 11, 10], ['pointerup', 11, 10]);
+  expect(await app.undoDepth(), 'a tap lands it').toBe(steps + 1);
+});
+
 test('A pasted picture floats, and only Paste and fit makes room', async ({ app }) => {
   await openBlocks(app);
   await hand(app, 'paste', await green(app, 300, 40));

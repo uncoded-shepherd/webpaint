@@ -11,6 +11,8 @@ type Mode =
   | { readonly kind: 'rightPress'; readonly event: PointerEvent }
   /** On a closed-in area that is marked: a tap clears it, a drag is a stroke. */
   | { readonly kind: 'areaPress'; readonly event: PointerEvent; readonly area: PixelPoint }
+  /** A finger, where a press cannot be taken back: a tap does it, a second finger does not. */
+  | { readonly kind: 'touchPress'; readonly event: PointerEvent; readonly clicks: number }
   | { readonly kind: 'pan'; x: number; y: number }
   | { readonly kind: 'pinch'; x: number; y: number; distance: number };
 
@@ -172,6 +174,9 @@ export class PointerInput {
     if (event.pointerType === 'touch') {
       this.touches.set(event.pointerId, this.place(event));
       if (this.touches.size === 2) {
+        // The hand that holds the pen rests on the glass. It must not end the stroke.
+        const isAtWork = this.mode.kind === 'stroke' || this.mode.kind === 'text';
+        if (isAtWork && !this.touches.has(this.activePointer)) return;
         this.beginPinch();
         return;
       }
@@ -200,9 +205,30 @@ export class PointerInput {
     } else {
       const area = this.closedAreaAt(event);
       if (area) this.mode = { kind: 'areaPress', event, area };
+      else if (this.mustWait(event)) this.mode = { kind: 'touchPress', event, clicks };
       else this.begin(event, 'primary', clicks);
     }
   };
+
+  /** Whether this finger would do at once what a pinch could not take back. */
+  private mustWait(event: PointerEvent): boolean {
+    if (event.pointerType !== 'touch' || this.isSpaceHeld) return false;
+    const { engine } = this.view.store;
+    // A press beside a pasted picture lands it.
+    if (engine.floating) return !this.isOnFloating(this.pixel(event));
+    const { tool } = engine.settings;
+    return engine.hasPendingShape || tool === 'fill' || tool === 'badge' || tool === 'eyedropper';
+  }
+
+  private isOnFloating(at: PixelPoint): boolean {
+    const { view } = this;
+    const { floating } = view.store.engine;
+    return (
+      floating !== null &&
+      (rectContains(floating.frame, at) ||
+        handleAt(floating.frame, at, view.handleTolerance) !== null)
+    );
+  }
 
   private clearArea(at: PixelPoint): void {
     const { view, options } = this;
@@ -243,7 +269,7 @@ export class PointerInput {
       if (this.isStroking()) this.extend(event, at);
       return;
     }
-    if (mode.kind === 'areaPress') {
+    if (mode.kind === 'areaPress' || mode.kind === 'touchPress') {
       const { clientX, clientY, pointerType } = mode.event;
       const distance = Math.hypot(event.clientX - clientX, event.clientY - clientY);
       if (distance <= TAP[pointerType === 'touch' ? 'touch' : 'mouse']) return;
@@ -288,6 +314,11 @@ export class PointerInput {
       return;
     }
     if (event.pointerId !== this.activePointer) return;
+    if (this.mode.kind === 'touchPress') {
+      const { event: press, clicks } = this.mode;
+      this.mode = IDLE;
+      this.begin(press, 'primary', clicks);
+    }
     // Each button reports its own release; the one that began the press ends it.
     const { mode, view } = this;
     this.activePointer = -1;
@@ -356,11 +387,7 @@ export class PointerInput {
     }
     const overText = view.textLayer;
     const { tool, selectionKind, shapeKind } = engine.settings;
-    const { floating } = engine;
-    const isOverFloating =
-      floating !== null &&
-      (rectContains(floating.frame, at) ||
-        handleAt(floating.frame, at, view.handleTolerance) !== null);
+    const isOverFloating = this.isOnFloating(at);
     // The text layer goes first: a press inside the open box is its own.
     if (!isOverFloating && button === 'primary' && overText?.press(at, event)) {
       view.setPointer(at);
