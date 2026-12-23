@@ -6,8 +6,6 @@ picture, draw or write on it, crop it, and download the result.
 Your pictures stay on your computer. The app never uploads anything: there is no
 account, no tracking and no server that could take a file.
 
-The name is a placeholder and will change.
-
 ## What it can do
 
 - **Draw:** pencil and brush with round, square and calligraphy tips, a spray
@@ -45,6 +43,8 @@ then "Remove what is kept on this computer…", deletes them.
 ## Run it with Docker
 
 ```bash
+git clone https://github.com/uncoded-shepherd/webpaint
+cd webpaint
 docker compose up --build
 ```
 
@@ -64,7 +64,7 @@ same build also runs on Cloudflare Pages, or S3 with CloudFront.
 
 ## Run it from source
 
-You need Node 22.23 or newer.
+You need Node 22.23 or newer. In your copy of this repository:
 
 ```bash
 corepack enable
@@ -93,7 +93,7 @@ The server is in `server/`, needs Go, and is tested with `go test ./...`.
 | `packages/codecs/` | Reading and writing picture files, PDF and `.webpaint` |
 | `apps/web/` | The app itself |
 | `server/`, `deploy/` | The static file server, and everything about hosting |
-| `docs/` | [SPEC](docs/SPEC.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [TESTING](docs/TESTING.md), and [PARITY](docs/PARITY.md): what works, and the test that proves it |
+| `docs/` | [SPEC](docs/SPEC.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [DECISIONS](docs/DECISIONS.md), [TESTING](docs/TESTING.md), and [PARITY](docs/PARITY.md): what works, and the test that proves it |
 | `AGENTS.md` | The rules every change has to keep |
 
 ## License

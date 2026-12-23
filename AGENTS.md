@@ -1,7 +1,7 @@
 # AGENTS.md
 
-Working codename: **webpaint** (a placeholder; rename everywhere before launch, and
-never ship under the name "ItsPaint", which belongs to the original project).
+The name is **webpaint**. Never ship under the name "ItsPaint", which belongs to the
+original project.
 
 ## What this is
 
@@ -14,9 +14,9 @@ browser. The server only serves static files.
 
 Read these before writing code, in this order:
 
-1. `docs/SPEC.md`: what to build, tool by tool
+1. `docs/SPEC.md`: what the app does, tool by tool
 2. `docs/ARCHITECTURE.md`: how it is structured, and the rules that hold it together
-3. `docs/PLAN.md`: milestones and acceptance criteria. Work them in order.
+3. `docs/PLAN.md`: the milestones it was built in, and what each had to prove
 4. `docs/TESTING.md`: how every change is proven
 5. `docs/SERVER_AND_DEPLOY.md`: the Go static server and Docker image
 6. `docs/DECISIONS.md`: defaults already chosen, and what is out of scope
@@ -108,8 +108,7 @@ docker build -t webpaint . && docker run --rm --read-only -p 8080:8080 webpaint
 
 ## How to work
 
-- Work milestone by milestone from `docs/PLAN.md`. A milestone is done only
-  when its acceptance criteria pass in CI, in all three browsers.
+- A change is done only when the tests pass in CI, in all three browsers.
 - Port engine tests **before** the engine code they cover, then make them pass.
 - Assert pixels, not screenshots (see `docs/TESTING.md`).
 - Every new tool needs, at minimum: a test that it marks the right pixels and only
@@ -117,4 +116,4 @@ docker build -t webpaint . && docker run --rm --read-only -p 8080:8080 webpaint
   and a test that degenerate input does nothing.
 - Keep a running `docs/PARITY.md` checklist of every behaviour in `SPEC.md`, ticked
   only when a test covers it.
-- Commit at each green milestone step with a message that says what changed and why.
+- Commit at each green step with a message that says what changed and why.

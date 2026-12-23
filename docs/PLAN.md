@@ -1,5 +1,9 @@
 # Build plan
 
+The plan the app was built from, kept as a record. M0 to M8 are built; what works, and
+the test behind it, is in `docs/PARITY.md`. Of M9 the release pipeline is written, but no
+release has been tagged yet.
+
 Work the milestones in order. Each one ends with its acceptance criteria green in
 CI across Chromium, WebKit and Firefox, plus a commit. Don't start a milestone
 while the previous one is red. Update `docs/PARITY.md` as behaviours gain tests.
