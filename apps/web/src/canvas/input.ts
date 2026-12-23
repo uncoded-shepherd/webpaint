@@ -175,13 +175,16 @@ export class PointerInput {
       this.touches.set(event.pointerId, this.place(event));
       if (this.touches.size === 2) {
         // The hand that holds the pen rests on the glass. It must not end the stroke.
-        const isAtWork = this.mode.kind === 'stroke' || this.mode.kind === 'text';
+        const isAtWork = this.mode.kind !== 'idle' && this.mode.kind !== 'pinch';
         if (isAtWork && !this.touches.has(this.activePointer)) return;
         this.beginPinch();
         return;
       }
       if (this.touches.size > 2) return;
     }
+    // The hand often lands before its pen does. Whatever it began, the pen goes first.
+    const isByHand = this.mode.kind === 'pinch' || this.touches.has(this.activePointer);
+    if (event.pointerType === 'pen' && isByHand) this.dropPress();
     if (this.mode.kind !== 'idle') return;
     // Keeps the focus where it is put below, and stops a text selection.
     event.preventDefault();
@@ -491,11 +494,16 @@ export class PointerInput {
 
   private beginPinch(): void {
     // The first finger had begun to draw. It meant this.
+    this.dropPress();
+    this.mode = { kind: 'pinch', ...this.pinch() };
+  }
+  /** Take back what the press has done so far. */
+  private dropPress(): void {
     if (this.mode.kind === 'stroke') this.view.commit(this.view.store.engine.cancelStroke());
     if (this.mode.kind === 'text') this.view.textLayer?.cancel();
     this.stopSpraying();
     this.activePointer = -1;
-    this.mode = { kind: 'pinch', ...this.pinch() };
+    this.mode = IDLE;
   }
   /** Fingers seldom leave the glass together. */
   private liftFromPinch(): void {

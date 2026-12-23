@@ -256,3 +256,26 @@ test('A resting hand does not end the stroke of the pen', async ({ app }) => {
   await touch(['down', 11, 0], ['move', 11, 20], ['up', 11, 20]);
   expect(await app.undoDepth(), 'then a finger draws again').toBe(2);
 });
+
+test('The pen draws when the hand is on the glass first', async ({ app }) => {
+  await app.press('p');
+  await app.press('ControlOrMeta+0');
+  const touch = toucher(app, await app.where({ x: 640, y: 400 }));
+  const before = await app.pixel(720, 400);
+  const penLine = () => touch(['down', 5, 0], ['move', 5, 20], ['up', 5, 20]);
+
+  await touch(['down', 11, 80], ['move', 11, 84]);
+  await penLine();
+  await touch(['move', 11, 90], ['up', 11, 90]);
+  expect(await app.undoDepth(), 'one line, and it is the one of the pen').toBe(1);
+  expect(await app.pixel(720, 400), 'the hand leaves nothing').toEqual(before);
+
+  // Two places of the hand on the glass look like a pinch.
+  await touch(['down', 11, 80], ['down', 12, 120]);
+  await penLine();
+  await touch(['move', 12, 160], ['up', 12, 160], ['up', 11, 80]);
+  expect(await app.undoDepth()).toBe(2);
+  expect(await app.zoom()).toBe(1);
+  await touch(['down', 11, 0], ['move', 11, 20], ['up', 11, 20]);
+  expect(await app.undoDepth(), 'then a finger draws again').toBe(3);
+});
