@@ -17,16 +17,20 @@ In the worker half (`packages/codecs/src/pdfBudget.ts`), for one opened page:
 - **Kept**: every entry put into a list, `Map` or `Set`, and every list made at a length,
   adds to one sum that never goes down. The end is at 768 MB.
 - **Live**: every typed array, and every list copy of 1 KB or more, for as long as it is
-  held. 512 MB for one, 1536 MB together.
+  held. 512 MB for one, 1536 MB together. Browsers tell that one is gone only when the
+  page is done, so what is known to be let go is taken off where that happens: pieces that
+  were joined, a buffer that was outgrown, the steps a picture was read in, and what was
+  handed to the other half.
+- **Made**: every typed array, let go or not. 4 GB.
 - **Charged**: lines added to pdf.js by `patches/` add to the same sum as "kept", for what
   the two above cannot see. The number is about what one of them takes.
 - **Steps**: 1,000,000 drawing commands.
 
 Safari takes two to three times the memory for the same things, and a phone has less of
 it. There, and in every browser of an iPhone or iPad, kept is 192 MB, live is 256 MB for
-one and 448 MB together. A single picture has the same limit in pixels everywhere, 67
-million: what counts is what it takes once it is unpacked, and a page scanned at 600 dots
-an inch takes little.
+one, 448 MB together and 3 GB ever made. A single picture has the same limit in pixels
+everywhere, 67 million: what counts is what it takes once it is unpacked, and a page
+scanned at 600 dots an inch takes little.
 
 In the drawing half (`packages/codecs/src/pdfSteps.ts` and `pdf.ts`):
 
@@ -53,152 +57,152 @@ In both halves:
 | Line | Where | What the file decides | Bound |
 | --- | --- | --- | --- |
 | | **Reading the file** | | |
-| 10631 | `Lexer.getNumber` | length of a number, text or name | kept; the text in the making by the size of the file or stream |
-| 10686 | `Lexer.getString` | the same | the same |
-| 10788 | `Lexer.getName` | the same | the same |
-| 10838 | `Lexer.getHexString` | the same | the same |
-| 10873 | `Lexer.getObj` | length of one word | 4 MB **charged** per 64 K letters |
-| 59992 | `PDFDocument.startXRef` | the same | the same |
-| 58800 | `XRef.indexObjects` | the same | the same |
-| 39078 | `XMLParserBase._parseContent` | the same | the same |
-| 24393 | `Type1Parser.getToken` | the same | the same |
-| 10072 | `Parser.getObj` | entries of a list or dictionary, and how deep they nest | kept; depth by the stack, which ends in an error |
-| 10341 | `Parser.makeInlineImage` | the same | the same |
-| 10510 | `Parser.filter` | filters of one stream | 512 **charged** each |
-| 10136 | `Parser.findDefaultInlineStreamEnd` | bytes looked at for the end of a picture | time |
-| 10227 | `Parser.findDCTDecodeInlineStreamEnd` | the same | the same |
-| 10297 | `Parser.findASCII85DecodeInlineStreamEnd` | the same | the same |
-| 10308 | `Parser.findASCIIHexDecodeInlineStreamEnd` | the same | the same |
-| 1264 | `stringToPDFString` | length of a title, name or label, each time it is read | 2 per letter **charged** |
-| 873 | `Dict.getArray` | entries copied from a list or dictionary | kept, and each copy of 1 KB or more as live memory |
-| 947 | `Dict.merge` | the same | the same |
-| 984 | `Dict.clone` | the same | the same |
-| 58649 | `XRef.readXRefTable` | objects in the table | 64 **charged** each |
-| 58731 | `XRef.readXRefStream` | the same | the same |
-| 59035 | `XRef.readXRef` | tables, one naming the next | kept (a table is read once) |
-| 59195 | `XRef.fetchCompressed` | objects in an object stream | kept; 32 MB for the stream (`pdfGuard.ts`) |
-| 3800 | `DecodeStream.ensureBuffer` | bytes a stream unpacks to | live, and 512 MB in small pieces; before that 256 MB a stream, 1 GB a file (`pdfGuard.ts`) |
-| 3852 | `DecodeStream.asyncGetBytesFromDecompressionStream` | the same | the same |
-| 1030 | `RefSet.constructor` | objects remembered as seen | kept |
-| 1084 | `RefMap.clear` | the same | the same |
-| 42430 | `ObjectLoader.load` | objects loaded ahead for a page | kept |
-| 42445 | `ObjectLoader.#walk` | the same | the same |
+| 10633 | `Lexer.getNumber` | length of a number, text or name | kept; the text in the making by the size of the file or stream |
+| 10688 | `Lexer.getString` | the same | the same |
+| 10790 | `Lexer.getName` | the same | the same |
+| 10840 | `Lexer.getHexString` | the same | the same |
+| 10875 | `Lexer.getObj` | length of one word | 4 MB **charged** per 64 K letters |
+| 59995 | `PDFDocument.startXRef` | the same | the same |
+| 58803 | `XRef.indexObjects` | the same | the same |
+| 39081 | `XMLParserBase._parseContent` | the same | the same |
+| 24395 | `Type1Parser.getToken` | the same | the same |
+| 10074 | `Parser.getObj` | entries of a list or dictionary, and how deep they nest | kept; depth by the stack, which ends in an error |
+| 10343 | `Parser.makeInlineImage` | the same | the same |
+| 10512 | `Parser.filter` | filters of one stream | 512 **charged** each |
+| 10138 | `Parser.findDefaultInlineStreamEnd` | bytes looked at for the end of a picture | time |
+| 10229 | `Parser.findDCTDecodeInlineStreamEnd` | the same | the same |
+| 10299 | `Parser.findASCII85DecodeInlineStreamEnd` | the same | the same |
+| 10310 | `Parser.findASCIIHexDecodeInlineStreamEnd` | the same | the same |
+| 1265 | `stringToPDFString` | length of a title, name or label, each time it is read | 2 per letter **charged** |
+| 874 | `Dict.getArray` | entries copied from a list or dictionary | kept, and each copy of 1 KB or more as live memory |
+| 948 | `Dict.merge` | the same | the same |
+| 985 | `Dict.clone` | the same | the same |
+| 58652 | `XRef.readXRefTable` | objects in the table | 64 **charged** each |
+| 58734 | `XRef.readXRefStream` | the same | the same |
+| 59038 | `XRef.readXRef` | tables, one naming the next | kept (a table is read once) |
+| 59198 | `XRef.fetchCompressed` | objects in an object stream | kept; 32 MB for the stream (`pdfGuard.ts`) |
+| 3801 | `DecodeStream.ensureBuffer` | bytes a stream unpacks to | live, and 512 MB in small pieces; before that 256 MB a stream, 1 GB a file (`pdfGuard.ts`) |
+| 3854 | `DecodeStream.asyncGetBytesFromDecompressionStream` | the same | the same |
+| 1031 | `RefSet.constructor` | objects remembered as seen | kept |
+| 1085 | `RefMap.clear` | the same | the same |
+| 42433 | `ObjectLoader.load` | objects loaded ahead for a page | kept |
+| 42448 | `ObjectLoader.#walk` | the same | the same |
 | | **The document** | | |
-| 41617 | `Catalog.getPageDict` | pages, and how they nest | 10,000 pages (`pdfGuard.ts`); kept |
-| 40989 | `Catalog.optionalContentConfig` | layers, even one layer named many times | 2 KB **charged** each |
-| 41077 | `Catalog.#readOptionalContentConfig` | lists of layers that are on, off, locked or in order | kept; 10 levels |
-| 60359 | `PDFDocument.documentInfo` | entries of the document information | kept |
-| 39495 | `MetadataParser._parse` | parts of the description | kept; 64 **charged** an attribute, through its text |
-| 39151 | `XMLParserBase.parseXml` | the same | the same |
-| 60584 | `PDFDocument.#collectFieldObjects` | form fields | each field once (a `Set`), kept |
-| 59441 | `Page.getContentStream` | pieces of the page's drawing commands | kept |
-| 3927 | `StreamsSequenceStream.constructor` | the same | the same |
+| 41620 | `Catalog.getPageDict` | pages, and how they nest | 10,000 pages (`pdfGuard.ts`); kept |
+| 40992 | `Catalog.optionalContentConfig` | layers, even one layer named many times | 2 KB **charged** each |
+| 41080 | `Catalog.#readOptionalContentConfig` | lists of layers that are on, off, locked or in order | kept; 10 levels |
+| 60362 | `PDFDocument.documentInfo` | entries of the document information | kept |
+| 39498 | `MetadataParser._parse` | parts of the description | kept; 64 **charged** an attribute, through its text |
+| 39154 | `XMLParserBase.parseXml` | the same | the same |
+| 60587 | `PDFDocument.#collectFieldObjects` | form fields | each field once (a `Set`), kept |
+| 59444 | `Page.getContentStream` | pieces of the page's drawing commands | kept |
+| 3929 | `StreamsSequenceStream.constructor` | the same | the same |
 | | **Drawing commands** | | |
-| 35320 | `PartialEvaluator.getOperatorList` | commands of a page, its forms, patterns, glyphs and annotations | 1,000,000 **steps** |
-| 38294 | `EvaluatorPreprocessor.read` | the same | the same |
-| 5905 | `OperatorList.addOp` | the lists made of them | steps; kept |
-| 5940 | `OperatorList.addDependencies` | the same | the same |
-| 5945 | `OperatorList.addOpList` | the same | the same |
-| 34932 | `PartialEvaluator.setGState` | entries of a graphics state | kept |
-| 34830 | `PartialEvaluator.handleTransferFunction` | the same | the same |
-| 34360 | `PartialEvaluator.hasBlendModes` | forms and states looked through | each once (a `Set`), kept |
-| 34910 | `PartialEvaluator.handleText` | letters of a text | kept |
-| 4047 | `ColorSpaceUtils.#parse` | color spaces read, one naming the next | 512 **charged** each |
-| 2132 | `ColorSpace.getColorMap` | colors of a palette | live; 256 used |
-| 2279 | `IndexedCS.constructor` | the same | the same |
-| 33194 | `PDFImage.constructor` | picture size and components | 67 million pixels (`maxImageSize`; pdf.js would leave a larger one out, and our patch has it refuse the page), 320 MB a page (`pdf.ts`); live |
-| 33523 | `PDFImage.decodeBuffer` | the same | the same |
-| 33544 | `PDFImage.getComponents` | the same | the same |
-| 33874 | `PDFImage.fillGrayBuffer` | the same | the same |
-| 33433 | `PDFImage.createMask` | the same | the same |
-| 31877 | `GlobalImageCache.#byteSize` | pictures kept between pages | its own 50 MB; live |
+| 35323 | `PartialEvaluator.getOperatorList` | commands of a page, its forms, patterns, glyphs and annotations | 1,000,000 **steps** |
+| 38297 | `EvaluatorPreprocessor.read` | the same | the same |
+| 5907 | `OperatorList.addOp` | the lists made of them | steps; kept |
+| 5942 | `OperatorList.addDependencies` | the same | the same |
+| 5947 | `OperatorList.addOpList` | the same | the same |
+| 34935 | `PartialEvaluator.setGState` | entries of a graphics state | kept |
+| 34833 | `PartialEvaluator.handleTransferFunction` | the same | the same |
+| 34362 | `PartialEvaluator.hasBlendModes` | forms and states looked through | each once (a `Set`), kept |
+| 34913 | `PartialEvaluator.handleText` | letters of a text | kept |
+| 4049 | `ColorSpaceUtils.#parse` | color spaces read, one naming the next | 512 **charged** each |
+| 2133 | `ColorSpace.getColorMap` | colors of a palette | live; 256 used |
+| 2280 | `IndexedCS.constructor` | the same | the same |
+| 33196 | `PDFImage.constructor` | picture size and components | 67 million pixels (`maxImageSize`; pdf.js would leave a larger one out, and our patch has it refuse the page), 320 MB a page (`pdf.ts`); live |
+| 33525 | `PDFImage.decodeBuffer` | the same | the same |
+| 33546 | `PDFImage.getComponents` | the same | the same |
+| 33876 | `PDFImage.fillGrayBuffer` | the same | the same |
+| 33435 | `PDFImage.createMask` | the same | the same |
+| 31879 | `GlobalImageCache.#byteSize` | pictures kept between pages | its own 50 MB; live |
 | | **Functions and shadings** | | |
-| 32117 | `PDFFunction.parse` | functions read | 1 KB **charged** each |
-| 32094 | `PDFFunction.getSampleArray` | samples, inputs, outputs, parts | kept |
-| 32154 | `PDFFunction.constructSampled` | the same | the same |
-| 32267 | `PDFFunction.constructStitched` | the same | the same |
-| 29211 | `lexer_Lexer.next` | words of a small program | kept |
-| 29389 | `ast_Parser._parseBlock` | the same | the same |
-| 31571 | `PsWasmCompiler.compile` | the same | the same |
-| 30909 | `PSStackBasedInterpreter.build` | the same | the same |
-| 27874 | `Pattern.parseShading` | shadings read | 1 KB **charged** each |
-| 27909 | `RadialAxialShading.constructor` | samples | fixed by pdf.js |
-| 28121 | `FunctionBasedShading.constructor` | the same | the same |
-| 28380 | `MeshShading._decodeType4Shading` | corners and patches of a mesh | kept; live |
-| 28421 | `MeshShading._decodeType5Shading` | the same | the same |
-| 28439 | `MeshShading._decodeType6Shading` | the same | the same |
-| 28556 | `MeshShading._decodeType7Shading` | the same | the same |
-| 28681 | `MeshShading._buildFigureFromPatch` | the same | the same |
+| 32119 | `PDFFunction.parse` | functions read | 1 KB **charged** each |
+| 32096 | `PDFFunction.getSampleArray` | samples, inputs, outputs, parts | kept |
+| 32156 | `PDFFunction.constructSampled` | the same | the same |
+| 32269 | `PDFFunction.constructStitched` | the same | the same |
+| 29213 | `lexer_Lexer.next` | words of a small program | kept |
+| 29391 | `ast_Parser._parseBlock` | the same | the same |
+| 31573 | `PsWasmCompiler.compile` | the same | the same |
+| 30911 | `PSStackBasedInterpreter.build` | the same | the same |
+| 27876 | `Pattern.parseShading` | shadings read | 1 KB **charged** each |
+| 27911 | `RadialAxialShading.constructor` | samples | fixed by pdf.js |
+| 28123 | `FunctionBasedShading.constructor` | the same | the same |
+| 28382 | `MeshShading._decodeType4Shading` | corners and patches of a mesh | kept; live |
+| 28423 | `MeshShading._decodeType5Shading` | the same | the same |
+| 28441 | `MeshShading._decodeType6Shading` | the same | the same |
+| 28558 | `MeshShading._decodeType7Shading` | the same | the same |
+| 28683 | `MeshShading._buildFigureFromPatch` | the same | the same |
 | | **Fonts** | | |
-| 37211 | `PartialEvaluator.preEvaluateFont` | fonts read | 16 KB **charged** each |
-| 37648 | `TranslatedFont.loadType3Data` | glyphs that are drawings | steps, for each glyph |
-| 11076 | `CMap.mapCidRange` | characters in a range | kept; the text of each **charged** |
-| 11082 | `CMap.mapBfRange` | the same | the same |
-| 11096 | `CMap.mapBfRangeToArray` | the same | the same |
-| 11318 | `parseCodespaceRange` | the same | the same |
-| 6324 | `CharCodeMap.forEach` | characters of a map | no more than were kept |
-| 6333 | `CharCodeMap.charCodeOf` | the same | the same |
-| 11405 | `extendCMap` | the same | the same |
-| 6153 | `BinaryCMapReader.process` | characters of a map from our own files | ours, not the file's |
-| 36979 | `PartialEvaluator.readToUnicode` | characters, and names of characters | kept |
-| 36938 | `PartialEvaluator.buildToUnicode` | characters of a composite font: two maps from our own files are read again for each such font, up to 30,000 characters | kept, what the reading makes included |
-| 37037 | `PartialEvaluator.readCidToGidMap` | the same | the same |
-| 36735 | `PartialEvaluator.extractDataStructures` | the same | the same |
-| 37049 | `PartialEvaluator.extractWidths` | widths, which may be ranges of any size | 24 **charged** each, 96 for a vertical one |
-| 37199 | `PartialEvaluator.buildCharCodeToWidth` | the same | the same |
-| 26101 | `Font.checkAndRepair` | glyphs, tables, characters and instructions of a TrueType font | 65,535 glyphs and 65,535 tables by the format; characters and instructions kept |
-| 25403 | `adjustMapping` | the same in the font written for the browser | no more than were read |
-| 25459 | `getRanges` | the same | the same |
-| 25507 | `createCmapTable` | the same | the same |
-| 25790 | `createNameTable` | the same | the same |
-| 16898 | `CFFParser.parseIndex` | entries of a CFF font | 65,535 by the format; kept |
-| 16834 | `CFFParser.parseDict` | the same | the same |
-| 17118 | `CFFParser.parseCharStrings` | the same | the same |
-| 17281 | `CFFParser.parseCharsets` | the same | the same |
-| 17330 | `CFFParser.parseEncoding` | the same | the same |
-| 17388 | `CFFParser.parseFDSelect` | the same | the same |
-| 18021 | `CFFCompiler.compileIndex` | the same in the font written for the browser | no more than were read; kept |
-| 17958 | `CFFCompiler.compileCharset` | the same | the same |
-| 24362 | `Type1Parser.readNumberArray` | entries of a Type 1 font | kept |
-| 24429 | `Type1Parser.extractFontProgram` | the same | the same |
-| 24565 | `Type1Parser.extractCidKeyedFontProgram` | the same | the same |
-| 24773 | `Type1Parser.extractFontHeader` | the same | the same |
-| 24073 | `Type1CharString.convert` | the same | the same |
-| 19108 | `GlyfTable.constructor` | glyphs, outlines and points | 65,535 by the format; kept |
-| 19299 | `SimpleGlyph.parse` | the same | the same |
-| 19619 | `pruneCompositeGlyphCycles` | the same | the same |
-| 20150 | `parseCmap` | outlines asked for as paths | kept; depth by the stack |
-| 20253 | `compileGlyf` | the same | the same |
-| 20425 | `compileCharString` | the same | the same |
-| 20783 | `Commands.add` | the same | the same |
+| 37214 | `PartialEvaluator.preEvaluateFont` | fonts read | 16 KB **charged** each |
+| 37651 | `TranslatedFont.loadType3Data` | glyphs that are drawings | steps, for each glyph |
+| 11078 | `CMap.mapCidRange` | characters in a range | kept; the text of each **charged** |
+| 11084 | `CMap.mapBfRange` | the same | the same |
+| 11098 | `CMap.mapBfRangeToArray` | the same | the same |
+| 11320 | `parseCodespaceRange` | the same | the same |
+| 6326 | `CharCodeMap.forEach` | characters of a map | no more than were kept |
+| 6335 | `CharCodeMap.charCodeOf` | the same | the same |
+| 11407 | `extendCMap` | the same | the same |
+| 6155 | `BinaryCMapReader.process` | characters of a map from our own files | ours, not the file's |
+| 36982 | `PartialEvaluator.readToUnicode` | characters, and names of characters | kept |
+| 36941 | `PartialEvaluator.buildToUnicode` | characters of a composite font: two maps from our own files are read again for each such font, up to 30,000 characters | kept, what the reading makes included |
+| 37040 | `PartialEvaluator.readCidToGidMap` | the same | the same |
+| 36738 | `PartialEvaluator.extractDataStructures` | the same | the same |
+| 37052 | `PartialEvaluator.extractWidths` | widths, which may be ranges of any size | 24 **charged** each, 96 for a vertical one |
+| 37202 | `PartialEvaluator.buildCharCodeToWidth` | the same | the same |
+| 26103 | `Font.checkAndRepair` | glyphs, tables, characters and instructions of a TrueType font | 65,535 glyphs and 65,535 tables by the format; characters and instructions kept |
+| 25405 | `adjustMapping` | the same in the font written for the browser | no more than were read |
+| 25461 | `getRanges` | the same | the same |
+| 25509 | `createCmapTable` | the same | the same |
+| 25792 | `createNameTable` | the same | the same |
+| 16900 | `CFFParser.parseIndex` | entries of a CFF font | 65,535 by the format; kept |
+| 16836 | `CFFParser.parseDict` | the same | the same |
+| 17120 | `CFFParser.parseCharStrings` | the same | the same |
+| 17283 | `CFFParser.parseCharsets` | the same | the same |
+| 17332 | `CFFParser.parseEncoding` | the same | the same |
+| 17390 | `CFFParser.parseFDSelect` | the same | the same |
+| 18023 | `CFFCompiler.compileIndex` | the same in the font written for the browser | no more than were read; kept |
+| 17960 | `CFFCompiler.compileCharset` | the same | the same |
+| 24364 | `Type1Parser.readNumberArray` | entries of a Type 1 font | kept |
+| 24431 | `Type1Parser.extractFontProgram` | the same | the same |
+| 24567 | `Type1Parser.extractCidKeyedFontProgram` | the same | the same |
+| 24775 | `Type1Parser.extractFontHeader` | the same | the same |
+| 24075 | `Type1CharString.convert` | the same | the same |
+| 19110 | `GlyfTable.constructor` | glyphs, outlines and points | 65,535 by the format; kept |
+| 19301 | `SimpleGlyph.parse` | the same | the same |
+| 19621 | `pruneCompositeGlyphCycles` | the same | the same |
+| 20152 | `parseCmap` | outlines asked for as paths | kept; depth by the stack |
+| 20255 | `compileGlyf` | the same | the same |
+| 20427 | `compileCharString` | the same | the same |
+| 20785 | `Commands.add` | the same | the same |
 | | **Annotations** | | |
-| 59800 | `Page._parsedAnnotations` | annotations of a page, even one annotation named many times | 4 KB **charged** each |
-| 59583 | `Page.getOperatorList` | their drawings | steps |
-| 59754 | `Page.getAnnotationsData` | the same | the same |
-| 53390 | `getQuadPoints` | points | kept |
-| 56136 | `PolylineAnnotation.constructor` | the same | the same |
-| 56199 | `InkAnnotation.constructor` | the same | the same |
-| 53991 | `AnnotationBorderStyle.setDashArray` | parts of a dash | no more than were read |
-| 53437 | `Annotation.constructor` | parts of a name, one field naming the next | kept |
-| 53888 | `Annotation._constructFieldName` | the same | the same |
-| 55488 | `ChoiceWidgetAnnotation.constructor` | choices and lines | kept; the text **charged** |
-| 54908 | `TextWidgetAnnotation._getMultilineAppearance` | the same | the same |
-| 54499 | `WidgetAnnotation._getAppearance` | the same | the same |
+| 59803 | `Page._parsedAnnotations` | annotations of a page, even one annotation named many times | 4 KB **charged** each |
+| 59586 | `Page.getOperatorList` | their drawings | steps |
+| 59757 | `Page.getAnnotationsData` | the same | the same |
+| 53393 | `getQuadPoints` | points | kept |
+| 56139 | `PolylineAnnotation.constructor` | the same | the same |
+| 56202 | `InkAnnotation.constructor` | the same | the same |
+| 53994 | `AnnotationBorderStyle.setDashArray` | parts of a dash | no more than were read |
+| 53440 | `Annotation.constructor` | parts of a name, one field naming the next | kept |
+| 53891 | `Annotation._constructFieldName` | the same | the same |
+| 55491 | `ChoiceWidgetAnnotation.constructor` | choices and lines | kept; the text **charged** |
+| 54911 | `TextWidgetAnnotation._getMultilineAppearance` | the same | the same |
+| 54502 | `WidgetAnnotation._getAppearance` | the same | the same |
 | | **Pictures pdf.js unpacks itself** | | |
-| 4896 | `JpegImage.parse` | size, components, blocks | refused over 64 million pixels before (`pdfGuard.ts`); live |
-| 4285 | `decodeScan` | the same | the same |
-| 5260 | `JpegImage.getData` | the same | the same |
-| 9080 | `FlateStream.#readBlock` | bytes | live, as for any stream |
-| 9709 | `LZWStream.readBlock` | the same | the same |
-| 9881 | `PredictorStream.readBlockPng` | the same | the same |
-| 9809 | `PredictorStream.readBlockTiff` | the same | the same |
-| 6377 | `Ascii85Stream.readBlock` | the same | the same |
-| 6439 | `AsciiHexStream.readBlock` | the same | the same |
-| 9977 | `RunLengthStream.readBlock` | the same | the same |
-| 8419 | `BrotliStream.readBlock` | bytes, all at once | refused before (`pdfGuard.ts`), whatever it says |
-| 8912 | `CCITTFaxStream.decodeImage` | size of a fax picture; the module has its own memory | refused by size before (`pdfGuard.ts`); live, once copied out |
-| 9250 | `Jbig2Stream.decodeImage` | size of a JBIG2 picture. The module makes a page of the size the PDF says; another size inside the data changes nothing | the same |
-| 9607 | `JpxImage.parseImageProperties` | size of a JPEG 2000 picture; the module has its own memory | refused by size before (`pdfGuard.ts`); live, once copied out |
+| 4898 | `JpegImage.parse` | size, components, blocks | refused over 64 million pixels before (`pdfGuard.ts`); live |
+| 4287 | `decodeScan` | the same | the same |
+| 5262 | `JpegImage.getData` | the same | the same |
+| 9082 | `FlateStream.#readBlock` | bytes | live, as for any stream |
+| 9711 | `LZWStream.readBlock` | the same | the same |
+| 9883 | `PredictorStream.readBlockPng` | the same | the same |
+| 9811 | `PredictorStream.readBlockTiff` | the same | the same |
+| 6379 | `Ascii85Stream.readBlock` | the same | the same |
+| 6441 | `AsciiHexStream.readBlock` | the same | the same |
+| 9979 | `RunLengthStream.readBlock` | the same | the same |
+| 8421 | `BrotliStream.readBlock` | bytes, all at once | refused before (`pdfGuard.ts`), whatever it says |
+| 8914 | `CCITTFaxStream.decodeImage` | size of a fax picture; the module has its own memory | refused by size before (`pdfGuard.ts`); live, once copied out |
+| 9252 | `Jbig2Stream.decodeImage` | size of a JBIG2 picture. The module makes a page of the size the PDF says; another size inside the data changes nothing | the same |
+| 9609 | `JpxImage.parseImageProperties` | size of a JPEG 2000 picture; the module has its own memory | refused by size before (`pdfGuard.ts`); live, once copied out |
 
 JPEG 2000 and JBIG2 pictures, which many scanners write, are unpacked by two modules of
 pdf.js that need a browser with WebAssembly SIMD: Chrome 91, Firefox 89 and Safari 16.4 or
@@ -264,8 +268,9 @@ the Linux builds of the three browsers that the tests use, not from Safari itsel
 ### Two very large pictures on one page take almost 2 GB in WebKit
 
 Two color pictures of 33 megapixels each fit the sum for a page, and the largest process
-gets to 1.7 to 1.9 GB. Six photos of 12 megapixels get to 1.6 GB, so a lower sum would
-refuse ordinary pages first. Two changes would help, in trials best together:
+gets to 1.3 to 1.9 GB. Six photos of 12 megapixels get to 1.6 GB, so a lower sum would
+refuse ordinary pages first. Stored as differences between rows, as PNG does it, two such
+large pictures are refused there, because each is then held twice while it is read. Two changes would help, in trials best together:
 
 - Decode one picture after the other. The worker half starts the next before the last is
   done: `PDFImage.buildImage` needs an `await` in our patch. Six photos then took 1.3 GB.

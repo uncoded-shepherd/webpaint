@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ArrayBudget,
   MAXIMUM_STEPS,
@@ -15,7 +15,14 @@ const MB = 1024 * 1024;
 
 /** A set of constructors of its own, so the test's real ones stay as they are. */
 function scope(
-  limits = { one: 8 * MB, live: 20 * MB, small: 2 * MB, unpacked: 4 * MB, grown: MB },
+  limits = {
+    one: 8 * MB,
+    live: 20 * MB,
+    made: 100 * MB,
+    small: 2 * MB,
+    unpacked: 4 * MB,
+    grown: MB,
+  },
 ) {
   const refused: string[] = [];
   const budget = new ArrayBudget(limits, (why) => refused.push(why));
@@ -29,6 +36,18 @@ function scope(
   class List extends Array<unknown> {}
   limitLists(List.prototype, budget);
   return { ...(made as unknown as typeof globalThis), List, budget, refused };
+}
+
+/** Unpack that many zeros, or these bytes, and hold everything that comes out. */
+async function unpack(s: ReturnType<typeof scope>, data: number | Uint8Array) {
+  const { deflateSync } = process.getBuiltinModule('node:zlib');
+  const { readable, writable } = new s.DecompressionStream('deflate');
+  const writer = writable.getWriter();
+  writer.write(deflateSync(typeof data === 'number' ? Buffer.alloc(data) : data)).catch(() => {});
+  writer.close().catch(() => {});
+  const pieces: Uint8Array[] = [];
+  for await (const piece of readable as unknown as AsyncIterable<Uint8Array>) pieces.push(piece);
+  return pieces;
 }
 
 describe('the memory pdf.js may ask for', () => {
@@ -93,31 +112,89 @@ describe('the memory pdf.js may ask for', () => {
   });
 
   it('counts what the browser unpacks, and stops it', async () => {
-    const { deflateSync } = process.getBuiltinModule('node:zlib');
-    const unpack = async (s: ReturnType<typeof scope>, bytes: number): Promise<number> => {
-      const { readable, writable } = new s.DecompressionStream('deflate');
-      const writer = writable.getWriter();
-      writer.write(deflateSync(Buffer.alloc(bytes))).catch(() => undefined);
-      writer.close().catch(() => undefined);
-      let total = 0;
-      for await (const piece of readable as unknown as AsyncIterable<Uint8Array>) {
-        total += piece.byteLength;
-      }
-      return total;
-    };
     const s = scope();
-    expect(await unpack(s, 3 * MB)).toBe(3 * MB);
+    expect((await unpack(s, 3 * MB))[0]).toHaveLength(3 * MB);
     expect(s.refused).toEqual([]);
-    await expect(unpack(s, 300 * MB)).rejects.toThrow(RangeError);
+    await expect(unpack(s, 30 * MB)).rejects.toThrow(RangeError);
     expect(s.refused).toEqual(['tooLarge']);
-    // Many parts that are each allowed still add up.
+    // Many parts that are each allowed still add up, for as long as they are held.
     const t = scope();
-    await expect(
-      (async () => {
-        const held = [];
-        for (let i = 0; i < 10; i++) held.push(await unpack(t, 3 * MB));
-      })(),
-    ).resolves.toBeUndefined();
+    const held: Uint8Array[] = [];
+    const more = async () => {
+      for (let i = 0; i < 10; i++) held.push(...(await unpack(t, 3 * MB)));
+    };
+    await expect(more()).rejects.toThrow(RangeError);
+    // Five are 15 of the 20 MB. The sixth still gets here, but has no room to be joined.
+    expect(held.map(({ length }) => length)).toEqual(Array(5).fill(3 * MB));
+  });
+
+  it('hands over what was unpacked in one piece, with every byte in its place', async () => {
+    const s = scope();
+    const bytes = Uint8Array.from({ length: 3 * MB }, (_, i) => (i * 7919) >>> 5);
+    const pieces = await unpack(s, bytes);
+    expect(pieces).toHaveLength(1);
+    expect(Buffer.compare(pieces[0]!, bytes)).toBe(0);
+    expect((await unpack(s, new Uint8Array(0))).map(({ length }) => length)).toEqual([0]);
+  });
+
+  it('takes off what is let go, once, and by any part of it', () => {
+    const s = scope();
+    for (let i = 0; i < 12; i++) {
+      const piece = new s.Uint8Array(8 * MB);
+      s.budget.release(i % 2 ? piece.subarray(5, 9) : piece.buffer);
+      // A second time, or what was never counted, takes nothing off.
+      s.budget.release(piece);
+      s.budget.release(new Uint8Array(8 * MB));
+    }
+    expect(s.refused).toEqual([]);
+    // All that was ever made has an end of its own: 96 of 100 MB so far.
+    expect(() => new s.Uint8Array(5 * MB)).toThrow(RangeError);
+    const t = scope();
+    const held = [new t.Uint8Array(8 * MB), new t.Uint8Array(8 * MB)];
+    t.budget.release(held[0]);
+    t.budget.release(held[0]);
+    held.push(new t.Uint8Array(8 * MB));
+    expect(() => new t.Uint8Array(8 * MB)).toThrow(RangeError);
+    expect(held).toHaveLength(3);
+  });
+
+  it('takes off every step a picture and its masks were read in', () => {
+    const s = scope();
+    for (let i = 0; i < 6; i++) {
+      const step = (stream: object | null = null) => ({ buffer: new s.Uint8Array(3 * MB), stream });
+      s.budget.releaseSteps({
+        image: step(step({ buffer: null })),
+        smask: { image: step(step()) },
+        mask: [0, 255],
+      });
+    }
+    expect(s.refused).toEqual([]);
+    new s.Uint8Array(8 * MB);
+  });
+
+  it('takes off what the browser says is gone, unless that was known', () => {
+    // When a browser says so is up to it, so here it is up to the test.
+    const waiting = new Map<unknown, () => void>();
+    vi.stubGlobal(
+      'FinalizationRegistry',
+      class {
+        constructor(private readonly tell: (bytes: number) => void) {}
+        register(_piece: object, bytes: number, key: unknown) {
+          waiting.set(key, () => this.tell(bytes));
+        }
+        unregister(key: unknown) {
+          waiting.delete(key);
+        }
+      },
+    );
+    const s = scope();
+    vi.unstubAllGlobals();
+    const pieces = [new s.Uint8Array(8 * MB), new s.Uint8Array(8 * MB)];
+    s.budget.release(pieces[0]);
+    expect(waiting.size).toBe(1);
+    waiting.forEach((tell) => tell());
+    pieces.push(new s.Uint8Array(8 * MB), new s.Uint8Array(8 * MB));
+    expect(() => new s.Uint8Array(8 * MB)).toThrow(RangeError);
   });
 
   it('does not charge for looking at memory that is already there', () => {

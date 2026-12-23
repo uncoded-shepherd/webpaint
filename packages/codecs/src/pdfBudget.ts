@@ -48,6 +48,8 @@ export interface ArrayLimits {
   readonly one: number;
   /** All large pieces that are still in use, as far as can be told. */
   readonly live: number;
+  /** All large pieces ever made, let go or not. */
+  readonly made: number;
   /** All small pieces ever made: they cannot be followed one by one. */
   readonly small: number;
   /** What one packed part may unpack to in the browser's unpacker. The same as in pdfGuard.ts. */
@@ -60,12 +62,13 @@ const MB = 1024 * 1024;
 /**
  * The largest picture pdf.js is allowed (twice the largest canvas) with 16 bits for
  * each of four channels is 512 MB in one piece. A piece that grows is made again
- * at twice the size each time, and the old ones count until the browser has taken
- * them back, so three times that is what one such picture can come to.
+ * at twice the size each time, so three times that is what one such picture can
+ * come to while it is read.
  */
 export const PDF_ARRAY_LIMITS: ArrayLimits = {
   one: 512 * MB,
   live: 1536 * MB,
+  made: 4096 * MB,
   small: 512 * MB,
   unpacked: 256 * MB,
   grown: 768 * MB,
@@ -79,6 +82,7 @@ export const PDF_ARRAY_LIMITS: ArrayLimits = {
 export const WEBKIT_ARRAY_LIMITS: ArrayLimits = {
   one: 256 * MB,
   live: 448 * MB,
+  made: 3072 * MB,
   small: 192 * MB,
   unpacked: 128 * MB,
   grown: 192 * MB,
@@ -136,20 +140,42 @@ const TYPED = [
 ] as const;
 
 type Scope = Record<string, unknown>;
+/** Newer than the language level of this project, and than some browsers. */
+interface Emptied {
+  transfer?(length: number): unknown;
+}
 type Constructor = new (...args: unknown[]) => object;
 export type Refusal = 'tooLarge' | 'tooManySteps';
+
+/** A stream of pdf.js: what it has unpacked, and the stream it unpacks. */
+interface Step {
+  readonly buffer?: object | null;
+  readonly stream?: Step | null;
+}
+/** A picture of pdf.js, as far as it matters here. A mask can also be a list of colors. */
+interface Decoded {
+  readonly image?: Step | null;
+  readonly smask?: object | null;
+  readonly mask?: object | null;
+}
+
+const bufferOf = (piece: object): object => (ArrayBuffer.isView(piece) ? piece.buffer : piece);
 
 export class ArrayBudget {
   private limits: ArrayLimits;
   private readonly refuse: (why: Refusal) => void;
   private live = 0;
+  private made = 0;
   private small = 0;
   private grown = 0;
   private steps = 0;
   private over = false;
   // Tells when a piece is gone without holding on to it. A weak reference would
-  // keep every piece until the running task ends, which can be a whole page.
+  // keep every piece until the running task ends, which can be a whole page. So can the
+  // browser with this: what is known to be let go is taken off by `release`.
   private readonly gone = new FinalizationRegistry<number>((bytes) => (this.live -= bytes));
+  /** What each piece was counted with, by its buffer: any view of it will do. */
+  private readonly counted = new WeakMap<object, number>();
 
   constructor(limits: ArrayLimits, refuse: (why: Refusal) => void) {
     this.limits = limits;
@@ -164,15 +190,46 @@ export class ArrayBudget {
       if (this.small > this.limits.small) this.fail();
       return;
     }
-    // What was let go a moment ago may still be counted: the limits leave room for that.
-    if (bytes > this.limits.one || this.live + bytes > this.limits.live) this.fail();
+    if (bytes > this.limits.one || !this.hasRoomFor(bytes)) this.fail();
   }
 
   /** After it was made. */
   follow(piece: object, bytes: number): void {
-    if (!(bytes >= LARGE)) return;
-    this.gone.register(piece, bytes);
+    if (bytes >= LARGE) this.hold(piece, bytes);
+  }
+
+  /**
+   * The piece this is, or is a part of, is not needed any more. Browsers say so
+   * themselves only when a page is done, and a page of photos would be refused long
+   * before for memory that nobody holds.
+   */
+  release(piece: object | null | undefined): void {
+    if (!piece) return;
+    const key = bufferOf(piece);
+    const bytes = this.counted.get(key);
+    if (bytes === undefined) return;
+    this.counted.delete(key);
+    this.gone.unregister(key);
+    this.live -= bytes;
+  }
+
+  /** The points of a picture were read. What it was unpacked into on the way is not read again. */
+  releaseSteps(picture: Decoded): void {
+    for (const one of [picture, picture.smask, picture.mask]) {
+      const { image } = (one ?? {}) as Decoded;
+      for (let step = image; step; step = step.stream) this.release(step.buffer);
+    }
+  }
+
+  private hasRoomFor(bytes: number): boolean {
+    return this.live + bytes <= this.limits.live && this.made + bytes <= this.limits.made;
+  }
+  private hold(piece: object, bytes: number): void {
+    const key = bufferOf(piece);
+    this.gone.register(piece, bytes, key);
+    this.counted.set(key, bytes);
     this.live += bytes;
+    this.made += bytes;
   }
 
   /** A copy of a list, long enough to matter. */
@@ -186,10 +243,8 @@ export class ArrayBudget {
 
   /** A piece the browser's unpacker made, of whatever size, and all of its part so far. */
   unpacked(piece: Uint8Array, soFar: number): void {
-    if (soFar > this.limits.unpacked || this.live + piece.byteLength > this.limits.live)
-      this.fail();
-    this.gone.register(piece, piece.byteLength);
-    this.live += piece.byteLength;
+    if (soFar > this.limits.unpacked || !this.hasRoomFor(piece.byteLength)) this.fail();
+    this.hold(piece, piece.byteLength);
   }
 
   /** Before something that grows takes that much more. */
@@ -214,7 +269,7 @@ export class ArrayBudget {
       this.refuse(why);
     }
     // Whatever catches this, every later piece fails the same way.
-    this.limits = { one: -1, live: -1, small: -1, unpacked: -1, grown: -1 };
+    this.limits = { one: -1, live: -1, made: -1, small: -1, unpacked: -1, grown: -1 };
     throw new RangeError('This PDF needs more memory than a page may take.');
   }
 }
@@ -261,6 +316,22 @@ export function limitArrays(scope: Scope, budget: ArrayBudget): void {
   }
   scope['ArrayBuffer'] = counted(NativeBuffer, 1);
 
+  const joined = (parts: readonly Uint8Array[], length: number): Uint8Array<ArrayBuffer> => {
+    const Bytes = scope['Uint8Array'] as Uint8ArrayConstructor;
+    const all = new Bytes(length);
+    let at = 0;
+    for (const part of parts) {
+      all.set(part, at);
+      at += part.byteLength;
+    }
+    for (const { buffer } of parts) {
+      budget.release(buffer);
+      // Gives the memory back at once, where the browser can.
+      (buffer as Emptied).transfer?.(0);
+    }
+    return all;
+  };
+
   type Unpacker = new (format: string) => {
     readable: ReadableStream<Uint8Array>;
     writable: WritableStream;
@@ -275,6 +346,7 @@ export function limitArrays(scope: Scope, budget: ArrayBudget): void {
       constructor(format: string) {
         const native = new Native(format);
         const feed = native.writable.getWriter();
+        const parts: Uint8Array[] = [];
         let soFar = 0;
         // Fed a little at a time, and no faster than the result is taken: given all
         // of the data at once, the browser unpacks all of it before anyone can count.
@@ -288,13 +360,18 @@ export function limitArrays(scope: Scope, budget: ArrayBudget): void {
           close: () => feed.close(),
           abort: (reason) => feed.abort(reason),
         });
-        // The reader is only handed the next piece once this one has been counted.
+        // The next piece is only taken once this one has been counted. The reader gets
+        // all of them as one: pdf.js would join them itself, and nobody would know that
+        // the pieces are not needed after that.
         this.readable = native.readable.pipeThrough(
           new TransformStream<Uint8Array, Uint8Array>({
-            transform(piece, controller) {
+            transform(piece) {
               soFar += piece.byteLength;
               budget.unpacked(piece, soFar);
-              controller.enqueue(piece);
+              parts.push(piece);
+            },
+            flush(controller) {
+              controller.enqueue(parts.length === 1 ? parts[0]! : joined(parts, soFar));
             },
           }),
         );

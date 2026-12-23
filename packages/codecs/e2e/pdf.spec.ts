@@ -586,6 +586,53 @@ const scan = ([width, height]: readonly [number, number], bits: 1 | 8) =>
     node.addContentStream(context.register(context.stream('q 612 0 0 792 0 0 cm /Scan Do Q')));
   });
 
+/** Rows stored as differences to the row above, as PNG does and most programs that write PDFs. */
+const byRows = (width: number, height: number, shade: number) => {
+  const row = Buffer.alloc(1 + width * 3);
+  row[0] = 2;
+  const first = Buffer.alloc(row.length, shade);
+  first[0] = 2;
+  return {
+    data: Buffer.concat([first, ...Array.from({ length: height - 1 }, () => row)]),
+    dictionary: {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: width,
+      Height: height,
+      BitsPerComponent: 8,
+      ColorSpace: 'DeviceRGB',
+      DecodeParms: { Predictor: 15, Colors: 3, BitsPerComponent: 8, Columns: width },
+    },
+  };
+};
+
+test('pictures packed the way PNG does it open in every browser', async ({ codecs }) => {
+  test.slow();
+  const pages = {
+    'a color scan at 600 dots an inch': [1, 5100, 6600],
+    'the same in strips': [20, 5100, 330],
+    'six photos': [6, 4032, 3024],
+    'many smaller ones': [24, 2016, 1512],
+  } as const;
+  for (const [what, [count, width, height]] of Object.entries(pages)) {
+    const data = await sample(1, (document) => {
+      const { context } = document;
+      const { node } = document.getPage(0);
+      for (let k = 0; k < count; k++) {
+        const { data, dictionary } = byRows(width, height, 60 + k);
+        node.setXObject(name(`P${k}`), context.register(context.flateStream(data, dictionary)));
+        const [x, y] = [36 + (k % 6) * 90, 36 + Math.floor(k / 6) * 70];
+        const draw = `q 80 0 0 60 ${x} ${y} cm /P${k} Do Q`;
+        node.addContentStream(context.register(context.stream(draw)));
+      }
+    });
+    const { bitmap, missingPictures } = await open(codecs, data);
+    expect(missingPictures, what).toBe(0);
+    // In the middle of the first one, at two pixels a point.
+    expect(bitmap.pixelAt(152, 1452), what).toBe(0xff3c3c3c);
+  }
+});
+
 test('a page scanned at 600 dots an inch opens', async ({ codecs }) => {
   test.slow();
   const sizes = { letter: [5100, 6600], a4: [4960, 7016], legal: [5100, 8400] } as const;

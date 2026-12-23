@@ -12,7 +12,7 @@ import {
 } from './pdfBudget.ts';
 
 const scope = globalThis as unknown as Record<string, unknown> & {
-  postMessage(message: PdfWorkerNote): void;
+  postMessage: (message: PdfWorkerNote) => void;
 };
 
 /** What this file tells pdf.ts. pdf.js ignores messages that are not its own. */
@@ -27,6 +27,12 @@ limitCollections(scope, budget);
 limitLists(Array.prototype, budget);
 // For the lines our patch adds to pdf.js.
 scope['pdfBudget'] = budget;
+// What is handed over is no longer here. The page counts it on its side (pdf.ts).
+const post = globalThis.postMessage as (message: unknown, handedOver: Transferable[]) => void;
+scope.postMessage = (message: unknown, handedOver?: Transferable[] | null) => {
+  for (const one of handedOver ?? []) budget.release(one);
+  post.call(globalThis, message, handedOver ?? []);
+};
 
 // pdf.js starts listening as it loads. Nothing is sent to it before "ready".
 // This is the readable build of the library, the one the patch is for.
