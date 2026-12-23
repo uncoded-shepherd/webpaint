@@ -55,6 +55,8 @@ const isNarrow = (): boolean => !matchMedia('(min-width: 721px)').matches;
 
 export function Menu({ label, items, takesFocus, onClose, onSide }: MenuProps): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
+  /** What pressed a title last: on an iPhone the click after a tap can call itself a mouse's. */
+  const pressedBy = useRef('');
   const [submenus, setSubmenus] = useState<readonly OpenSubmenu[]>([]);
   const show = (label: string, byKey: boolean): void => {
     setSubmenus([{ label, byKey }]);
@@ -153,8 +155,11 @@ export function Menu({ label, items, takesFocus, onClose, onSide }: MenuProps): 
               data-submenu={item.label}
               aria-haspopup="menu"
               aria-expanded={isOpen}
+              onPointerDown={(event) => {
+                pressedBy.current = event.pointerType;
+              }}
               onClick={(event) => {
-                const { pointerType } = event.nativeEvent as globalThis.PointerEvent;
+                const pointerType = event.detail > 0 ? pressedBy.current : '';
                 if (pointerType === 'mouse' && isNarrow()) {
                   // The others stay as they are, or this title would jump away from
                   // under the pointer as one above it closes.

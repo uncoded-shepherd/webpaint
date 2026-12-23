@@ -50,6 +50,8 @@ export function MenuBar() {
   const editor = useEditor();
   const [open, setOpen] = useState<{ label: string; byKey: boolean } | null>(null);
   const bar = useRef<HTMLDivElement>(null);
+  /** What pressed a title last: on an iPhone the click after a tap can call itself a mouse's. */
+  const pressedBy = useRef('');
 
   useEffect(() => {
     if (!open) return;
@@ -108,13 +110,13 @@ export function MenuBar() {
         aria-expanded={open?.label === label}
         aria-label={label}
         onPointerDown={(event) => {
+          pressedBy.current = event.pointerType;
           if (event.button !== 0 || event.pointerType !== 'mouse') return;
           setOpen(open?.label === label ? null : { label, byKey: false });
         }}
         onClick={(event) => {
           // A mouse was served on the press already.
-          const { pointerType } = event.nativeEvent as unknown as PointerEvent;
-          if (event.detail > 0 && pointerType === 'mouse') return;
+          if (event.detail > 0 && pressedBy.current === 'mouse') return;
           setOpen(open?.label === label ? null : { label, byKey: event.detail === 0 });
         }}
         onPointerEnter={(event) => {

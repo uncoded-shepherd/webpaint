@@ -347,3 +347,48 @@ test.describe('In a narrow window', () => {
     await expect(page.getByRole('menu', { name: 'View', exact: true })).toBeVisible();
   });
 });
+
+test.describe('By touch', () => {
+  test.use({ viewport: { width: 390, height: 780 }, hasTouch: true });
+
+  for (const kind of ['touch', 'mouse']) {
+    test(`A tap opens the menu and what is in it, also when its click says ${kind}`, async ({
+      app,
+    }) => {
+      const { page } = app;
+      // An iPhone sends a finger's press, and then a click that can say "mouse".
+      const tap = (locator: ReturnType<typeof page.locator>) =>
+        locator.evaluate((element, clickKind) => {
+          const common = { bubbles: true, cancelable: true, isPrimary: true, pointerId: 7 };
+          for (const type of ['pointerover', 'pointerenter', 'pointerdown', 'pointerup']) {
+            element.dispatchEvent(
+              new PointerEvent(type, { ...common, pointerType: 'touch', button: 0 }),
+            );
+          }
+          element.dispatchEvent(
+            new PointerEvent('click', { ...common, pointerType: clickKind, detail: 1 }),
+          );
+        }, kind);
+      const button = page.getByRole('menuitem', { name: 'Menu', exact: true });
+      const view = page.locator('[data-submenu="View"]');
+      const inView = page.getByRole('menu', { name: 'View', exact: true });
+      await tap(button);
+      await expect(view).toBeVisible();
+      await tap(view);
+      await expect(inView).toBeVisible();
+      await tap(view);
+      await expect(inView).toBeHidden();
+      await tap(button);
+      await expect(view).toBeHidden();
+    });
+  }
+
+  test('A real tap runs a command from the menu', async ({ app }) => {
+    const { page } = app;
+    await page.getByRole('menuitem', { name: 'Menu', exact: true }).tap();
+    await page.locator('[data-submenu="View"]').tap();
+    await page.getByRole('menuitem', { name: /^Actual size/ }).tap();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    expect(await app.zoom()).toBe(1);
+  });
+});
