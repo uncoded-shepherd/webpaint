@@ -284,8 +284,7 @@ export class PointerInput {
   private readonly onUp = (event: PointerEvent): void => {
     this.touches.delete(event.pointerId);
     if (this.mode.kind === 'pinch') {
-      // One finger left on the glass does not start to draw.
-      if (this.touches.size === 0) this.mode = IDLE;
+      this.liftFromPinch();
       return;
     }
     if (event.pointerId !== this.activePointer) return;
@@ -316,7 +315,8 @@ export class PointerInput {
   /** The browser took the pointer away: keep what was drawn, as if it had been released. */
   private readonly onCancel = (event: PointerEvent): void => {
     this.touches.delete(event.pointerId);
-    if (event.pointerId === this.activePointer) this.finishPress();
+    if (this.mode.kind === 'pinch') this.liftFromPinch();
+    else if (event.pointerId === this.activePointer) this.finishPress();
   };
 
   /** Keep what was drawn. The button may still be down, but means nothing any more. */
@@ -470,7 +470,16 @@ export class PointerInput {
     this.activePointer = -1;
     this.mode = { kind: 'pinch', ...this.pinch() };
   }
+  /** Fingers seldom leave the glass together. */
+  private liftFromPinch(): void {
+    // One finger left on the glass does not start to draw.
+    if (this.touches.size === 0) this.mode = IDLE;
+    // Two that are left go on from where they are now.
+    else if (this.touches.size > 1) this.mode = { kind: 'pinch', ...this.pinch() };
+  }
   private movePinch(mode: { x: number; y: number; distance: number }): void {
+    // One finger has no distance to another, and that is not a zoom to nothing.
+    if (this.touches.size < 2) return;
     const next = this.pinch();
     this.view.panBy(next.x - mode.x, next.y - mode.y);
     if (mode.distance > 0) this.view.zoomBy(next.distance / mode.distance, next.x, next.y);

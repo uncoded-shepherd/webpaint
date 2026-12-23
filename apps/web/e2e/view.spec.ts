@@ -167,3 +167,50 @@ test('The scroll bars move the view', async ({ app }) => {
   await app.page.mouse.up();
   expect((await app.where(at)).x).toBeLessThan(before.x - 60);
 });
+
+test('A pinch ends where it is when one finger leaves first', async ({ app }) => {
+  await app.press('p');
+  await app.press('ControlOrMeta+0');
+  const at = await app.where({ x: 640, y: 400 });
+  type Touch = readonly [type: 'down' | 'move' | 'up' | 'cancel', id: number, dx: number];
+  const touch = (...steps: readonly Touch[]) =>
+    app.canvas.evaluate(
+      (host, { steps, at }) => {
+        for (const [type, pointerId, dx] of steps) {
+          host.dispatchEvent(
+            new PointerEvent(`pointer${type}`, {
+              pointerId,
+              pointerType: 'touch',
+              isPrimary: pointerId === 11,
+              clientX: at.x + dx,
+              clientY: at.y,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        }
+      },
+      { steps, at },
+    );
+
+  await touch(['down', 11, -50], ['down', 12, 50], ['move', 11, -100], ['move', 12, 100]);
+  expect(await app.zoom()).toBeCloseTo(2);
+  const middle = await app.where({ x: 640, y: 400 });
+  await touch(['up', 11, -100], ['move', 12, 90], ['move', 12, 60]);
+  expect(await app.zoom(), 'the finger that is left does not zoom').toBeCloseTo(2);
+  expect(await app.where({ x: 640, y: 400 }), 'nor move the picture').toEqual(middle);
+  // The other one comes back: a new pinch from here.
+  await touch(['down', 11, -60], ['move', 11, -30], ['move', 12, 30]);
+  expect(await app.zoom()).toBeCloseTo(1);
+
+  // A third finger that leaves does not make the two others jump.
+  await touch(['down', 13, 200], ['up', 11, -30], ['move', 12, 31]);
+  expect(await app.zoom()).toBeGreaterThan(0.9);
+  expect(await app.zoom()).toBeLessThan(1.1);
+  expect(await app.undoDepth(), 'a pinch draws nothing').toBe(0);
+
+  // The system takes both fingers away. The next one draws again.
+  await touch(['cancel', 12, 31], ['cancel', 13, 200]);
+  await touch(['down', 14, 0], ['move', 14, 20], ['up', 14, 20]);
+  expect(await app.undoDepth()).toBe(1);
+});
