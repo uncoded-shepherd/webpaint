@@ -318,13 +318,15 @@ test.describe('After one visit', () => {
     site,
     mayFail,
   }) => {
+    test.slow();
     mayFail.now = true;
     const encoder = fileNamed('one', /avif_enc.*wasm$/);
     let cuts = 0;
     // Both tries of the first round.
     await site.serve('one', (path) => path === `/${encoder}` && ++cuts <= 2);
     await open(page, site.url);
-    await expect.poll(() => cuts, { timeout: 20_000 }).toBe(2);
+    // It is among the last of 200 files, which takes a busy computer 20 seconds.
+    await expect.poll(() => cuts, { timeout: 60_000 }).toBe(2);
     await page.waitForTimeout(1000);
     const [files] = Object.values(await kept(page));
     expect(Object.keys(files!)).not.toContain(encoder);
