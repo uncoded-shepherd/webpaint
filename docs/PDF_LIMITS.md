@@ -32,13 +32,14 @@ In the drawing half (`packages/codecs/src/pdfSteps.ts` and `pdf.ts`):
 
 - **Steps**: 5 million, counted before a command list is drawn, with what it draws inside.
 - **List bytes**: 256 MB for the lists, paths and fonts of a page. Its pictures have
-  320 MB of their own, and 275 MB in Safari.
+  320 MB of their own, and 288 MB in Safari.
 - **Canvases**: four times the largest canvas for all helper canvases held at once.
 - **Cost of one step** (`pdfDrawing.ts`): 5 s. A step that has begun cannot be stopped,
   and ending the worker in the middle of one can take the whole tab along in Safari. So
   the cost of a mesh, a fill, a clip or a line is worked out from its size before it is
-  drawn. The numbers are those of the worst drawing of each kind, measured in three
-  browsers; the last column of the second table has them.
+  drawn. The numbers are those of bad drawings of each kind, measured in three
+  browsers; the last column of the second table has them. They are an estimate: a step
+  that is let through can still take up to the 45 s stop (see "Still open").
 
 In both halves:
 
@@ -254,3 +255,37 @@ listed either.
 | 14881 | `OptionalContentConfig.isVisible` | the same | the same | nothing is drawn |
 | 14845 | `OptionalContentConfig.#evaluateVisibilityExpression` | the same | the same | nothing is drawn |
 | 15065 | `PagesMapper.#ensureInit` | pages | 10,000 | nothing is drawn |
+
+## Still open
+
+None of these loses work: it is kept before a file is read. The times and sizes are from
+the Linux builds of the three browsers that the tests use, not from Safari itself.
+
+### Two very large pictures on one page take almost 2 GB in WebKit
+
+Two color pictures of 33 megapixels each fit the sum for a page, and the largest process
+gets to 1.7 to 1.9 GB. Six photos of 12 megapixels get to 1.6 GB, so a lower sum would
+refuse ordinary pages first. Two changes would help, in trials best together:
+
+- Decode one picture after the other. The worker half starts the next before the last is
+  done: `PDFImage.buildImage` needs an `await` in our patch. Six photos then took 1.3 GB.
+- Halve `canvasMaxAreaInBytes` in WebKit, so that pdf.js makes large pictures smaller in
+  its worker. The two pictures were then refused at 0.6 GB, or at 1.1 to 1.3 GB with both
+  changes, and single ones of 33 megapixels still opened.
+
+To do first: compare how sharp large pages are with the smaller area.
+
+### The cost of a step can be far too low
+
+A line 600 points wide of 10,000 short pieces in one place is estimated at just under 5 s.
+It took 4 s in Chromium and 30 s in Firefox, and WebKit was stopped after 42 s. The
+estimate can be about eight times too low, and differs by browser and computer. To do:
+numbers for each browser, or a lower limit for lines that are wide and crowded, without
+refusing maps and plans.
+
+### Many small shapes in one fill are slow in Chromium
+
+50,000 small closed squares filled in one step took 12 to 19 s there, and 100,000 were
+stopped at 45 s. WebKit and Firefox need less than 3 s. The app itself stays quick
+meanwhile. To do: find what Chromium does with them, and count it, or draw such an area in
+parts. Parts must not change what overlapping shapes look like.

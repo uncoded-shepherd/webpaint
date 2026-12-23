@@ -519,19 +519,19 @@ test('a table sized by its own numbers is refused, not filled', async ({ codecs 
   expect((await open(codecs, await sample(1))).pageCount).toBe(1);
 });
 
-/** A page of photos, each one different, 12 megapixels and 36 MB unpacked. */
+/** A page of photos, each one different, as large as a phone's: 36 MB unpacked. */
 const photos = (count: number) =>
   sample(1, (document) => {
     const { context } = document;
     const page = document.getPage(0);
     // Black, so that the count below sees nothing but the photos.
     for (let k = 0; k < count; k++) {
-      const pixels = Buffer.alloc(4000 * 3000 * 3, 40 + k);
+      const pixels = Buffer.alloc(4032 * 3024 * 3, 40 + k);
       const photo = context.flateStream(pixels, {
         Type: 'XObject',
         Subtype: 'Image',
-        Width: 4000,
-        Height: 3000,
+        Width: 4032,
+        Height: 3024,
         ColorSpace: 'DeviceRGB',
         BitsPerComponent: 8,
       });

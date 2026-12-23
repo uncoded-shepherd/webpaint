@@ -7,8 +7,9 @@
 // Safari can lose the whole tab over that, with the work of the user in it.
 //
 // So what a step costs is worked out from its sizes before it is drawn, and one that is
-// too much is refused. The numbers were measured in three browsers. They are for the
-// worst drawing of each kind, so most cost less.
+// too much is refused. The numbers were measured in three browsers, for bad drawings of
+// each kind, so most cost less. They are an estimate all the same: a step that is let
+// through can still take up to the 45 s stop from outside (docs/PDF_LIMITS.md).
 
 /** What the worst of each kind takes, in nanoseconds. */
 const COST = {
@@ -45,8 +46,8 @@ const COST = {
 } as const;
 
 /**
- * The most one step may cost. Far above the largest map or plan, and far enough below
- * the time that is left between the end from inside and the end from outside (pdf.ts).
+ * The most one step may cost. Far above the largest map or plan, and below the time
+ * that is left between the end from inside and the end from outside (pdf.ts).
  */
 export const MAXIMUM_STEP_MS = 5000;
 /** Outlines up to this size cannot come near it, on any canvas. */
