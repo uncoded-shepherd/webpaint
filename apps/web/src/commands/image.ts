@@ -1,5 +1,6 @@
-import type { Bitmap, PixelPoint, PixelSize, Scaling } from '@app/engine';
+import type { PixelPoint, PixelSize, Scaling } from '@app/engine';
 import {
+  Bitmap,
   flippedHorizontally,
   flippedVertically,
   resizedCanvas,
@@ -26,7 +27,16 @@ function transform(
 export const resizeImage = (ctx: CommandContext, size: PixelSize, scaling: Scaling): void => {
   transform(ctx, 'Image size', (picture) => scaled(picture, size, scaling));
 };
+/** From the dialog and from the handles beside the picture. */
 export const resizeCanvas = (ctx: CommandContext, size: PixelSize): void => {
+  // Refused before anything is landed: the handles can ask for more than a picture may have.
+  if (!Bitmap.isSizeSupported(size.width, size.height)) {
+    ctx.actions.dialogs.report(
+      'The picture would be too large.',
+      'A picture has about 33 million pixels at most. Choose a smaller size.',
+    );
+    return;
+  }
   const { background } = ctx.store.engine.colours;
   transform(ctx, 'Canvas size', (picture) => resizedCanvas(picture, size, background));
 };

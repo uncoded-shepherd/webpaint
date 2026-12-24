@@ -65,6 +65,17 @@ export const viewCommands: readonly Command[] = [
     },
   },
   {
+    id: 'view.canvasHandles',
+    label: 'Canvas handles',
+    group: 'view',
+    section: 2,
+    isChecked: (state) => state.showsCanvasHandles,
+    isEnabled: () => true,
+    run: ({ store }) => {
+      store.setShowsCanvasHandles(!store.getState().showsCanvasHandles);
+    },
+  },
+  {
     id: 'view.snap',
     label: 'Snap to grid',
     group: 'view',

@@ -24,6 +24,7 @@ const GESTURES: readonly (readonly [string, string])[] = [
   ['Pick a color', 'Alt and click'],
   ['Square, circle, straight', 'Shift while dragging'],
   ['Move the view', 'Space and drag'],
+  ['Canvas size', 'Drag the squares beside the picture, or Tab to them and use the arrow keys'],
   ['Zoom', 'Ctrl or ⌘ and scroll'],
   ['Move by 1 px', 'Arrow keys'],
   ['Let go of anything', 'Esc'],
