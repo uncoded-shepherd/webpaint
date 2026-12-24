@@ -298,6 +298,20 @@ Changing pages folds the current page back in and clears undo. A canvas that
 didn't come from a PDF is saved as one page at half a point per pixel, which
 opens again at the size of the canvas **[WEB]**.
 
+**[WEB] Export size:** for a PDF the Save dialog shows what the file comes to as it
+is, and lets it be made smaller before it is saved: pictures as JPEG (Best, Good,
+Small, Smallest) or lossless, a lower resolution (200, 150 or 100 dpi), and gray or
+black and white. Each choice shows the real size of the whole file, written in a
+worker before anything is saved, with what it costs in plain words. "Fit under a
+size" (1, 2, 5, 10 MB or a number typed, 1 MB being 1,000,000 bytes) tries a fixed
+list of steps, resolution first, then JPEG quality, then color, and takes the first
+that fits or says it cannot and what the smallest is. A preview shows a part of the
+page at 100%, as it is and as it will be, and can be moved. Pictures on the other
+pages are made smaller too where that makes them smaller, and those of a kind that
+is not read are left as they are, which the panel says. The page sizes in points
+never change. JPEG and WebP show the real size of the file at the quality chosen,
+and can fit under a size as well; the other kinds show their real size.
+
 **[WEB] Crash recovery:** the current document autosaves to IndexedDB in the
 user's own browser every few seconds while it has unsaved changes, and is
 offered for restore on the next visit. This is recovery, not saving. It stays in

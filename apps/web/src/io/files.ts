@@ -1,4 +1,4 @@
-import type { PdfSource } from '@app/codecs';
+import type { PdfPaper, PdfSource } from '@app/codecs';
 import { CodecError, resampledPdf } from '@app/codecs';
 import type { PaintColour } from '@app/engine';
 import {
@@ -152,7 +152,7 @@ export class Files implements FileActions {
   }
 
   /** Downloads the document, as the kind of file that was chosen. */
-  async save({ kind, name, scale, quality, paper }: SaveRequest): Promise<void> {
+  async save({ kind, name, scale, quality, paper, compression }: SaveRequest): Promise<void> {
     const { store, dialogs } = this.options;
     if (!this.options.land()) return;
     const { engine } = store;
@@ -175,15 +175,17 @@ export class Files implements FileActions {
         ]);
         blob = blobOf(bytes, mimeType);
       } else {
-        const image = scale === 1 ? picture : scaleBy(picture, scale);
+        const image = scaledPicture(picture, scale);
         if (!image) {
           dialogs.report('The picture would be too large.', 'Choose a smaller scale.');
           return;
         }
         if (kind === 'pdf') {
-          const page = pdf ? resampledPdf(pdf, scale) : undefined;
-          const sheet = paper && { ...paper, pixelsPerPoint: paper.pixelsPerPoint * scale };
-          blob = blobOf(await codecs.writePdf([image, page, sheet]), mimeType);
+          const page = pdfPage(pdf, paper, scale);
+          blob = blobOf(
+            await codecs.writePdf([image, page.source, page.sheet, compression]),
+            mimeType,
+          );
         } else {
           const matte = engine.colours.background;
           blob = await codecs.encodeImage([image, kind, { quality, matte }]);
@@ -440,6 +442,25 @@ export function scaledSize(
 const scaleBy = (picture: Bitmap, scale: number): Bitmap | null =>
   // Enlarging by whole steps keeps hard pixels hard.
   scaled(picture, scaledSize(picture, scale), Number.isInteger(scale) ? 'nearest' : 'smooth');
+
+/** The picture as it goes into the file at this scale, or `null` when too large. */
+export const scaledPicture = (picture: Bitmap, scale: number): Bitmap | null =>
+  scale === 1 ? picture : scaleBy(picture, scale);
+
+/**
+ * The page a PDF is written on at this scale. The Save dialog's sizes are measured with
+ * the same arguments the save writes with, so that the number it shows is the file's.
+ */
+export function pdfPage(
+  pdf: PdfSource | null,
+  paper: PdfPaper | undefined,
+  scale: number,
+): { source: PdfSource | undefined; sheet: PdfPaper | undefined } {
+  return {
+    source: pdf ? resampledPdf(pdf, scale) : undefined,
+    sheet: paper && { ...paper, pixelsPerPoint: paper.pixelsPerPoint * scale },
+  };
+}
 
 export function pictureCanvas(picture: Bitmap): HTMLCanvasElement {
   const canvas = document.createElement('canvas');

@@ -29,6 +29,7 @@ What was decided, and why.
 | Base images | Debian/Ubuntu-based (glibc, not musl/Alpine) build stages; a `FROM scratch` runtime with no shell; nothing from Google or Microsoft registries (the official `golang` images are allowed) | Few suppliers to trust, and nothing in the running image to patch. |
 | Text | Own layout engine + hidden textarea input | Guarantees the edited and committed text wrap identically (ARCHITECTURE §7). |
 | Hot paths | TS first. A WASM module (Rust or TinyGo) only if a profile proves it necessary | |
+| PDF export size | No new dependency: JPEG from the browser's own encoder (`OffscreenCanvas.convertToBlob`), lossless, gray and 1-bit pictures with fflate, all written by pdf-lib in the codec worker | A size is only shown once that file has been written whole, so the number is the file's own. The browser's JPEG differs a little between engines, so sizes do too. A gray JPEG keeps three channels, as the canvas writes them. |
 
 ## Allowed runtime dependencies
 

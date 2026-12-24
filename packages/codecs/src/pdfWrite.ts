@@ -15,6 +15,16 @@ import type { Bytes } from './bytes.ts';
 import { ascii, concatBytes, deflate } from './bytes.ts';
 import { CodecError } from './errors.ts';
 import type { PaperLayout, PdfPaper } from './paper.ts';
+import type { PdfCompression } from './pdfCompression.ts';
+import { isStraight } from './pdfCompression.ts';
+import {
+  cappedAt,
+  codePicture,
+  codingEntries,
+  dpiOf,
+  shownOf,
+  shrinkPictures,
+} from './pdfShrink.ts';
 import { layOnPaper } from './paper.ts';
 import type { PdfSource } from './pdf.ts';
 import { PDF_RENDER_SCALE } from './pdf.ts';
@@ -40,16 +50,48 @@ function onPaper(bitmap: Bitmap, paper: PdfPaper): Sheet {
   return { bitmap: cropped(bitmap, part)!, size: paper, box };
 }
 
+/** What was written, and what the panel that shows the size wants to know of it. */
+export interface PdfWritten {
+  readonly bytes: Uint8Array;
+  /** The sharpest picture in the file, in dots per inch. */
+  readonly highestDpi: number;
+  /** Pictures on the other pages that were coded again. */
+  readonly recoded: number;
+  /** Pictures on the other pages that could not be read, and are as they were. */
+  readonly leftAsIs: number;
+  /** The edited page's picture as a reader will show it, when asked for. */
+  readonly preview?: Bitmap;
+}
+
+export interface BuildOptions {
+  /** Pages done of all of them, as the work goes on. */
+  readonly report?: (done: number, total: number) => void;
+  readonly wantsPreview?: boolean;
+}
+
+/** What the edited page's picture came out as. */
+interface Made {
+  dpi: number;
+  preview?: Bitmap;
+  image?: PDFRef;
+}
+
 export async function buildPdf(
   bitmap: Bitmap,
   source?: PdfSource,
   paper?: PdfPaper,
-): Promise<Uint8Array> {
+  compression?: PdfCompression,
+  { report, wantsPreview = false }: BuildOptions = {},
+): Promise<PdfWritten> {
   let document: PDFDocument;
+  const made: Made = { dpi: 0 };
+  const picture: Picturing = { compression, wantsPreview, made };
+  let others: PDFDict[] = [];
   if (source) {
     document = await load(source.data);
     const sheet = paper ? onPaper(bitmap, paper) : { bitmap, size: pageSize(bitmap, source) };
-    await replacePage(document, sheet, source);
+    const leaves = await replacePage(document, sheet, source, picture);
+    others = leaves.filter((_, index) => index !== source.pageIndex).map(({ dict }) => dict);
   } else {
     document = await PDFDocument.create({ updateMetadata: false });
     // Opened again it is drawn at this scale, and has to come out at its own size. A
@@ -59,11 +101,31 @@ export async function buildPdf(
       ? onPaper(bitmap, paper)
       : { bitmap, size: { width: points(bitmap.width), height: points(bitmap.height) } };
     const { ref, node } = document.addPage();
-    const page = await picturePage(document.context, sheet, node.get(name('Parent')));
+    const page = await picturePage(document.context, sheet, node.get(name('Parent')), picture);
     document.context.assign(ref, page);
   }
+  const total = others.length + 1;
+  report?.(1, total);
+  const skip = new Set(made.image ? [made.image] : []);
+  const count = await shrinkPictures(document.context, others, skip, compression, (done) =>
+    report?.(done + 1, total),
+  );
   dropUnreachable(document.context);
-  return document.save({ addDefaultPage: false, updateFieldAppearances: false });
+  const bytes = await document.save({ addDefaultPage: false, updateFieldAppearances: false });
+  return {
+    bytes,
+    highestDpi: Math.max(made.dpi, count.highestDpi),
+    recoded: count.recoded,
+    leftAsIs: count.leftAsIs,
+    ...(made.preview ? { preview: made.preview } : {}),
+  };
+}
+
+/** How the edited page's picture is to be coded, and where to say what it came out as. */
+interface Picturing {
+  readonly compression: PdfCompression | undefined;
+  readonly wantsPreview: boolean;
+  readonly made: Made;
 }
 
 async function load(data: Uint8Array): Promise<PDFDocument> {
@@ -82,7 +144,12 @@ async function load(data: Uint8Array): Promise<PDFDocument> {
   return document;
 }
 
-async function replacePage(document: PDFDocument, sheet: Sheet, source: PdfSource): Promise<void> {
+async function replacePage(
+  document: PDFDocument,
+  sheet: Sheet,
+  source: PdfSource,
+  picture: Picturing,
+): Promise<Leaf[]> {
   const { context, catalog } = document;
   const leaves = pageLeaves(context, catalog.get(name('Pages')));
   const leaf = leaves[source.pageIndex];
@@ -95,7 +162,7 @@ async function replacePage(document: PDFDocument, sheet: Sheet, source: PdfSourc
     );
   }
 
-  const page = await picturePage(context, sheet, leaf.parent);
+  const page = await picturePage(context, sheet, leaf.parent, picture);
   const shared = leaves.filter(({ ref }) => ref && ref === leaf.ref).length > 1;
   if (leaf.ref && !shared) context.assign(leaf.ref, page);
   else leaf.kids.set(leaf.position, context.register(page));
@@ -107,6 +174,7 @@ async function replacePage(document: PDFDocument, sheet: Sheet, source: PdfSourc
   catalog.delete(name('MarkInfo'));
   // A signature or a usage lock on the old file does not hold for this one.
   catalog.delete(name('Perms'));
+  return leaves;
 }
 
 function pageSize(bitmap: Bitmap, { pageSize: size, renderScale }: PdfSource) {
@@ -122,9 +190,11 @@ async function picturePage(
   context: PDFContext,
   { bitmap, size, box = { x: 0, y: 0, ...size } }: Sheet,
   parent: PDFObject | undefined,
+  picture: Picturing,
 ): Promise<PDFDict> {
   const { width, height } = size;
-  const image = context.register(await pictureObject(context, bitmap));
+  const image = context.register(await pictureObject(context, bitmap, box.width, picture));
+  picture.made.image = image;
   const contents = PDFRawStream.of(
     context.obj({}),
     ascii(`q ${box.width} 0 0 ${box.height} ${box.x} ${box.y} cm /Art Do Q\n`),
@@ -141,7 +211,24 @@ async function picturePage(
   return page;
 }
 
-async function pictureObject(context: PDFContext, bitmap: Bitmap): Promise<PDFRawStream> {
+async function pictureObject(
+  context: PDFContext,
+  bitmap: Bitmap,
+  drawnWidth: number,
+  { compression, wantsPreview, made }: Picturing,
+): Promise<PDFRawStream> {
+  const dpi = dpiOf(bitmap.width, drawnWidth);
+  made.dpi = dpi;
+  if (compression && !isStraight(compression)) {
+    const smaller = cappedAt(bitmap, dpi, compression.dpi);
+    const coded = await codePicture(smaller, compression);
+    const dict = codingEntries(context, coded);
+    if (!smaller.isOpaque(smaller.bounds))
+      dict.set(name('SMask'), await softMask(context, smaller));
+    if (wantsPreview) made.preview = await shownOf(coded, smaller);
+    return PDFRawStream.of(dict, coded.bytes);
+  }
+  if (wantsPreview) made.preview = bitmap;
   const { width, height } = bitmap;
   const picture = {
     Type: 'XObject',
@@ -167,6 +254,20 @@ async function pictureObject(context: PDFContext, bitmap: Bitmap): Promise<PDFRa
     );
   }
   return PDFRawStream.of(dict, concatBytes(await deflate(filteredRows(bitmap, 3))));
+}
+
+async function softMask(context: PDFContext, bitmap: Bitmap): Promise<PDFRef> {
+  const { width, height } = bitmap;
+  const dict = context.obj({
+    Type: 'XObject',
+    Subtype: 'Image',
+    Width: width,
+    Height: height,
+    BitsPerComponent: 8,
+    Filter: 'FlateDecode',
+    ColorSpace: 'DeviceGray',
+  });
+  return context.register(PDFRawStream.of(dict, concatBytes(await deflate(alphaRows(bitmap)))));
 }
 
 function* alphaRows({ words }: Bitmap): Generator<Bytes> {

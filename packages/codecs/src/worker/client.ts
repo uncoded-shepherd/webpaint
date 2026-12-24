@@ -6,6 +6,8 @@ import { pack, unpack } from './wire.ts';
 export interface CallOptions {
   /** Aborting ends the work at once, not at the next pause. */
   readonly signal?: AbortSignal;
+  /** Called as a long call goes on, for the calls that say how far they are. */
+  readonly onProgress?: (done: number, total: number) => void;
 }
 
 type Call<F> = F extends (...args: infer A) => infer R
@@ -29,6 +31,7 @@ interface Job {
   readonly call: string;
   readonly args: readonly unknown[];
   readonly signal: AbortSignal | undefined;
+  readonly onProgress: ((done: number, total: number) => void) | undefined;
   resolve(value: unknown): void;
   reject(error: unknown): void;
 }
@@ -38,6 +41,7 @@ const CALLS = [
   'encodeImage',
   'openPdf',
   'writePdf',
+  'measurePdf',
   'readDocument',
   'writeDocument',
   'probeCapabilities',
@@ -101,6 +105,13 @@ export function createCodecClient(options: ClientOptions = {}): CodecClient {
       worker ??= startWorker();
       worker.onmessage = ({ data }: MessageEvent<Reply>) => {
         if (data.id !== id) return;
+        if ('progress' in data) {
+          // Work that moves on has not hung: the time it may take starts again.
+          clearTimeout(timer);
+          timer = endAfter(deadline, 'This is taking too long, so it was stopped.');
+          job.onProgress?.(...data.progress);
+          return;
+        }
         if ('within' in data) {
           clearTimeout(timer);
           timer = endAfter(Math.min(data.within, deadline), data.message);
@@ -126,9 +137,9 @@ export function createCodecClient(options: ClientOptions = {}): CodecClient {
 
   const invoke =
     (call: string) =>
-    (args: readonly unknown[], { signal }: CallOptions = {}): Promise<unknown> =>
+    (args: readonly unknown[], { signal, onProgress }: CallOptions = {}): Promise<unknown> =>
       new Promise((resolve, reject) => {
-        waiting.push({ call, args, signal, resolve, reject });
+        waiting.push({ call, args, signal, onProgress, resolve, reject });
         runNext();
       });
 

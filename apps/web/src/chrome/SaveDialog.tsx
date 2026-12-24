@@ -1,17 +1,25 @@
-import type { ExportFormat } from '@app/codecs';
-import { FORMAT_INFO, PDF_RENDER_SCALE, iconSide } from '@app/codecs';
+import type { ExportFormat, PdfCompression } from '@app/codecs';
+import {
+  FORMAT_INFO,
+  PDF_RENDER_SCALE,
+  STRAIGHT,
+  fitUnder,
+  iconSide,
+  sizeInWords,
+} from '@app/codecs';
 import { Bitmap, colourToHex, scaled } from '@app/engine';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { commandById } from '../commands/commands.ts';
 import { commandForKey } from '../commands/shortcuts.ts';
 import { useEditor } from '../editor.ts';
 import { codecs } from '../io/codecs.ts';
-import { pictureCanvas, scaledSize } from '../io/files.ts';
+import { pdfPage, pictureCanvas, scaledPicture, scaledSize } from '../io/files.ts';
 import { SAME_PAGE, lastPage, paperOf, rememberPage } from '../io/paper.ts';
 import type { SaveKind } from '../io/saveKinds.ts';
 import { KIND_INFO, MAIN_KINDS, MORE_KINDS, splitName } from '../io/saveKinds.ts';
 import { useAppState } from '../state/storeContext.ts';
 import { Choice, Slider, TOO_LARGE, wholeNumber } from './controls.tsx';
+import { FitUnder, PdfExportSize, usePdfSizer, usePictureSize } from './ExportSize.tsx';
 import { Modal } from './Modal.tsx';
 import { PageOptions } from './PageOptions.tsx';
 
@@ -58,7 +66,10 @@ export function SaveDialog({
   // A page that came out of a PDF goes back as it was, unless it is told otherwise.
   const [pageChoice, setPageChoice] = useState(() => (source ? SAME_PAGE : lastPage()));
   const [isSideways, setSideways] = useState(size.width > size.height);
-  const [{ hasClear, thumbnail }] = useState(() => lookAt(editor.store.engine.renderedCanvas()));
+  // The dialog has the keyboard and the pointer: the picture does not change under it.
+  const [rendered] = useState(() => editor.store.engine.renderedCanvas());
+  const [{ hasClear, thumbnail }] = useState(() => lookAt(rendered));
+  const [compression, setCompression] = useState<PdfCompression>(STRAIGHT);
   const background = useAppState((state) => state.colours.background);
   // What the encoder fills with is never see-through itself.
   const fill = colourToHex({ ...background, alpha: 1 });
@@ -110,12 +121,36 @@ export function SaveDialog({
   const typedPixels = typedSide ? wholeNumber(typedSide.text) : 1;
   const pixelsPerPoint = source?.renderScale ?? PDF_RENDER_SCALE;
   const { size: paperSize } = pageChoice;
-  const paper =
-    paperSize === 'same'
-      ? null
-      : paperOf({ ...pageChoice, size: paperSize }, isSideways, pixelsPerPoint);
+  const paper = useMemo(
+    () =>
+      pageChoice.size === 'same'
+        ? null
+        : paperOf({ ...pageChoice, size: pageChoice.size }, isSideways, pixelsPerPoint),
+    [pageChoice, isSideways, pixelsPerPoint],
+  );
   const isPageWrong = kind === 'pdf' && paperSize !== 'same' && !paper;
   const cannotSave = isTooLarge || typedPixels === 0 || isPageWrong;
+  const fileScale = format ? scale : 1;
+  // What the file is written from, so that the sizes shown are the file's own.
+  const sized = useMemo(
+    () => (isTooLarge ? null : scaledPicture(rendered, fileScale)),
+    [rendered, fileScale, isTooLarge],
+  );
+  const pdfInput = useMemo(
+    () =>
+      kind === 'pdf' && sized && !isPageWrong
+        ? { image: sized, ...pdfPage(source, paper ?? undefined, fileScale) }
+        : null,
+    [kind, sized, isPageWrong, source, paper, fileScale],
+  );
+  const pdfSizer = usePdfSizer(pdfInput);
+  const sizedKind = kind === 'png' || kind === 'jpeg' || kind === 'webp' ? kind : null;
+  const pictureSize = usePictureSize(
+    sizedKind && sized,
+    sizedKind,
+    background,
+    sizedKind === 'png' ? 1 : quality / 100,
+  );
   // More pixels make a page that came out of a PDF sharper, and a new one larger.
   const pageScale = (source ? 1 : scale) / pixelsPerPoint;
   const pixelField = (name: 'width' | 'height', label: string) => (
@@ -163,6 +198,7 @@ export function SaveDialog({
             scale: format ? scale : 1,
             quality: quality / 100,
             paper: (kind === 'pdf' && paper) || undefined,
+            ...(kind === 'pdf' ? { compression } : {}),
           });
         }}
       >
@@ -243,6 +279,14 @@ export function SaveDialog({
             onTurn={setSideways}
           />
         )}
+        {kind === 'pdf' && sized && (
+          <PdfExportSize
+            sizer={pdfSizer}
+            original={sized}
+            choice={compression}
+            onChange={setCompression}
+          />
+        )}
         {format && (
           <div className="save-options">
             <Fold label="Options" isOpen={showsOptions} onChange={setShowsOptions} />
@@ -257,6 +301,21 @@ export function SaveDialog({
                     step={5}
                     show={(value) => `${value}%`}
                     onChange={setQuality}
+                  />
+                )}
+                {format.supportsQuality && pictureSize.sizer && (
+                  <FitUnder
+                    disabled={false}
+                    onFit={async (target) => {
+                      const sizer = pictureSize.sizer!;
+                      const steps = Array.from({ length: 19 }, (_, i) => 100 - 5 * i);
+                      const fit = await fitUnder(target, steps, (q) => sizer.sizeFor(q / 100));
+                      const { choice, size } = fit.found ?? fit.smallest;
+                      setQuality(choice);
+                      return fit.found
+                        ? `Quality ${choice}%: ${sizeInWords(size)}.`
+                        : `It cannot get under ${sizeInWords(target)}. The smallest is ${sizeInWords(size)}, at ${choice}%.`;
+                    }}
                   />
                 )}
                 <Choice
@@ -292,6 +351,7 @@ export function SaveDialog({
         <footer>
           <span className="hint">
             {kind === 'ico' ? `${side} × ${side}` : `${width} × ${height}`} px
+            {pictureSize.text && <span className="size-number"> · {pictureSize.text}</span>}
           </span>
           <button type="button" className="button" onClick={onClose}>
             Cancel

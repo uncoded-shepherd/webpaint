@@ -5,6 +5,8 @@ import { CodecError } from './errors.ts';
 import { asCodecError, requireFileSize } from './limits.ts';
 import { createCanvas } from './native.ts';
 import type { PdfPaper } from './paper.ts';
+import type { PdfCompression } from './pdfCompression.ts';
+import type { BuildOptions, PdfWritten } from './pdfWrite.ts';
 import { PdfAssets } from './pdfAssets.ts';
 import { MAXIMUM_STEPS, isWebKit } from './pdfBudget.ts';
 import { DrawnSteps, heldBytes } from './pdfSteps.ts';
@@ -401,14 +403,53 @@ export async function writePdf(
   bitmap: Bitmap,
   source?: PdfSource,
   paper?: PdfPaper,
+  compression?: PdfCompression,
+  report?: (done: number, total: number) => void,
 ): Promise<Uint8Array> {
+  return (await written(bitmap, source, paper, compression, { ...(report ? { report } : {}) }))
+    .bytes;
+}
+
+/** What a PDF written this way would be, without the file: its size, and how it looks. */
+export interface PdfMeasure {
+  /** Bytes, exactly as `writePdf` with the same arguments writes them. */
+  readonly size: number;
+  readonly highestDpi: number;
+  readonly recoded: number;
+  readonly leftAsIs: number;
+  readonly preview?: Bitmap;
+}
+
+/** Write the PDF the way asked and say how large it is. The file itself stays in here. */
+export async function measurePdf(
+  bitmap: Bitmap,
+  source: PdfSource | undefined,
+  paper: PdfPaper | undefined,
+  compression: PdfCompression | undefined,
+  wantsPreview = false,
+  report?: (done: number, total: number) => void,
+): Promise<PdfMeasure> {
+  const { bytes, ...rest } = await written(bitmap, source, paper, compression, {
+    wantsPreview,
+    ...(report ? { report } : {}),
+  });
+  return { size: bytes.length, ...rest };
+}
+
+async function written(
+  bitmap: Bitmap,
+  source: PdfSource | undefined,
+  paper: PdfPaper | undefined,
+  compression: PdfCompression | undefined,
+  options: BuildOptions,
+): Promise<PdfWritten> {
   if (source) {
     requireFileSize(source.data.length);
     checkPdfStreams(source.data);
   }
   const { buildPdf } = await import('./pdfWrite.ts');
   try {
-    return await buildPdf(bitmap, source, paper);
+    return await buildPdf(bitmap, source, paper, compression, options);
   } catch (error) {
     if (error instanceof CodecError) throw error;
     throw new CodecError('encodeFailed', 'The page could not be written as PDF. Try PNG.', {
