@@ -306,7 +306,11 @@ class Crowd {
           part += ((1 - STRAIGHT) * (1 - cos)) / 2;
           const spike = 1 / Math.sqrt((1 + cos) / 2);
           if (spike > 1.5 && spike <= miterLimit) {
-            this.add(py - spike * reach, py + spike * reach, 0, 1, 1);
+            // The tip points away from the turn, and reaches only so far up or down.
+            const [ax, ay] = [dx / Math.hypot(dx, dy), dy / Math.hypot(dx, dy)];
+            const [bx, by] = [wx / Math.hypot(wx, wy), wy / Math.hypot(wx, wy)];
+            const tip = py + (spike * reach * (ay - by)) / (Math.hypot(ax - bx, ay - by) || 1);
+            this.add(Math.min(py, tip), Math.max(py, tip), 0, 1, 1);
           }
         }
         const [top, bottom] = [Math.min(py, y) - reach, Math.max(py, y) + reach];

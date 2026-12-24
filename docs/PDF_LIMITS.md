@@ -234,7 +234,7 @@ listed either.
 | 9983 | `CanvasGraphics.executeOperatorList` | commands drawn, those of a pattern or a glyph each time | 5 million **steps** (`DrawnSteps`) | that of the rows below; the clock is read between two steps |
 | 10933 | `CanvasGraphics.fill` | pieces of an outline, and how far they reach | list bytes | 0.7 µs a piece, and for each row an edge crosses 0.06 µs, or 0.8 µs with the even-odd rule; 7 ns for every two pieces that begin in one row; **5 s** at the most |
 | 12226 | `CanvasGraphics.consumePath` | the same as a clip | the same | the same |
-| 10902 | `CanvasGraphics.stroke` | the same as a line, and its dashes | the same | 4 µs a piece (0.15 µs for a hairline), 1 µs a dash, 5 µs a dash on a curve; for each row a piece or dash fills, as high as the line is wide, 0.04 to 1.6 µs by how many are in it; up to 7 ns, by how sharp the corners are, for every two that begin in one row; **5 s** at the most |
+| 10902 | `CanvasGraphics.stroke` | the same as a line, and its dashes | the same | 4 µs a piece (0.15 µs for a hairline), 1 µs a dash, 5 µs a dash on a curve; for each row a piece or dash fills, as high as the line is wide, 0.04 to 1.6 µs by how many are in it; up to 7 ns, by how sharp the corners are, for every two that begin in one row; the rows a sharp corner's spike reaches, on the side it points to; **5 s** at the most |
 | 11553 | `CanvasGraphics.shadingFill` | a shading over the whole clip | steps | that of the mesh, or one canvas |
 | 11251 | `CanvasGraphics.showText` | letters | 1 step each, 50 when their outlines are kept as a clip | 1 µs a letter; the clock is read at each one |
 | 11034 | `CanvasGraphics.endText` | outlines joined into one clip | through the letters, 100,000 | 0.7 µs a piece of an outline and 0.06 µs a row it crosses, **5 s** at the most |
@@ -286,10 +286,15 @@ large pictures are refused there, because each is then held twice while it is re
 
 To do first: compare how sharp large pages are with the smaller area.
 
-### The cost of a step can be far too low
+### The cost of a step is an estimate
 
-A line 600 points wide of 10,000 short pieces in one place is estimated at just under 5 s.
-It took 4 s in Chromium and 30 s in Firefox, and WebKit was stopped after 42 s. The
-estimate can be about eight times too low, and differs by browser and computer. To do:
-numbers for each browser, or a lower limit for lines that are wide and crowded, without
-refusing maps and plans.
+For the worst kind of line, 600 points wide with 10,000 short pieces in one place and
+round corners, the estimate is 4.6 s. It took 4.1 to 4.4 s in Chromium, 4.2 to 4.3 s in
+Firefox and 4.9 s in WebKit. An earlier check found 30 s and more in Firefox and WebKit,
+on a computer that was busy with other work at the time: the estimate cannot know how
+fast the computer is, and a slow phone takes longer. For most other kinds it is two to
+ten times higher than the time taken. The same line with sharp corners is still
+estimated four to five times too high, so 10,000 such pieces are refused although they
+take less than 2 s. On Linux the three test browsers seem to draw lines with the same
+library (Skia), as their times are almost the same, and Safari draws with another. Lower
+numbers would need a measurement in Safari itself.

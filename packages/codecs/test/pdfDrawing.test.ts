@@ -141,18 +141,23 @@ describe('what one step of a PDF may cost', () => {
     expect(() => one.fill(pile(50_000), false, plain, PAGE)).not.toThrow();
   });
 
-  it('counts how far a sharp corner reaches', () => {
-    // Up and down between two points: every corner has a spike.
-    const sharp = new PathSize();
-    for (let i = 0; i < 15_000; i++) sharp.lineTo(300 + (i % 2) * 100, 390 + (i % 97) / 10);
+  it('counts how far a sharp corner reaches, up and down', () => {
+    // Back and forth between two points: every corner has a spike.
+    const [upright, aside] = [new PathSize(), new PathSize()];
+    for (let i = 0; i < 15_000; i++) {
+      upright.lineTo(300 + (i % 97) / 10, 390 + (i % 2) * 100);
+      aside.lineTo(300 + (i % 2) * 100, 390 + (i % 97) / 10);
+    }
     const line = (miterLimit: number) => ({
-      width: 60,
+      width: 120,
       dash: [],
       join: 'miter' as const,
       miterLimit,
     });
-    expect(() => budget().stroke(sharp, line(1), plain, PAGE)).not.toThrow();
-    expect(() => budget().stroke(sharp, line(1000), plain, PAGE)).toThrow('tooLarge');
+    expect(() => budget().stroke(upright, line(1), plain, PAGE)).not.toThrow();
+    expect(() => budget().stroke(upright, line(1000), plain, PAGE)).toThrow('tooLarge');
+    // Spikes that lie on their side cross few rows.
+    expect(() => budget().stroke(aside, line(1000), plain, PAGE)).not.toThrow();
   });
 
   it('looks at the clock at every step, however small', () => {
