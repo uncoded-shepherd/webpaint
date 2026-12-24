@@ -159,6 +159,29 @@ interface Decoded {
   readonly mask?: object | null;
 }
 
+/** A stream of pdf.js that unpacks into a buffer of its own. */
+interface ReadStream {
+  buffer: Uint8Array;
+  bufferLength: number;
+  pos: number;
+  /** Of a predictor: the length of a row. */
+  rowBytes?: number;
+}
+/** A stream of pdf.js that is read a part at a time. */
+interface RowStream extends ReadStream {
+  reset(): void;
+  getBytes(length: number): Uint8Array;
+}
+/** Bytes that are read when they are asked for, front to back. */
+interface Rows {
+  readonly length: number;
+  subarray(start: number, end: number): Uint8Array;
+}
+/** What is read of a stream read once is dropped in pieces of at least this. */
+const DROP_AFTER = 1024 * 1024;
+/** What stays of a stream read once: the 32 KB a packed part may copy from, and more. */
+const KEEP = 64 * 1024;
+
 const bufferOf = (piece: object): object => (ArrayBuffer.isView(piece) ? piece.buffer : piece);
 
 export class ArrayBudget {
@@ -240,6 +263,73 @@ export class ArrayBudget {
   /** The picture was read, or could not be. Twice is the same as once. */
   pictureDone(turn: (() => void) | undefined): void {
     turn?.();
+  }
+
+  /**
+   * The most points a picture is read with, from pdf.ts before the page is drawn. One
+   * larger than this is read at a half, a quarter or less of its width and height:
+   * it is drawn smaller than that anyway, and at full size two photos of a scanner
+   * are too much for a phone.
+   */
+  pictureArea = Infinity;
+
+  /** Streams read once, front to back, and how much of each is gone. */
+  private readonly readers = new WeakMap<object, number>();
+
+  /**
+   * The stream a predictor reads is read once, a row at a time, and pdf.js would keep
+   * everything it unpacked to the end: for a picture of 33 megapixels, 100 MB that
+   * nobody reads again.
+   */
+  readOnce(stream: object): void {
+    if (!this.readers.has(stream)) this.readers.set(stream, 0);
+  }
+
+  /**
+   * Before such a stream gives out more: what was read of it goes. Its last part stays,
+   * as an unpacker copies from what it unpacked before, and a predictor from the row above.
+   */
+  dropRead(stream: ReadStream): void {
+    const gone = this.readers.get(stream);
+    const cut = Math.min(stream.pos, stream.bufferLength - Math.max(KEEP, stream.rowBytes ?? 0));
+    if (gone === undefined || cut < DROP_AFTER) return;
+    stream.buffer.copyWithin(0, cut, stream.bufferLength);
+    stream.bufferLength -= cut;
+    this.readers.set(stream, gone + cut);
+    stream.pos -= cut;
+  }
+
+  /**
+   * The rows of a picture, as pdf.js reads them to make it smaller: front to back, a
+   * few at a time. Each part is read when it is asked for, and nothing is kept of it.
+   */
+  rowsOf(stream: RowStream, length: number): Rows {
+    stream.reset();
+    this.readOnce(stream);
+    let at = 0;
+    const skip = (to: number): void => {
+      for (; at < to; at += DROP_AFTER) stream.getBytes(Math.min(DROP_AFTER, to - at));
+      at = to;
+    };
+    return {
+      length,
+      subarray: (start, end) => {
+        if (start < at) throw new Error('This part of the PDF can be read only once.');
+        skip(start);
+        const bytes = stream.getBytes(end - start);
+        at = end;
+        if (bytes.length === end - start) return bytes;
+        // A file cut short: what is missing is left dark, as a picture that ends early.
+        const all = new Uint8Array(end - start);
+        all.set(bytes);
+        return all;
+      },
+    };
+  }
+
+  /** A stream something was dropped of cannot begin again. */
+  rewind(stream: object): void {
+    if (this.readers.get(stream)) throw new Error('This part of the PDF can be read only once.');
   }
 
   private hasRoomFor(bytes: number): boolean {

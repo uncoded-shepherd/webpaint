@@ -50,6 +50,39 @@ async function unpack(s: ReturnType<typeof scope>, data: number | Uint8Array) {
   return pieces;
 }
 
+/** A stream as pdf.js has them, of that many rows: each has its number in every byte. */
+function rows(budget: ArrayBudget, count: number, row: number) {
+  const stream = {
+    buffer: new Uint8Array(0),
+    bufferLength: 0,
+    pos: 0,
+    made: 0,
+    largest: 0,
+    reset(): void {
+      budget.rewind(stream);
+      stream.pos = 0;
+    },
+    getBytes(length: number): Uint8Array {
+      budget.dropRead(stream);
+      const end = stream.pos + length;
+      while (stream.bufferLength < end && stream.made < count) {
+        if (stream.buffer.length < stream.bufferLength + row) {
+          const larger = new Uint8Array((stream.bufferLength + row) * 2);
+          larger.set(stream.buffer.subarray(0, stream.bufferLength));
+          stream.buffer = larger;
+          stream.largest = Math.max(stream.largest, larger.length);
+        }
+        stream.buffer.fill(stream.made++, stream.bufferLength, stream.bufferLength + row);
+        stream.bufferLength += row;
+      }
+      const start = stream.pos;
+      stream.pos = Math.min(end, stream.bufferLength);
+      return stream.buffer.subarray(start, stream.pos);
+    },
+  };
+  return stream;
+}
+
 describe('the memory pdf.js may ask for', () => {
   it('has pictures read one after the other', async () => {
     const { budget } = scope();
@@ -82,6 +115,55 @@ describe('the memory pdf.js may ask for', () => {
       'third begins',
       'third ends',
     ]);
+  });
+
+  it('drops what was read of a stream read once, and does not begin it again', () => {
+    const { budget } = scope();
+    const stream = { buffer: new Uint8Array(4 * MB), bufferLength: 3 * MB, pos: 2 * MB };
+    stream.buffer[2 * MB] = 7;
+    // Any other stream is left as it is.
+    budget.dropRead(stream);
+    expect(stream.pos).toBe(2 * MB);
+    budget.rewind(stream);
+    budget.readOnce(stream);
+    budget.dropRead(stream);
+    expect(stream).toMatchObject({ pos: 0, bufferLength: MB });
+    expect(stream.buffer[0]).toBe(7);
+    expect(() => budget.rewind(stream)).toThrow('read only once');
+    // A little that was read stays until there is more.
+    stream.pos = 1000;
+    budget.dropRead(stream);
+    expect(stream.pos).toBe(1000);
+    // All of it read: the last 64 KB stay, for an unpacker that copies from them.
+    Object.assign(stream, { pos: 3 * MB, bufferLength: 3 * MB });
+    stream.buffer[3 * MB - 1] = 9;
+    budget.dropRead(stream);
+    expect(stream).toMatchObject({ pos: 64 * 1024, bufferLength: 64 * 1024 });
+    expect(stream.buffer[64 * 1024 - 1]).toBe(9);
+    // And of a predictor, the row above.
+    const rowsOf = { ...stream, pos: 3 * MB, bufferLength: 3 * MB, rowBytes: 300_000 };
+    budget.readOnce(rowsOf);
+    budget.dropRead(rowsOf);
+    expect(rowsOf).toMatchObject({ pos: 300_000, bufferLength: 300_000 });
+  });
+
+  it('gives the rows of a picture as they are asked for, and keeps none of them', () => {
+    const { budget } = scope();
+    const [ROW, ROWS] = [300_000, 40];
+    const stream = rows(budget, ROWS, ROW);
+    const all = budget.rowsOf(stream, (ROWS + 1) * ROW);
+    expect(all.length).toBe((ROWS + 1) * ROW);
+    expect(new Set(all.subarray(0, ROW))).toEqual(new Set([0]));
+    // A row that is not needed is passed over.
+    expect(new Set(all.subarray(2 * ROW, 3 * ROW))).toEqual(new Set([2]));
+    const last = all.subarray(39 * ROW, 41 * ROW);
+    // The file ends a row early.
+    expect(new Set(last.subarray(0, ROW))).toEqual(new Set([39]));
+    expect(new Set(last.subarray(ROW))).toEqual(new Set([0]));
+    expect(() => all.subarray(0, ROW)).toThrow('read only once');
+    expect(() => stream.reset()).toThrow('read only once');
+    // Of 12 MB, a few rows at the most were there at one time.
+    expect(stream.largest).toBeLessThan(6 * MB);
   });
 
   it('holds the largest picture pdf.js is allowed, and three pieces of that size', () => {

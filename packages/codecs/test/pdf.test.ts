@@ -12,7 +12,7 @@ import {
 } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import type { PdfSource } from '../src/pdf.ts';
-import { pdfRenderScale, resampledPdf, writePdf } from '../src/pdf.ts';
+import { pdfPictureArea, pdfRenderScale, resampledPdf, writePdf } from '../src/pdf.ts';
 import { checkPdfStreams } from '../src/pdfGuard.ts';
 import { ordinaryPdfs } from './ordinary.ts';
 import * as p from './patterns.ts';
@@ -649,5 +649,18 @@ describe('page scale', () => {
     expect(pdfRenderScale({ width: 5000, height: 5000 })).toBe(1);
     expect(pdfRenderScale({ width: 14_400, height: 14_400 })).toBe(0.25);
     expect(pdfRenderScale({ width: 1_000_000, height: 10 })).toBeNull();
+  });
+
+  it('reads a picture with four times the points of the page, and no more than Safari can draw', () => {
+    const letter = 1224 * 1584;
+    const chrome =
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
+    const phone =
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
+    expect(pdfPictureArea(letter, chrome)).toBe(4 * letter);
+    expect(pdfPictureArea(letter, phone)).toBe(4 * letter);
+    // A poster.
+    expect(pdfPictureArea(16_000_000, phone)).toBe(4096 * 4096);
+    expect(pdfPictureArea(16_000_000, chrome)).toBe(Bitmap.maximumPixelCount);
   });
 });

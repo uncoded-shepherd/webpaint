@@ -125,7 +125,7 @@ test('A file that is no picture is refused in plain words, and the work stays', 
     ],
     [
       'heavy.pdf',
-      pdfOfPhotos(8),
+      pdfOfPhotos(32),
       /This PDF page needs too much memory to open\.\s*Save it with smaller pictures, then open that\.$/,
     ],
     ['torn.png', (await fixture('rgb.png')).subarray(0, 60), 'That file could not be read'],
@@ -142,20 +142,23 @@ test('A file that is no picture is refused in plain words, and the work stays', 
   expect(await app.pixel(500, 300)).toEqual(BLACK);
 });
 
-/** One page with that many photos of 12 megapixels, each 36 MB unpacked. */
+/**
+ * A Letter page with that many photos of 3 megapixels, each 12 MB unpacked. Larger ones
+ * would be read at the size the page shows them, so take less.
+ */
 function pdfOfPhotos(count: number): Buffer {
-  const photo = deflateSync(Buffer.alloc(4000 * 3000 * 3, 90));
+  const photo = deflateSync(Buffer.alloc(2000 * 1500 * 3, 90));
   const names = Array.from({ length: count }, (_, i) => i);
   const drawing = names.map((i) => `q 80 0 0 60 ${i * 5} 0 cm /P${i} Do Q`).join(' ');
   const parts: (string | Buffer)[] = [
     '%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n',
     '2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n',
-    `3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R/Resources<</XObject<<${names.map((i) => `/P${i} ${i + 5} 0 R`).join('')}>>>>>>\nendobj\n`,
+    `3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</XObject<<${names.map((i) => `/P${i} ${i + 5} 0 R`).join('')}>>>>>>\nendobj\n`,
     `4 0 obj\n<</Length ${drawing.length}>>\nstream\n${drawing}\nendstream\nendobj\n`,
   ];
   for (const i of names) {
     parts.push(
-      `${i + 5} 0 obj\n<</Type/XObject/Subtype/Image/Width 4000/Height 3000/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/FlateDecode/Length ${photo.length}>>\nstream\n`,
+      `${i + 5} 0 obj\n<</Type/XObject/Subtype/Image/Width 2000/Height 1500/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/FlateDecode/Length ${photo.length}>>\nstream\n`,
       photo,
       '\nendstream\nendobj\n',
     );

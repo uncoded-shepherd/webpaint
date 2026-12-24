@@ -9,7 +9,7 @@ import { PdfAssets } from './pdfAssets.ts';
 import { MAXIMUM_STEPS, isWebKit } from './pdfBudget.ts';
 import { DrawnSteps, heldBytes } from './pdfSteps.ts';
 import { MAXIMUM_STEP_MS, StepBudget, countPaths, watchCanvas } from './pdfDrawing.ts';
-import type { PdfWorkerNote } from './pdfWorker.ts';
+import type { PdfPageNote, PdfWorkerNote } from './pdfWorker.ts';
 import {
   MAXIMUM_PDF_PAGES,
   MAXIMUM_PICTURE_PIXELS,
@@ -82,6 +82,16 @@ export function pdfRenderScale({ width, height }: PixelSize): number | null {
 }
 
 const pixels = (length: number): number => Math.max(1, Math.round(length));
+
+/**
+ * The most points a picture of a page is read with. Four times the page: a smaller copy
+ * is at least half as wide and high, so one drawn over all of the page still has a point
+ * for each of it. Safari makes no canvas over 16 megapixels, and pdf.js makes one the
+ * size of the picture.
+ */
+export const pdfPictureArea = (pagePixels: number, agent = navigator.userAgent): number =>
+  Math.min(4 * pagePixels, isWebKit(agent) ? SAFARI_CANVAS_PIXELS : EngineBitmap.maximumPixelCount);
+const SAFARI_CANVAS_PIXELS = 4096 * 4096;
 
 /** Asks whoever waits for a call to end it after that time, and to say this. */
 export type EndAfter = (ms: number, message: string) => void;
@@ -270,6 +280,11 @@ async function draw(
     pixels(height * renderScale),
   );
   watchCanvas(context, budget);
+  const note: PdfPageNote = {
+    webpaint: 'pictureArea',
+    area: pdfPictureArea(canvas.width * canvas.height),
+  };
+  port.postMessage(note);
   // Paper is white. A page has no background of its own.
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, canvas.width, canvas.height);

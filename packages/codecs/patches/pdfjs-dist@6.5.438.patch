@@ -22,18 +22,19 @@ diff --git a/build/pdf.mjs b/build/pdf.mjs
 diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
 --- a/build/pdf.worker.mjs
 +++ b/build/pdf.worker.mjs
-@@ -22,6 +22,10 @@
+@@ -22,6 +22,11 @@
  /**
   * pdfjsVersion = 6.5.438
   * pdfjsBuild = 0a4153349
 + *
 + * This copy is changed. Every change is a line with "pdfBudget" in it: it asks the
 + * app that loaded this file whether the PDF may take that much more memory, or tells
-+ * it that some is not needed any more.
++ * it that some is not needed any more, or has it read a large picture at the smaller
++ * size it is drawn at.
   */
  
  ;// ./src/shared/util.js
-@@ -1259,6 +1263,7 @@ function stringToUTF16String(str, bigEndian = false) {
+@@ -1259,6 +1264,7 @@ function stringToUTF16String(str, bigEndian = false) {
  const PDFStringTranslateTable = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x2d8, 0x2c7, 0x2c6, 0x2d9, 0x2dd, 0x2db, 0x2da, 0x2dc, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x2022, 0x2020, 0x2021, 0x2026, 0x2014, 0x2013, 0x192, 0x2044, 0x2039, 0x203a, 0x2212, 0x2030, 0x201e, 0x201c, 0x201d, 0x2018, 0x2019, 0x201a, 0x2122, 0xfb01, 0xfb02, 0x141, 0x152, 0x160, 0x178, 0x17d, 0x131, 0x142, 0x153, 0x161, 0x17e, 0, 0x20ac];
  const PDFStringTextDecoders = Object.create(null);
  function stringToPDFString(str, keepEscapeSequence = false) {
@@ -41,7 +42,34 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
    if (str[0] >= "\xEF") {
      let encoding;
      if (str[0] === "\xFE" && str[1] === "\xFF") {
-@@ -3804,6 +3809,7 @@ class DecodeStream extends BaseStream {
+@@ -3412,7 +3418,7 @@ class ImageResizer {
+     }
+     const area = width * height;
+     if (this._hasMaxArea) {
+-      return area > this.MAX_AREA;
++      return area > Math.min(this.MAX_AREA, globalThis.pdfBudget?.pictureArea ?? Infinity);
+     }
+     if (area < this.#goodSquareLength ** 2) {
+       return false;
+@@ -3437,7 +3443,7 @@ class ImageResizer {
+       MAX_DIM,
+       MAX_AREA
+     } = this;
+-    const minFactor = Math.max(width / MAX_DIM, height / MAX_DIM, Math.sqrt(area / Math.min(maxArea, MAX_AREA)));
++    const minFactor = Math.max(width / MAX_DIM, height / MAX_DIM, Math.sqrt(area / Math.min(maxArea, MAX_AREA, globalThis.pdfBudget?.pictureArea ?? Infinity)));
+     return Math.max(0, Math.ceil(Math.log2(minFactor)));
+   }
+   static getReducePowerForJPX(width, height, componentsCount) {
+@@ -3532,7 +3538,7 @@ class ImageResizer {
+       MAX_AREA,
+       MAX_DIM
+     } = ImageResizer;
+-    const minFactor = Math.max(width / MAX_DIM, height / MAX_DIM, Math.sqrt(width * height / MAX_AREA));
++    const minFactor = Math.max(width / MAX_DIM, height / MAX_DIM, Math.sqrt(width * height / Math.min(MAX_AREA, globalThis.pdfBudget?.pictureArea ?? Infinity)));
+     const firstFactor = Math.max(minFactor, 2);
+     const factor = Math.round(10 * (minFactor + 1.25)) / 10 / firstFactor;
+     const N = Math.floor(Math.log2(factor));
+@@ -3804,6 +3810,7 @@ class DecodeStream extends BaseStream {
      }
      const buffer2 = new Uint8Array(size);
      buffer2.set(buffer);
@@ -49,7 +77,23 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      return this.buffer = buffer2;
    }
    getByte() {
-@@ -4041,6 +4047,7 @@ class ColorSpaceUtils {
+@@ -3817,6 +3824,7 @@ class DecodeStream extends BaseStream {
+     return this.buffer[this.pos++];
+   }
+   getBytes(length, decoderOptions = null) {
++    globalThis.pdfBudget?.dropRead(this);
+     const pos = this.pos;
+     let end;
+     if (length) {
+@@ -3894,6 +3902,7 @@ class DecodeStream extends BaseStream {
+     }
+   }
+   reset() {
++    globalThis.pdfBudget?.rewind(this);
+     this.pos = 0;
+   }
+   makeSubStream(start, length, dict = null) {
+@@ -4041,6 +4050,7 @@ class ColorSpaceUtils {
      return parsedCS;
    }
    static #parse(cs, options) {
@@ -57,7 +101,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      const {
        xref,
        resources,
-@@ -5898,6 +5905,7 @@ class OperatorList {
+@@ -5898,6 +5908,7 @@ class OperatorList {
      return this._resolved || this._streamSink.ready;
    }
    addOp(fn, args) {
@@ -65,7 +109,15 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      this.optimizer.push(fn, args);
      this.weight++;
      if (this._streamSink) {
-@@ -10515,6 +10523,7 @@ class Parser {
+@@ -9791,6 +9802,7 @@ class PredictorStream extends DecodeStream {
+       throw new FormatError(`Unsupported predictor: ${predictor}`);
+     }
+     this.readBlock = predictor === 2 ? this.readBlockTiff : this.readBlockPng;
++    if (str instanceof DecodeStream) globalThis.pdfBudget?.readOnce(str);
+     this.stream = str;
+     this.dict = str.dict;
+     const colors = this.colors = params.get("Colors") || 1;
+@@ -10515,6 +10527,7 @@ class Parser {
        const filterArray = filter;
        const paramsArray = params;
        for (let i = 0, ii = filterArray.length; i < ii; ++i) {
@@ -73,7 +125,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
          filter = this.#fetchIfRef(filterArray[i]);
          if (!(filter instanceof Name)) {
            throw new FormatError(`Bad filter name "${filter}"`);
-@@ -11076,6 +11085,7 @@ class CMap {
+@@ -11076,6 +11089,7 @@ class CMap {
      this.#consumeBudget(high - low + 1, "mapBfRange");
      const lastByte = dstLow.length - 1;
      while (low <= high) {
@@ -81,7 +133,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
        this.#map.set(low++, dstLow);
        const nextCharCode = dstLow.charCodeAt(lastByte) + 1;
        if (nextCharCode > 0xff) {
-@@ -24407,6 +24417,7 @@ class Type1Parser {
+@@ -24407,6 +24421,7 @@ class Type1Parser {
      let token = "";
      do {
        token += String.fromCharCode(ch);
@@ -89,7 +141,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
        ch = this.nextChar();
      } while (ch >= 0 && !isWhiteSpace(ch) && !isSpecial(ch));
      return token;
-@@ -27863,6 +27874,7 @@ class Pattern {
+@@ -27863,6 +27878,7 @@ class Pattern {
      unreachable("Cannot initialize Pattern.");
    }
    static parseShading(shading, xref, res, pdfFunctionFactory, globalColorSpaceCache, localColorSpaceCache) {
@@ -97,7 +149,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      const dict = shading instanceof BaseStream ? shading.dict : shading;
      const type = dict.get("ShadingType");
      try {
-@@ -32105,6 +32117,7 @@ class PDFFunction {
+@@ -32105,6 +32121,7 @@ class PDFFunction {
      return array;
    }
    static parse(factory, fn) {
@@ -105,7 +157,34 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      const dict = fn.dict || fn;
      const typeNum = dict.get("FunctionType");
      switch (typeNum) {
-@@ -34599,6 +34612,7 @@ class PartialEvaluator {
+@@ -33717,7 +33734,7 @@ class PDFImage {
+       } else if (this.colorSpace.name === "DeviceRGB" && bpc === 8 && !this.needsDecode) {
+         kind = ImageKind.RGB_24BPP;
+       }
+-      if (kind && drawWidth === originalWidth && drawHeight === originalHeight) {
++      if (kind && drawWidth === originalWidth && drawHeight === originalHeight && !(mustBeResized && globalThis.pdfBudget)) {
+         const image = await this.#getImage(originalWidth, originalHeight);
+         if (image) {
+           return image;
+@@ -33757,7 +33774,7 @@ class PDFImage {
+             isHandled = true;
+             break;
+         }
+-        if (isHandled) {
++        if (isHandled && !(mustBeResized && globalThis.pdfBudget)) {
+           if (isOffscreenCanvasSupported) {
+             const image = await this.#getImage(drawWidth, drawHeight);
+             if (image) {
+@@ -34003,7 +34020,7 @@ class PDFImage {
+     const fullWidth = this.drawWidth;
+     const fullHeight = this.drawHeight;
+     const rowBytes = srcWidth * numComps * bpc + 7 >> 3;
+-    const imgArray = await this.getImageBytes(srcHeight * rowBytes, {
++    const imgArray = this.image instanceof PredictorStream && bpc === 8 && numComps === 3 && !this.needsDecode && globalThis.pdfBudget?.rowsOf(this.image, srcHeight * rowBytes) || await this.getImageBytes(srcHeight * rowBytes, {
+       internal: true
+     });
+     const rows = Math.min(height, imgArray.length / rowBytes * height / srcHeight | 0);
+@@ -34599,6 +34616,7 @@ class PartialEvaluator {
        return;
      }
      if (maxImageSize !== -1 && w * h > maxImageSize) {
@@ -113,7 +192,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
        const msg = "Image exceeded maximum allowed size and was removed.";
        if (!ignoreErrors) {
          throw new Error(msg);
-@@ -34747,6 +34761,7 @@ class PartialEvaluator {
+@@ -34747,6 +34765,7 @@ class PartialEvaluator {
          }
        }
      }
@@ -121,7 +200,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      PDFImage.buildImage({
        xref: this.xref,
        res: resources,
-@@ -34757,6 +34772,8 @@ class PartialEvaluator {
+@@ -34757,6 +34776,8 @@ class PartialEvaluator {
        localColorSpaceCache
      }).then(async imageObj => {
        imgData = await imageObj.createImageData(false, isOffscreenCanvasSupported);
@@ -130,7 +209,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
        imgData.dataLen = imgData.bitmap ? imgData.width * imgData.height * 4 : imgData.data.length;
        imgData.ref = imageRef;
        if (cacheGlobally) {
-@@ -34766,6 +34783,7 @@ class PartialEvaluator {
+@@ -34766,6 +34787,7 @@ class PartialEvaluator {
        }
        return this._sendImgData(objId, imgData, cacheGlobally);
      }).catch(reason => {
@@ -138,7 +217,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
        warn(`Unable to decode image "${objId}": "${reason}".`);
        if (imageRef) {
          this.globalImageCache.addDecodeFailed(imageRef);
-@@ -37053,6 +37071,7 @@ class PartialEvaluator {
+@@ -37053,6 +37075,7 @@ class PartialEvaluator {
            const code = xref.fetchIfRef(widths[i]);
            if (Array.isArray(code)) {
              for (const c of code) {
@@ -146,7 +225,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
                const width = xref.fetchIfRef(c);
                if (typeof width === "number") {
                  glyphsWidths[start] = width;
-@@ -37065,6 +37084,7 @@ class PartialEvaluator {
+@@ -37065,6 +37088,7 @@ class PartialEvaluator {
                continue;
              }
              for (let j = start; j <= code; j++) {
@@ -154,7 +233,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
                glyphsWidths[j] = width;
              }
            } else {
-@@ -37086,6 +37106,7 @@ class PartialEvaluator {
+@@ -37086,6 +37110,7 @@ class PartialEvaluator {
              const code = xref.fetchIfRef(vmetrics[i]);
              if (Array.isArray(code)) {
                for (let j = 0, jj = code.length; j < jj; j++) {
@@ -162,7 +241,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
                  const vmetric = [xref.fetchIfRef(code[j++]), xref.fetchIfRef(code[j++]), xref.fetchIfRef(code[j])];
                  if (isNumberArray(vmetric, null)) {
                    glyphsVMetrics[start] = vmetric;
-@@ -37098,6 +37119,7 @@ class PartialEvaluator {
+@@ -37098,6 +37123,7 @@ class PartialEvaluator {
                  continue;
                }
                for (let j = start; j <= code; j++) {
@@ -170,7 +249,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
                  glyphsVMetrics[j] = vmetric;
                }
              } else {
-@@ -37111,6 +37133,7 @@ class PartialEvaluator {
+@@ -37111,6 +37137,7 @@ class PartialEvaluator {
        if (Array.isArray(widths)) {
          let j = properties.firstChar;
          for (const w of widths) {
@@ -178,7 +257,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
            const width = xref.fetchIfRef(w);
            if (typeof width === "number") {
              glyphsWidths[j] = width;
-@@ -37192,6 +37215,7 @@ class PartialEvaluator {
+@@ -37192,6 +37219,7 @@ class PartialEvaluator {
      return widths;
    }
    preEvaluateFont(dict) {
@@ -186,7 +265,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      const baseDict = dict;
      let type = dict.get("Subtype");
      if (!(type instanceof Name)) {
-@@ -39076,6 +39100,7 @@ class XMLParserBase {
+@@ -39076,6 +39104,7 @@ class XMLParserBase {
          attrValue = "";
        while (pos < s.length && !isWhitespace(s, pos) && s[pos] !== "=") {
          attrName += s[pos];
@@ -194,7 +273,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
          ++pos;
        }
        skipWs();
-@@ -40999,6 +41024,7 @@ class Catalog {
+@@ -40999,6 +41028,7 @@ class Catalog {
      return shadow(this, "optionalContentConfig", config);
    }
    #readOptionalContentGroup(groupRef) {
@@ -202,7 +281,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      const group = this.xref.fetch(groupRef);
      const obj = {
        id: groupRef.toString(),
-@@ -53045,6 +53071,7 @@ class AnnotationFactory {
+@@ -53045,6 +53075,7 @@ class AnnotationFactory {
      return annotationGlobals.pdfManager.ensure(this, "_create", [xref, ref, annotationGlobals, idFactory, collectFields, orphanFields, collectByType, pageIndex, pageRef]);
    }
    static _create(xref, ref, annotationGlobals, idFactory, collectFields = false, orphanFields = null, collectByType = null, pageIndex = null, pageRef = null) {
@@ -210,7 +289,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
      const dict = xref.fetchIfRef(ref);
      if (!(dict instanceof Dict)) {
        return undefined;
-@@ -58673,6 +58700,7 @@ class XRef {
+@@ -58673,6 +58704,7 @@ class XRef {
          if (i === 0 && entry.free && first === 1) {
            first = 0;
          }
@@ -218,7 +297,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
          this.#entries[first + i] ??= entry;
        }
        tableState.entryNum = 0;
-@@ -58767,6 +58795,7 @@ class XRef {
+@@ -58767,6 +58799,7 @@ class XRef {
            default:
              throw new FormatError(`Invalid XRef entry type: ${type}`);
          }
@@ -226,7 +305,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
          this.#entries[first + i] ??= entry;
        }
        streamState.entryNum = 0;
-@@ -58789,6 +58818,7 @@ class XRef {
+@@ -58789,6 +58822,7 @@ class XRef {
            break;
          }
          token += String.fromCharCode(ch);
@@ -234,7 +313,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
          ch = data[offset];
        }
        return token;
-@@ -58872,6 +58902,7 @@ class XRef {
+@@ -58872,6 +58906,7 @@ class XRef {
            }
          }
          if (updateEntries) {
@@ -242,7 +321,7 @@ diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
            this.#entries[num] = {
              offset: position - stream.start,
              gen,
-@@ -60000,6 +60031,7 @@ class PDFDocument {
+@@ -60000,6 +60035,7 @@ class PDFDocument {
          let str = "";
          while (ch >= 0x20 && ch <= 0x39) {
            str += String.fromCharCode(ch);

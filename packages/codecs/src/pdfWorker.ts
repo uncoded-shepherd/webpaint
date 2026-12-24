@@ -20,8 +20,18 @@ export interface PdfWorkerNote {
   readonly webpaint: 'ready' | Refusal;
 }
 
+/** What pdf.ts tells this file: the points of the page it is about to draw, four times over. */
+export interface PdfPageNote {
+  readonly webpaint: 'pictureArea';
+  readonly area: number;
+}
+
 const limits = isWebKit(navigator.userAgent) ? WEBKIT_ARRAY_LIMITS : PDF_ARRAY_LIMITS;
 const budget = new ArrayBudget(limits, (webpaint) => scope.postMessage({ webpaint }));
+// How large the page is drawn: pdf.ts says so before pdf.js reads the first picture.
+addEventListener('message', ({ data }: MessageEvent<PdfPageNote | null>) => {
+  if (data?.webpaint === 'pictureArea' && data.area > 0) budget.pictureArea = data.area;
+});
 limitArrays(scope, budget);
 limitCollections(scope, budget);
 limitLists(Array.prototype, budget);

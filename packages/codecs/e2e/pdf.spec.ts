@@ -520,18 +520,18 @@ test('a table sized by its own numbers is refused, not filled', async ({ codecs 
 });
 
 /** A page of photos, each one different, as large as a phone's: 36 MB unpacked. */
-const photos = (count: number) =>
+const photos = (count: number, [width, height] = [4032, 3024]) =>
   sample(1, (document) => {
     const { context } = document;
     const page = document.getPage(0);
     // Black, so that the count below sees nothing but the photos.
     for (let k = 0; k < count; k++) {
-      const pixels = Buffer.alloc(4032 * 3024 * 3, 40 + k);
+      const pixels = Buffer.alloc(width * height * 3, 40 + k);
       const photo = context.flateStream(pixels, {
         Type: 'XObject',
         Subtype: 'Image',
-        Width: 4032,
-        Height: 3024,
+        Width: width,
+        Height: height,
         ColorSpace: 'DeviceRGB',
         BitsPerComponent: 8,
       });
@@ -543,11 +543,15 @@ const photos = (count: number) =>
     }
   });
 
+/** Photos of 3 megapixels: 32 of them are more than a page may hold. */
+const TOO_MANY: [number, number] = [2016, 1512];
+
 test('a page of six large photos opens, and one with too many says so', async ({ codecs }) => {
   const { bitmap, missingPictures } = await open(codecs, await photos(6));
   expect(missingPictures).toBe(0);
   expect(ink(bitmap, 0.05, 0.78, 0.95, 0.96)).toBeGreaterThan(110_000);
-  expect(await refusal(codecs, await photos(8))).toBe('tooLarge');
+  // Photos larger than the page shows are read smaller, so these are of 3 megapixels.
+  expect(await refusal(codecs, await photos(32, TOO_MANY))).toBe('tooLarge');
   expect((await open(codecs, await sample(1))).pageCount).toBe(1);
 });
 
@@ -659,6 +663,64 @@ test('two very large pictures packed the way PNG does it open, one read after th
   });
   const { missingPictures } = await open(codecs, data);
   expect(missingPictures).toBe(0);
+});
+
+test('four very large pictures are read at the size they are drawn at', async ({ codecs }) => {
+  test.slow();
+  // At full size each would be 144 MB, and the four 576 MB, more than a page may hold.
+  const [width, height] = [6000, 8000];
+  const packed = deflateSync(byRows(width, height, 90).data, { level: 1 });
+  const data = await sample(1, (document) => {
+    const { context } = document;
+    const { node } = document.getPage(0);
+    const { dictionary } = byRows(width, height, 0);
+    for (let k = 0; k < 4; k++) {
+      const stream = context.stream(packed, { ...dictionary, Filter: 'FlateDecode' });
+      node.setXObject(name(`P${k}`), context.register(stream));
+      const draw = `q 260 0 0 330 ${36 + (k % 2) * 280} ${36 + (k >> 1) * 360} cm /P${k} Do Q`;
+      node.addContentStream(context.register(context.stream(draw)));
+    }
+  });
+  const { bitmap, missingPictures } = await open(codecs, data);
+  expect(missingPictures).toBe(0);
+  for (const [x, y] of [
+    [300, 1200],
+    [860, 1200],
+    [300, 400],
+    [860, 400],
+  ] as const) {
+    // Every row is the one above it: one that is lost shows here.
+    expect(bitmap.pixelAt(x, y), `${x}, ${y}`).toBe(0xff5a5a5a);
+  }
+});
+
+test('three scans of 600 dots an inch packed as JPEG open on one page', async ({ codecs }) => {
+  test.slow();
+  // Just under the size pdf.js makes smaller by itself: at full size the three are 400 MB.
+  const jpeg = await codecs.evaluate(async () => {
+    const canvas = new OffscreenCanvas(5000, 6600);
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#f4efe4';
+    context.fillRect(0, 0, 5000, 6600);
+    context.fillStyle = '#26221d';
+    for (let y = 400; y < 6200; y += 60) context.fillRect(400, y, 4200, 24);
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 });
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  });
+  const data = await sample(1, async (document) => {
+    const { node } = document.getPage(0);
+    const { context } = document;
+    for (let k = 0; k < 3; k++) {
+      // Each of its own: one picture used three times is read once.
+      const picture = await document.embedJpg(Uint8Array.from(jpeg));
+      node.setXObject(name(`J${k}`), picture.ref);
+      const draw = `q 180 0 0 240 ${36 + k * 190} 36 cm /J${k} Do Q`;
+      node.addContentStream(context.register(context.stream(draw)));
+    }
+  });
+  const { bitmap, missingPictures } = await open(codecs, data);
+  expect(missingPictures).toBe(0);
+  expect(bitmap.pixelAt(180, 1300)).not.toBe(WHITE);
 });
 
 test('a page scanned at 600 dots an inch opens', async ({ codecs }) => {
@@ -1115,7 +1177,7 @@ test('many small closed shapes open quickly, and look as they would in one piece
 });
 
 test('the reason a page is too heavy says what to do', async ({ codecs }) => {
-  expect(await words(codecs, await photos(8))).toBe(
+  expect(await words(codecs, await photos(32, TOO_MANY))).toBe(
     'This PDF page needs too much memory to open. Save it with smaller pictures, then open that.',
   );
 });
