@@ -330,8 +330,10 @@ the page. A tap on one turns the page; a press that moves past the tap distance 
 stroke from where it began; while a stroke goes on they are hidden and take no
 input. Previous is absent on the first page; Next is New page on the last (one undo
 step). "Page 3 of 12" in the status bar is a button that opens a list of the pages,
-small pictures, to go to one; a change of page is announced. A trial behind the
-browser-storage flag webpaint:all-pages shows every page one under another (32 px
+small pictures, to go to one; a change of page is announced. All pages (trial, off;
+not finished): only when the browser-storage flag webpaint:all-pages is exactly "on"
+does the status bar offer One page / All pages, and without it no part of the column
+runs or shows. Switched on, it shows every page one under another (32 px
 apart, the view scrolls through all of them, the zoom is that of the column); the
 page shown is the canvas, the others are their held pixels or their small picture,
 and a press on another one makes it the page shown without moving the column; the canvas resize handles and Image commands
@@ -352,7 +354,9 @@ page chosen in the Save dialog applies to the page shown, as before, and the dia
 says so ("Page and Scale apply to page 2, the one shown"). PNG, JPEG and
 the other picture kinds save the page shown only, and the dialog says so ("Page 2 of
 5 only"). Help, Working with pages, says the same in short. Saving every page as files
-of their own is not offered, nor a size for each page in Export size. A document of at
+of their own is not offered, nor a size for each page in Export size. Help > About
+shows the version and the start of the build's name ("Version 0.1.6, build 1a2b3c4d").
+A document of at
 most 1000 pages, from at most 16 PDFs.
 
 **[WEB] Export size:** for a PDF the Save dialog shows what the file comes to as it

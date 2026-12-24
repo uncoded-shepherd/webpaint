@@ -178,11 +178,14 @@ Selections and floating content:
 - [x] [WEB] PDF export size: the real size of each choice, fit under a size, a preview at 100%, the help entry Make a PDF smaller; a page made larger by the handles saves at the size shown, on the page the dialog says (codecs/pdfCompression, web/exportSize, codecs/pdfSize, e2e/exportsize)
 - [x] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control (codecs/pdf, e2e/files)
 - [x] [WEB] Pages: a list of pages each with its own history, a page list with small pictures, add, duplicate, delete, move, drag, rotate, pages from another PDF or a picture, every page in one PDF and in the project (format version 3), a project opens again at the page it was saved on, the Save dialog says Page and Scale apply to the page shown, the help entry Working with pages, few pages held at once (codecs/pdfPlan, codecs/document, web/pages, e2e/pages); saving every page as files of their own is not done
+- [x] [WEB] Page navigation: large Previous and Next at the sides (Next is New page on the last), a press that moves is a stroke, "Page 2 of 5" opens a list of the pages, Alt and Left or Right, Undo offered at once after a page step (web/pageEdges, web/pages, e2e/pagenav, e2e/keys)
+- [ ] [WEB] All pages, every page one under another: trial, off; shown and run only with webpaint:all-pages = on, never in a fresh browser (web/pageView, e2e/allpages)
 - [x] Crash recovery in this browser, offered on the next visit for seven days, cleared by discarding, by closing a saved page or by another document; a restored copy stays until there is a new one, and with no room for a copy the app asks before it reads a file (e2e/files, e2e/kept)
 - [x] Leaving with unsaved changes asks first (e2e/chrome)
 - [x] A file that keeps every pixel of a picture without text counts as saved: PNG and TIFF, BMP with no clear parts (web/saveKinds, e2e/save)
 - [x] New asks for the size and offers a clear background, which is remembered; the eraser then clears (e2e/save)
 - [x] Beyond the reference: About links to this program's own code; nothing goes out until the link is clicked (tools/rules, e2e/details)
+- [x] About shows the version and the start of the build's name, the version kept equal to the newest CHANGELOG heading (web/version, e2e/details)
 - [x] After a copy the header, a message and the question say what it does not keep (web/editorStore, e2e/firstuse, e2e/save)
 - [x] Nothing in the build can write to the file system (rules, build)
 
