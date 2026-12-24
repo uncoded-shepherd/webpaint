@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { sizeText } from '../canvas/canvasResize.ts';
 import type { ViewReadout } from '../canvas/canvasView.ts';
 import { useEditor } from '../editor.ts';
 import { OfflineNote } from '../pwa/OfflineNote.tsx';
@@ -15,6 +16,11 @@ export function StatusBar() {
   const editor = useEditor();
   const { width, height } = useAppState((state) => state.canvasSize);
   const page = useAppState((state) => state.page);
+  // While a handle is moved, the size it would give.
+  const sizeNow = useCallback(
+    ({ resizeTo }: ViewReadout) => sizeText(resizeTo ?? { width, height }),
+    [width, height],
+  );
   return (
     <footer className="status-bar">
       {/* First, so that nothing that comes and goes can move them during a click. */}
@@ -42,9 +48,7 @@ export function StatusBar() {
           />
         </div>
       )}
-      <span title="Size of the picture" data-testid="canvas-size">
-        {width} × {height} px
-      </span>
+      <Readout title="Size of the picture" testId="canvas-size" text={sizeNow} />
       <Readout
         className="region"
         testId="region"
@@ -99,10 +103,12 @@ function Readout({
   text,
   testId,
   className,
+  title,
 }: {
   text(readout: ViewReadout): string;
   readonly testId: string;
   readonly className?: string;
+  readonly title?: string;
 }) {
   const { view } = useEditor();
   const ref = useRef<HTMLSpanElement>(null);
@@ -114,7 +120,7 @@ function Readout({
       }),
     [view, text],
   );
-  return <span ref={ref} className={className} data-testid={testId} />;
+  return <span ref={ref} className={className} title={title} data-testid={testId} />;
 }
 
 /** Work that takes long enough to wonder about, and things to know in passing. */

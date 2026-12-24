@@ -6,7 +6,7 @@ import type { AppActions } from './commands/actions.ts';
 import type { Command, CommandContext } from './commands/command.ts';
 import { COMMANDS } from './commands/commands.ts';
 import { REMOVE_KEPT } from './commands/help.ts';
-import { keepClosedAreas } from './commands/image.ts';
+import { keepClosedAreas, resizeCanvas } from './commands/image.ts';
 import { land } from './commands/land.ts';
 import { nameOfArmed } from './commands/tools.ts';
 import type { Platform } from './commands/shortcuts.ts';
@@ -80,6 +80,9 @@ export class Editor implements CommandContext {
         // Once is enough: after that it is how the tool works.
         if (!this.hasSeenLift) dialogs.mention('The gap is filled with Color 2.');
         this.hasSeenLift = true;
+      },
+      onResizeCanvas: (size) => {
+        resizeCanvas(this, size);
       },
     });
     this.text.attach(this.view);

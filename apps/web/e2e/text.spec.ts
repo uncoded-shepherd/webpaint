@@ -295,7 +295,7 @@ test.describe('In an open box', () => {
     await type(app, 'ab cd');
     await app.press('Shift+ArrowLeft');
     await app.press('Shift+ArrowLeft');
-    await app.page.getByLabel('Size').fill('60');
+    await app.page.getByRole('slider', { name: 'Size' }).fill('60');
     // Swaps the two colors: black and white.
     await app.menu('Tools', 'Swap colors');
     const { runs } = await onlyObject(app);

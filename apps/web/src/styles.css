@@ -567,6 +567,84 @@ button.swatch:hover {
   left: 0;
   min-height: 24px;
 }
+/* Beside the picture, never on it: the whole of each button lies outside its edges. */
+.canvas-handles {
+  --hit: 24px;
+  --mark: 8px;
+  --gap: 2px;
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+@media (pointer: coarse) {
+  .canvas-handles {
+    --hit: 44px;
+    --mark: 10px;
+  }
+}
+.canvas-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--hit);
+  height: var(--hit);
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: auto;
+  touch-action: none;
+}
+.canvas-handle[data-canvas-handle='right'] {
+  /* One pixel off the edge: a press on the last column of the picture is never rounded onto it. */
+  margin: calc(var(--hit) / -2) 0 0 1px;
+  cursor: ew-resize;
+}
+.canvas-handle[data-canvas-handle='bottom'] {
+  margin: 1px 0 0 calc(var(--hit) / -2);
+  cursor: ns-resize;
+}
+.canvas-handle[data-canvas-handle='bottomRight'] {
+  margin: 1px 0 0 1px;
+  cursor: nwse-resize;
+}
+.canvas-handle::after {
+  position: absolute;
+  top: var(--gap);
+  left: var(--gap);
+  width: var(--mark);
+  height: var(--mark);
+  border: 1px solid var(--text);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--panel);
+  content: '';
+}
+.canvas-handle[data-canvas-handle='right']::after {
+  top: calc(50% - var(--mark) / 2);
+}
+.canvas-handle[data-canvas-handle='bottom']::after {
+  left: calc(50% - var(--mark) / 2);
+}
+.canvas-handle:hover::after,
+.canvas-handles[data-resizing='true'] .canvas-handle::after {
+  border-color: var(--accent);
+}
+.canvas-handle:focus-visible {
+  outline: none;
+}
+.canvas-handle:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 /* Panels */
 
