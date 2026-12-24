@@ -170,6 +170,8 @@ export class ArrayBudget {
   private grown = 0;
   private steps = 0;
   private over = false;
+  /** Done when the picture being read is. */
+  private turn = Promise.resolve();
   // Tells when a piece is gone without holding on to it. A weak reference would
   // keep every piece until the running task ends, which can be a whole page. So can the
   // browser with this: what is known to be let go is taken off by `release`.
@@ -219,6 +221,25 @@ export class ArrayBudget {
       const { image } = (one ?? {}) as Decoded;
       for (let step = image; step; step = step.stream) this.release(step.buffer);
     }
+  }
+
+  /**
+   * Waits until the picture before is read. pdf.js begins to read the next one before the
+   * last is done, and two large ones at once take twice the memory: in Safari, two of 33
+   * megapixels were refused that fit one after the other. What this gives goes to
+   * `pictureDone`.
+   */
+  async pictureTurn(): Promise<() => void> {
+    const before = this.turn;
+    let done = (): void => {};
+    this.turn = new Promise((resolve) => (done = resolve));
+    await before;
+    return done;
+  }
+
+  /** The picture was read, or could not be. Twice is the same as once. */
+  pictureDone(turn: (() => void) | undefined): void {
+    turn?.();
   }
 
   private hasRoomFor(bytes: number): boolean {

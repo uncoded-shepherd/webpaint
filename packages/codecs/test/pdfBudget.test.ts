@@ -51,6 +51,39 @@ async function unpack(s: ReturnType<typeof scope>, data: number | Uint8Array) {
 }
 
 describe('the memory pdf.js may ask for', () => {
+  it('has pictures read one after the other', async () => {
+    const { budget } = scope();
+    const order: string[] = [];
+    const read = async (name: string, take: () => Promise<void>) => {
+      const turn = await budget.pictureTurn();
+      order.push(`${name} begins`);
+      await take();
+      order.push(`${name} ends`);
+      budget.pictureDone(turn);
+      // Twice, as when what follows the reading fails: the next one is not let in early.
+      budget.pictureDone(turn);
+    };
+    let finish = () => {};
+    const slow = new Promise<void>((resolve) => (finish = resolve));
+    const all = [
+      read('first', () => slow),
+      read('second', async () => {}),
+      read('third', async () => {}),
+    ];
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(order).toEqual(['first begins']);
+    finish();
+    await Promise.all(all);
+    expect(order).toEqual([
+      'first begins',
+      'first ends',
+      'second begins',
+      'second ends',
+      'third begins',
+      'third ends',
+    ]);
+  });
+
   it('holds the largest picture pdf.js is allowed, and three pieces of that size', () => {
     expect(PDF_ARRAY_LIMITS.one).toBe(MAXIMUM_PICTURE_PIXELS * 8);
     expect(PDF_ARRAY_LIMITS.live).toBe(PDF_ARRAY_LIMITS.one * 3);

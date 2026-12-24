@@ -633,6 +633,34 @@ test('pictures packed the way PNG does it open in every browser', async ({ codec
   }
 });
 
+test('two very large pictures packed the way PNG does it open, one read after the other', async ({
+  codecs,
+}) => {
+  test.slow();
+  // As a program packs them that packs fast: many small changes, so the packed parts are long.
+  const data = await sample(1, (document) => {
+    const { context } = document;
+    const { node } = document.getPage(0);
+    for (let k = 0; k < 2; k++) {
+      const [width, height] = [5100, 6600];
+      const row = 1 + width * 3;
+      const rows = Buffer.alloc(row * height, 60 + k);
+      for (let i = 0; i < rows.length; i += 97) rows[i] = (i * 31 + k) & 255;
+      for (let y = 0; y < height; y++) rows[y * row] = 2;
+      const { dictionary } = byRows(width, height, 0);
+      const packed = context.stream(deflateSync(rows, { level: 1 }), {
+        ...dictionary,
+        Filter: 'FlateDecode',
+      });
+      node.setXObject(name(`P${k}`), context.register(packed));
+      const draw = `q 80 0 0 60 ${36 + k * 90} 36 cm /P${k} Do Q`;
+      node.addContentStream(context.register(context.stream(draw)));
+    }
+  });
+  const { missingPictures } = await open(codecs, data);
+  expect(missingPictures).toBe(0);
+});
+
 test('a page scanned at 600 dots an inch opens', async ({ codecs }) => {
   test.slow();
   const sizes = { letter: [5100, 6600], a4: [4960, 7016], legal: [5100, 8400] } as const;

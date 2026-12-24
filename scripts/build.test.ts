@@ -97,7 +97,7 @@ describe('The production build', () => {
       }
       // Without our patch it would open every file, and stop none that takes all memory.
       if (name.includes('pdf.worker')) {
-        expect(text.split('globalThis.pdfBudget?.').length - 1, 'lines of the patch').toBe(25);
+        expect(text.split('globalThis.pdfBudget?.').length - 1, 'lines of the patch').toBe(28);
       }
       // And would draw any number of triangles.
       if (/\/pdf-[\w-]{8}\.js$/.test(name)) {
