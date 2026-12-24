@@ -447,17 +447,17 @@ test('Tab takes the canvas, the three handles, then the rest; in Save, the expor
   await expect(dialog.locator('.size-choice .size-number', { hasText: 'Working' })).toHaveCount(0, {
     timeout: 120_000,
   });
-  const stops: string[] = [];
-  for (let i = 0; i < 60; i++) {
+  // From the name of the file to Save, once. Past Save each browser goes its own way.
+  await dialog.getByRole('textbox', { name: 'File name' }).focus();
+  const round: string[] = [(await whereFocus(app)).key];
+  for (let i = 0; i < 60 && round.at(-1) !== 'Save'; i++) {
     await app.press('Tab');
     const at = await whereFocus(app);
-    if (at.isInDialog) stops.push(at.key);
+    expect(at.isInDialog, `Tab ${i + 1} (${at.key}) stays in the dialog`).toBe(true);
+    round.push(at.key);
   }
-  // From the first stop of the dialog, its close button, round once.
-  const round = stops.slice(stops.indexOf('Close'));
   const first = (start: string) => round.findIndex((key) => key.startsWith(start));
   const order = [
-    'Close',
     'File name',
     'Kind',
     'Export size',
@@ -470,7 +470,9 @@ test('Tab takes the canvas, the three handles, then the rest; in Save, the expor
     'Cancel',
     'Save',
   ].map((start) => [start, first(start)] as const);
-  for (const [start, at] of order) expect(at, `Tab reaches ${start}`).toBeGreaterThanOrEqual(0);
+  for (const [start, at] of order) {
+    expect(at, `Tab reaches ${start}: ${round.join(' | ')}`).toBeGreaterThanOrEqual(0);
+  }
   const indexes = order.map(([, at]) => at);
   expect(indexes, `in the order seen: ${round.join(' | ')}`).toEqual(
     [...indexes].sort((a, b) => a - b),
