@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { APP_NAME } from '../src/brand.ts';
 import { AppPage, BLACK, WHITE, pickKind } from './app.ts';
 import { expect, test } from './fixtures.ts';
@@ -311,6 +312,14 @@ test('About links to the code, and asks nothing of it until the link is clicked'
   await app.menu('Help', `About ${APP_NAME}`);
   const about = page.getByRole('dialog', { name: `About ${APP_NAME}` });
   await expect(about).toContainText(`${APP_NAME} is free and open source. Code on GitHub`);
+  const { version } = JSON.parse(
+    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+  ) as { version: string };
+  const build = await page.locator('meta[name="build"]').getAttribute('content');
+  expect(build, 'the offline build names itself').toMatch(/^[0-9a-f]{16}-/);
+  await expect(about.locator('.about-version')).toHaveText(
+    `Version ${version}, build ${build!.slice(0, 8)}`,
+  );
   await expect(about).toContainText('Free software under the MIT license.');
   const link = about.getByRole('link', { name: 'Code on GitHub', exact: true });
   await expect(link).toHaveAttribute('href', code);

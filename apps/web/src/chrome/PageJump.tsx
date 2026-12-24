@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useEditor } from '../editor.ts';
 import type { PageInfo } from '../state/store.ts';
 import { PagePicture } from './PageStrip.tsx';
@@ -85,9 +85,16 @@ function PageJumpList({
 
   // Opened once: the keyboard is put on the page shown, not again at each turn.
   const openedAt = useRef(at);
+  // Just above the button, however tall the status bar is.
+  useLayoutEffect(() => {
+    const top = anchor.current?.getBoundingClientRect().top;
+    if (box.current && top !== undefined) {
+      box.current.style.bottom = `${Math.max(4, window.innerHeight - top + 4)}px`;
+    }
+  }, [anchor]);
   useEffect(() => {
     const shown = box.current?.querySelectorAll('button')[openedAt.current];
-    shown?.focus();
+    shown?.focus({ preventScroll: true });
     shown?.scrollIntoView?.({ block: 'nearest' });
   }, []);
   useEffect(() => {
