@@ -87,7 +87,10 @@ export async function buildPdf(
   { report, wantsPreview = false }: BuildOptions = {},
 ): Promise<PdfWritten> {
   if (source && isPdfPlan(source)) {
-    return buildPlannedPdf(bitmap, source, paper, compression, { ...(report ? { report } : {}), wantsPreview });
+    return buildPlannedPdf(bitmap, source, paper, compression, {
+      ...(report ? { report } : {}),
+      wantsPreview,
+    });
   }
   let document: PDFDocument;
   const made: Made = { dpi: 0 };

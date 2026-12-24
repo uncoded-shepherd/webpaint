@@ -1,20 +1,22 @@
 import type { Bitmap } from '@app/engine';
 import type { PDFObject } from 'pdf-lib';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNull, PDFNumber, PDFRef, PDFStream } from 'pdf-lib';
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFNull,
+  PDFNumber,
+  PDFRef,
+  PDFStream,
+} from 'pdf-lib';
 import { CodecError } from './errors.ts';
 import type { PdfPaper } from './paper.ts';
 import type { PdfCompression } from './pdfCompression.ts';
 import type { PdfPlan } from './pdfPlanTypes.ts';
 import { inherited, shrinkPictures } from './pdfShrink.ts';
 import type { BuildOptions, Leaf, Made, PdfWritten } from './pdfWrite.ts';
-import {
-  dropFields,
-  dropUnreachable,
-  load,
-  onPaper,
-  pageLeaves,
-  picturePage,
-} from './pdfWrite.ts';
+import { dropFields, dropUnreachable, load, onPaper, pageLeaves, picturePage } from './pdfWrite.ts';
 
 const name = (text: string): PDFName => PDFName.of(text);
 /** What a page takes from the nodes above it, and has to take along when it moves. */
@@ -122,7 +124,12 @@ export async function buildPlannedPdf(
     const { replaces } = page;
     const leaf = replaces?.source === 0 ? leaves[replaces.index] : undefined;
     // An outline or a link that pointed at the old page points at its picture now.
-    if (leaf && ownsRef(leaf) && !copiedFromBase.has(replaces!.index) && !kept.has(replaces!.index)) {
+    if (
+      leaf &&
+      ownsRef(leaf) &&
+      !copiedFromBase.has(replaces!.index) &&
+      !kept.has(replaces!.index)
+    ) {
       kept.add(replaces!.index);
       replaced.push(leaf);
       context.assign(leaf.ref, dict);
@@ -156,7 +163,10 @@ export async function buildPlannedPdf(
     plan.pages.length === leaves.length &&
     plan.pages.every(
       (page, i) =>
-        page.kind === 'copy' && page.source === 0 && page.index === i && page.quarterTurns % 4 === 0,
+        page.kind === 'copy' &&
+        page.source === 0 &&
+        page.index === i &&
+        page.quarterTurns % 4 === 0,
     );
   if (!isSame) {
     // A signature or a usage lock on the old file does not hold for this one.

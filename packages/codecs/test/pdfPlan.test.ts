@@ -24,10 +24,23 @@ async function three(): Promise<{ data: Uint8Array; marks: readonly string[] }> 
   const [a, b, c] = [context.nextRef(), context.nextRef(), context.nextRef()];
   context.assign(
     a,
-    context.obj({ Type: 'Page', Parent: root, MediaBox: [0, 0, 200, 100], Contents: stream(marks[0]!) }),
+    context.obj({
+      Type: 'Page',
+      Parent: root,
+      MediaBox: [0, 0, 200, 100],
+      Contents: stream(marks[0]!),
+    }),
   );
   const widget = context.register(
-    context.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: PDFString.of('name'), V: PDFString.of('secret value'), P: b, Rect: [0, 0, 10, 10] }),
+    context.obj({
+      Type: 'Annot',
+      Subtype: 'Widget',
+      FT: 'Tx',
+      T: PDFString.of('name'),
+      V: PDFString.of('secret value'),
+      P: b,
+      Rect: [0, 0, 10, 10],
+    }),
   );
   context.assign(
     b,
@@ -35,14 +48,28 @@ async function three(): Promise<{ data: Uint8Array; marks: readonly string[] }> 
   );
   context.assign(
     middle,
-    context.obj({ Type: 'Pages', Parent: root, Kids: [b], Count: 1, MediaBox: [0, 0, 300, 150], Rotate: 90 }),
+    context.obj({
+      Type: 'Pages',
+      Parent: root,
+      Kids: [b],
+      Count: 1,
+      MediaBox: [0, 0, 300, 150],
+      Rotate: 90,
+    }),
   );
   context.assign(
     c,
-    context.obj({ Type: 'Page', Parent: root, MediaBox: [0, 0, 100, 100], Contents: stream(marks[2]!) }),
+    context.obj({
+      Type: 'Page',
+      Parent: root,
+      MediaBox: [0, 0, 100, 100],
+      Contents: stream(marks[2]!),
+    }),
   );
   context.assign(root, context.obj({ Type: 'Pages', Kids: [a, middle, c], Count: 3 }));
-  const outline = context.register(context.obj({ Title: PDFString.of('To B'), Dest: [b, name('Fit')] }));
+  const outline = context.register(
+    context.obj({ Title: PDFString.of('To B'), Dest: [b, name('Fit')] }),
+  );
   const catalog = document.catalog;
   catalog.set(name('Pages'), root);
   catalog.set(name('Outlines'), context.obj({ Type: 'Outlines', First: outline, Last: outline }));
@@ -70,7 +97,8 @@ async function pagesOf(bytes: Uint8Array) {
     document,
     pages: document.getPages().map((page) => {
       const contents = page.node.lookup(name('Contents'));
-      const raw = contents instanceof PDFRawStream ? Buffer.from(contents.contents).toString('latin1') : '';
+      const raw =
+        contents instanceof PDFRawStream ? Buffer.from(contents.contents).toString('latin1') : '';
       return { ...page.getSize(), rotation: page.getRotation().angle, raw };
     }),
   };
@@ -115,7 +143,11 @@ describe('A document of pages is written as planned', () => {
 
   it('takes a deleted page out of the outline and the form, and leaves nothing of it', async () => {
     const { data } = await three();
-    const plan: PdfPlan = { isPlan: true, sources: [{ data, pageCount: 3 }], pages: [copy(0), copy(2)] };
+    const plan: PdfPlan = {
+      isPlan: true,
+      sources: [{ data, pageCount: 3 }],
+      pages: [copy(0), copy(2)],
+    };
     const bytes = await writePdf(new Bitmap(1, 1, RED), plan);
     const { document, pages } = await pagesOf(bytes);
     expect(pages).toHaveLength(2);

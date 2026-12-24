@@ -21,8 +21,12 @@ const calls = {
       (within, message) => scope.postMessage({ id: current, within, message }, []),
       options,
     ),
-  writePdf: (bitmap: Bitmap, source?: PdfSource | PdfPlan, paper?: PdfPaper, compression?: PdfCompression) =>
-    writePdf(bitmap, source, paper, compression, progress()),
+  writePdf: (
+    bitmap: Bitmap,
+    source?: PdfSource | PdfPlan,
+    paper?: PdfPaper,
+    compression?: PdfCompression,
+  ) => writePdf(bitmap, source, paper, compression, progress()),
   measurePdf: (
     bitmap: Bitmap,
     source: PdfSource | PdfPlan | undefined,

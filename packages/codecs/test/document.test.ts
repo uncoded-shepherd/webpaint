@@ -12,7 +12,12 @@ import {
 import { unzipSync, zipSync } from 'fflate';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { concatBytes } from '../src/bytes.ts';
-import { DOCUMENT_FORMAT_VERSION, readDocument, writeDocument } from '../src/document.ts';
+import {
+  DOCUMENT_FORMAT_VERSION,
+  PAGED_FORMAT_VERSION,
+  readDocument,
+  writeDocument,
+} from '../src/document.ts';
 import { encodePng } from '../src/png.ts';
 import * as p from './patterns.ts';
 
@@ -202,7 +207,10 @@ describe('a damaged document', () => {
   });
 
   it('from a newer version is refused in plain words', async () => {
-    const file = await withMetadata(plain, (m) => ({ ...m, formatVersion: 3 }));
+    const file = await withMetadata(plain, (m) => ({
+      ...m,
+      formatVersion: PAGED_FORMAT_VERSION + 1,
+    }));
     await expect(readDocument(file)).rejects.toMatchObject({
       code: 'unsupported',
       message: expect.stringContaining('Update the app') as string,
@@ -352,5 +360,102 @@ describe('the writer', () => {
     const dot = new Bitmap(2, 1, rgba8(0, 0, 0));
     const opened = await readDocument(await writeDocument({ ...plain, base: dot, rendered: dot }));
     expect(opened.canvas.equals(dot)).toBe(true);
+  });
+});
+
+describe('A document of pages', () => {
+  const pdf = { data: new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55]), pageCount: 4 };
+  const origin = (index: number) => ({
+    source: 0,
+    index,
+    quarterTurns: 1,
+    pageSize: { width: 200, height: 100 },
+    renderScale: 2,
+  });
+  const second = new Bitmap(5, 3, rgba8(10, 20, 30));
+  const secondBase = new Bitmap(5, 3, rgba8(1, 2, 3));
+  const paged = {
+    ...plain,
+    pages: [
+      { isEdited: true, origin: origin(2), width: p.WIDTH, height: p.HEIGHT, textObjects: [] },
+      {
+        isEdited: true,
+        base: secondBase,
+        rendered: second,
+        width: 5,
+        height: 3,
+        textObjects: [{ ...box('t'), frame: { x: 0, y: 0, width: 4, height: 2 } }],
+      },
+      { isEdited: false, origin: origin(0), width: 400, height: 200, textObjects: [] },
+    ],
+    sources: [pdf],
+  };
+
+  it('keeps every page, its text, where it came from and the PDF, in that order', async () => {
+    const bytes = await writeDocument(paged);
+    const files: Files = unzipSync(bytes);
+    expect(Object.keys(files).sort()).toEqual([
+      'canvas.png',
+      'document.json',
+      'pages/2/base.png',
+      'pages/2/canvas.png',
+      'sources/0.pdf',
+    ]);
+    const opened = await readDocument(bytes);
+    expect(opened.metadata?.formatVersion).toBe(PAGED_FORMAT_VERSION);
+    expect(opened.canvas.equals(p.rgba)).toBe(true);
+    expect(opened.sources).toEqual([pdf]);
+    const [one, two, three] = opened.pages ?? [];
+    expect(one?.origin).toEqual(origin(2));
+    expect(one?.canvas?.equals(p.rgba)).toBe(true);
+    expect(two?.canvas?.equals(secondBase)).toBe(true);
+    expect(two?.textObjects.map(({ id }) => id)).toEqual(['t']);
+    expect(three).toMatchObject({ canvas: null, isEdited: false, width: 400, height: 200 });
+    expect(three?.origin).toEqual(origin(0));
+  });
+
+  it('is still written as version 2 when it is one picture', async () => {
+    const opened = await readDocument(await writeDocument({ ...plain, pages: [paged.pages[0]!] }));
+    expect(opened.metadata?.formatVersion).toBe(DOCUMENT_FORMAT_VERSION);
+    expect(opened.pages).toBeUndefined();
+  });
+
+  it('refuses a page that points at a page its PDF does not have', async () => {
+    const bad = { ...paged, sources: [{ ...pdf, pageCount: 1 }] };
+    await expect(readDocument(await writeDocument(bad))).rejects.toThrow(/not there/);
+  });
+
+  it('refuses a page whose picture is not the size it says', async () => {
+    const files: Files = unzipSync(await writeDocument(paged));
+    files['pages/2/canvas.png'] = concatBytes(await encodePng(new Bitmap(6, 3)));
+    delete files['pages/2/base.png'];
+    await expect(readDocument(zipSync(files))).rejects.toThrow(/not the size/);
+  });
+
+  it('refuses a document whose PDF is missing', async () => {
+    const files: Files = unzipSync(await writeDocument(paged));
+    delete files['sources/0.pdf'];
+    await expect(readDocument(zipSync(files))).rejects.toThrow(/missing a PDF/);
+  });
+
+  it('opens a document of more pages than it will hold together only as far as it is safe', async () => {
+    const files: Files = unzipSync(await writeDocument(paged));
+    const meta = JSON.parse(new TextDecoder().decode(files['document.json'])) as {
+      pages: { width: number; height: number; hasPixels: boolean }[];
+    };
+    meta.pages = Array.from({ length: 6 }, () => ({
+      ...meta.pages[1]!,
+      width: 5000,
+      height: 5000,
+    }));
+    files['document.json'] = json(meta);
+    await expect(readDocument(zipSync(files))).rejects.toThrow(/too large/);
+  });
+
+  it('opens a newer version only to say so', async () => {
+    const files: Files = unzipSync(await writeDocument(paged));
+    const meta = JSON.parse(new TextDecoder().decode(files['document.json'])) as object;
+    files['document.json'] = json({ ...meta, formatVersion: 4 });
+    await expect(readDocument(zipSync(files))).rejects.toThrow(/does not know/);
   });
 });
