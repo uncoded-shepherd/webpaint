@@ -306,6 +306,7 @@ export class Files implements FileActions, PageActions {
       textObjects: first.rendered ? first.textObjects : [],
       pages,
       sources: this.pages.sources,
+      shownIndex: this.pages.index,
     };
   }
 

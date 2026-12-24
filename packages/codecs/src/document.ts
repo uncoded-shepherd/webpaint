@@ -110,6 +110,11 @@ export interface DocumentMetadata {
   /** Version 3: every page, the first one too. */
   readonly pages?: readonly DocumentPageMetadata[];
   readonly sources?: readonly { readonly pageCount: number }[];
+  /**
+   * Version 3: the page that was shown when it was saved, 1 being the first. Left out for
+   * the first page. Older versions do not read it and open at the first page.
+   */
+  readonly shownPage?: number;
 }
 
 export interface DocumentContents {
@@ -125,6 +130,8 @@ export interface DocumentContents {
   readonly pages?: readonly DocumentPage[];
   /** The PDFs pages came from, whole. */
   readonly sources?: readonly PdfPlanSource[];
+  /** Of `pages`: the one shown, where the document opens again. */
+  readonly shownIndex?: number;
 }
 
 export interface OpenedDocument {
@@ -137,6 +144,8 @@ export interface OpenedDocument {
   /** A document of pages: every page, the first being the one above. */
   readonly pages?: readonly OpenedPage[];
   readonly sources?: readonly PdfPlanSource[];
+  /** Of `pages`: the one to open at. Left out: the first. */
+  readonly shownIndex?: number;
 }
 
 const MAXIMUM_TEXT_OBJECTS = 1024;
@@ -162,6 +171,8 @@ export async function writeDocument(contents: DocumentContents): Promise<Bytes> 
   const pages = contents.pages ?? [];
   const sources = contents.sources ?? [];
   const isPaged = pages.length > 1 || sources.length > 0;
+  const shown = contents.shownIndex ?? 0;
+  const isShownLater = Number.isInteger(shown) && shown > 0 && shown < pages.length;
   if (
     [textObjects, ...pages.map((page) => page.textObjects)].some(
       (list) => list.length > MAXIMUM_TEXT_OBJECTS,
@@ -190,6 +201,7 @@ export async function writeDocument(contents: DocumentContents): Promise<Bytes> 
         ...(i > 0 && page.textObjects.length > 0 && { textObjects: page.textObjects }),
       })),
       sources: sources.map(({ pageCount }) => ({ pageCount })),
+      ...(isShownLater ? { shownPage: shown + 1 } : {}),
     }),
   };
   const json = new TextEncoder().encode(JSON.stringify(metadata, null, 2));
@@ -238,7 +250,13 @@ export async function readDocument(data: Uint8Array): Promise<OpenedDocument> {
     );
     const opened: OpenedDocument = { ...first, metadata };
     if (!metadata?.pages) return opened;
-    return { ...opened, ...readPages(files, metadata, first) };
+    const at = (metadata.shownPage ?? 1) - 1;
+    const isShownLater = at > 0 && at < metadata.pages.length;
+    return {
+      ...opened,
+      ...readPages(files, metadata, first),
+      ...(isShownLater ? { shownIndex: at } : {}),
+    };
   } catch (error) {
     throw asCodecError(error, 'This document is damaged.');
   }
@@ -485,6 +503,7 @@ function readMetadata(json: Uint8Array | undefined): DocumentMetadata | null {
       palette: { swatches: list(swatches, MAXIMUM_SWATCHES).map(colour) },
       ...(objects.length > 0 && { textObjects: objects }),
       ...(formatVersion === PAGED_FORMAT_VERSION && pagesIn(root)),
+      ...(formatVersion === PAGED_FORMAT_VERSION && shownPageIn(root)),
     };
   } catch {
     return null;
@@ -517,6 +536,17 @@ function pagesIn(root: Fields): Pick<DocumentMetadata, 'pages' | 'sources'> {
     };
   });
   return pages.length > 0 ? { pages, sources } : fail();
+}
+
+/** Only where to open: a value that makes no sense opens at the first page. */
+function shownPageIn(root: Fields): Pick<DocumentMetadata, 'shownPage'> {
+  const value = root['shownPage'];
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value > 1 &&
+    value <= MAXIMUM_DOCUMENT_PAGES
+    ? { shownPage: value }
+    : {};
 }
 
 function originIn(value: unknown): DocumentPageOrigin {

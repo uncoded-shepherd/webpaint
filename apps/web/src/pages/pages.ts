@@ -201,7 +201,10 @@ export class Pages {
     return this.reset(pages, [{ data, pageCount: sizes.length }], shown);
   }
 
-  /** A document of pages, as a project keeps it. The first page must be drawn. */
+  /**
+   * A document of pages, as a project keeps it. The first page must be drawn. It opens at
+   * the page it was saved on, when that one is drawn too.
+   */
   resetToDocument(opened: OpenedDocument): DirtyRect {
     const { engine } = this.options;
     const pages = (opened.pages ?? []).map(
@@ -225,7 +228,8 @@ export class Pages {
         return page;
       },
     );
-    return this.reset(pages, opened.sources ?? []);
+    const shown = pages[opened.shownIndex ?? 0];
+    return this.reset(pages, opened.sources ?? [], shown?.state ? shown : pages[0]);
   }
 
   /** The bitmap is the page as its PDF draws it. */

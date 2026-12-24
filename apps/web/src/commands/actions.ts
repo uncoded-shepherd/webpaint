@@ -86,6 +86,7 @@ export type DialogName =
   | 'colorPicker'
   | 'shortcuts'
   | 'smallerPdf'
+  | 'pagesHelp'
   | 'about';
 
 /** chrome/ : dialogs and messages. */

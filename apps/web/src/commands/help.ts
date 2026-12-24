@@ -19,6 +19,15 @@ export const helpCommands: readonly Command[] = [
     },
   },
   {
+    id: 'help.pages',
+    label: 'Working with pages',
+    group: 'help',
+    isEnabled: () => true,
+    run: ({ actions }) => {
+      actions.dialogs.show('pagesHelp');
+    },
+  },
+  {
     id: 'help.smallerPdf',
     label: 'Make a PDF smaller',
     group: 'help',

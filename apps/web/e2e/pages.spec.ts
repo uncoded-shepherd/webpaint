@@ -245,12 +245,44 @@ test('A new document of two pages is one PDF, and a picture is the page shown', 
 
   const project = await app.save('project');
   await app.openFile({ name: project.name, mimeType: '', buffer: project.bytes });
-  await expect(status(app), 'it opens at its first page').toContainText('Page 1 of 2');
+  // The document before was on page 2 of 2 as well, with a step to undo.
+  await expect.poll(() => app.undoDepth(), 'the project is open').toBe(0);
+  await expect(status(app), 'it opens at the page it was saved on').toContainText('Page 2 of 2');
   await expect(strip(app).getByRole('option')).toHaveCount(2);
-  expect(await app.undoDepth()).toBe(0);
-  await app.press('PageDown');
-  await expect(status(app)).toContainText('Page 2 of 2');
+  await expect(option(app, 2, 2)).toHaveAttribute('aria-selected', 'true');
   expect(await darkest(app, middle), 'the line is in the project').toBeLessThan(60);
+  await app.press('PageUp');
+  await expect(status(app)).toContainText('Page 1 of 2');
+  expect(await darkest(app, middle), 'page 1 is still blank').toBe(255);
+});
+
+test('A project opens again at a page that is only in its PDF', async ({ app }) => {
+  await openPdf(app, (await pdfOf(THREE)).bytes);
+  await option(app, 3, 3).click();
+  await expect(status(app)).toContainText('Page 3 of 3');
+  await app.press('ControlOrMeta+s');
+  const dialog = app.page.getByRole('dialog', { name: 'Save' });
+  await dialog.getByRole('radio', { name: 'PDF', exact: true }).click();
+  await expect(dialog).toContainText(
+    'Page and Scale apply to page 3, the one shown. The other pages keep their own size.',
+  );
+  await app.press('Escape');
+  const project = await app.save('project');
+  await app.newPicture();
+  await app.openFile({ name: project.name, mimeType: '', buffer: project.bytes });
+  await expect(status(app)).toContainText('Page 3 of 3');
+  await expect(option(app, 3, 3)).toHaveAttribute('aria-selected', 'true');
+  expect(await app.size()).toEqual({ width: 200, height: 400 });
+  await option(app, 1, 3).click();
+  await expect(status(app)).toContainText('Page 1 of 3');
+  expect(await app.size()).toEqual({ width: 400, height: 200 });
+});
+
+test('Help says how pages are saved', async ({ app }) => {
+  await app.menu('Help', 'Working with pages');
+  const help = app.page.getByRole('dialog', { name: 'Working with pages' });
+  await expect(help).toContainText('Save writes every page');
+  await expect(help).toContainText('is the current page only');
 });
 
 test('On a phone the pages are a row under the picture', async ({ app }) => {

@@ -16,6 +16,9 @@ account, no tracking and no server that could take a file.
 - **Select:** box, ellipse, lasso, or everything of one color. Move it, resize
   it, copy and paste it.
 - **Sign:** draw a signature or take one from a photo, and place it on a page.
+- **Pages:** a PDF opens with every page in a list. Add, duplicate, move, rotate
+  and delete pages, or add the pages of another PDF or a picture. Each page keeps
+  its own Undo, and saving as PDF or as a project writes every page.
 - **Open:** PNG, JPEG, GIF, WebP, AVIF, BMP, TIFF, ICO, PDF, and HEIC in Safari.
 - **Save** as PNG, JPEG, PDF, GIF, AVIF, TIFF, BMP, ICO, WebP where the browser
   can write it, or as a webpaint project, which keeps text editable.

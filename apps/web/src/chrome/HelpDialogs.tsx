@@ -100,6 +100,28 @@ export function SmallerPdfDialog({ onClose }: { onClose(): void }) {
   );
 }
 
+export function PagesHelpDialog({ onClose }: { onClose(): void }) {
+  return (
+    <Modal title="Working with pages" onClose={onClose}>
+      <p>
+        A PDF opens with all its pages in the list beside the picture, or under it on a phone. Click
+        a page, or press Page Up and Page Down, to go to it. Each page keeps its own Undo.
+      </p>
+      <p className="hint">
+        The Pages menu adds a blank page (as large as this one, Letter or A4), and duplicates,
+        rotates, moves and deletes the page shown. Drag a page in the list to move it, or press Alt
+        and an arrow. Add pages from a file puts the pages of another PDF, or a picture, after the
+        page shown. Undo takes each of these back.
+      </p>
+      <p className="hint">
+        Save writes every page when it is a PDF or the project. Pages not drawn on stay exactly as
+        they were. A picture save (PNG, JPEG and the others) is the current page only. A project
+        opens again at the page it was saved on.
+      </p>
+    </Modal>
+  );
+}
+
 export function AboutDialog({ onClose }: { onClose(): void }) {
   return (
     <Modal title={`About ${APP_NAME}`} onClose={onClose}>

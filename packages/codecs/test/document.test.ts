@@ -431,6 +431,28 @@ describe('A document of pages', () => {
     expect(opened.pages).toHaveLength(4);
   });
 
+  it('opens at the page it was saved on', async () => {
+    const files: Files = unzipSync(await writeDocument({ ...paged, shownIndex: 2 }));
+    const meta = JSON.parse(new TextDecoder().decode(files['document.json'])) as {
+      shownPage?: unknown;
+    };
+    expect(meta.shownPage).toBe(3);
+    expect((await readDocument(zipSync(files))).shownIndex).toBe(2);
+    const first = unzipSync(await writeDocument({ ...paged, shownIndex: 0 }));
+    expect(new TextDecoder().decode(first['document.json'])).not.toContain('shownPage');
+  });
+
+  it('opens at the first page without it, or with one that makes no sense', async () => {
+    const files: Files = unzipSync(await writeDocument({ ...paged, shownIndex: 1 }));
+    const meta = JSON.parse(new TextDecoder().decode(files['document.json'])) as object;
+    for (const shownPage of [undefined, 0, 1, 4, 99, -2, 1.5, '2', null]) {
+      files['document.json'] = json({ ...meta, shownPage });
+      const opened = await readDocument(zipSync(files));
+      expect(opened.pages, String(shownPage)).toHaveLength(3);
+      expect(opened.shownIndex, String(shownPage)).toBeUndefined();
+    }
+  });
+
   it('is still written as version 2 when it is one picture', async () => {
     const opened = await readDocument(await writeDocument({ ...plain, pages: [paged.pages[0]!] }));
     expect(opened.metadata?.formatVersion).toBe(DOCUMENT_FORMAT_VERSION);

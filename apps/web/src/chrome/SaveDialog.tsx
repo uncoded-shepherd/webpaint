@@ -284,6 +284,11 @@ export function SaveDialog({
             onTurn={setSideways}
           />
         )}
+        {kind === 'pdf' && page && (
+          <p className="hint">
+            {`Page and Scale apply to page ${page.index + 1}, the one shown. The other pages keep their own size.`}
+          </p>
+        )}
         {kind === 'pdf' && sized && (
           <PdfExportSize
             sizer={pdfSizer}

@@ -304,7 +304,10 @@ in a PDF, turn, whether it was drawn on, and its text) and `sources` (page count
 `pages/<n>/canvas.png` and `base.png` hold page n from the second on, and
 `sources/<k>.pdf` the PDFs the pages come from. A page as its PDF has it carries no
 pixels. A document of one picture is still written as version 2, so older versions
-open it.
+open it. Version 3 may add `shownPage` (1 is the first page; left out for the first):
+the page shown when it was saved, where the document opens again. A value that is
+not a page of the document, or none, opens at the first page; versions that do not
+know the field open at the first page too.
 Keep the field meanings identical to the reference so the format stays recoverable
 with any unzip tool.
 
@@ -334,9 +337,11 @@ steps of the pages not shown going first. The list's pictures are at most 160 px
 a side, drawn only for pages in view by a worker of their own, 120 of them kept.
 Saving as PDF writes every page: untouched ones copied byte for byte (a turned one
 with its /Rotate changed), the others as pictures at their size in points; a size or
-page chosen in the Save dialog applies to the page shown, as before. PNG, JPEG and
+page chosen in the Save dialog applies to the page shown, as before, and the dialog
+says so ("Page and Scale apply to page 2, the one shown"). PNG, JPEG and
 the other picture kinds save the page shown only, and the dialog says so ("Page 2 of
-5 only"). Saving every page as files of their own is not offered. A document of at
+5 only"). Help, Working with pages, says the same in short. Saving every page as files
+of their own is not offered, nor a size for each page in Export size. A document of at
 most 1000 pages, from at most 16 PDFs.
 
 **[WEB] Export size:** for a PDF the Save dialog shows what the file comes to as it

@@ -40,15 +40,24 @@ export async function readFile(file: Blob): Promise<Opened> {
   }
 }
 
-/** A document of pages whose first page is only in its PDF: that page drawn. */
+/**
+ * A document of pages whose first page, or the page it opens at, is only in its PDF:
+ * those pages drawn.
+ */
 export async function withFirstPage(document: OpenedDocument): Promise<OpenedDocument> {
-  const [first, ...rest] = document.pages ?? [];
-  if (!first || first.canvas || !first.origin) return document;
-  const { source, index, quarterTurns } = first.origin;
-  const pdf = document.sources?.[source];
-  if (!pdf) return document;
-  const { bitmap } = await codecs.openPdf([pdf.data, index, { quarterTurns }]);
-  return { ...document, pages: [{ ...first, canvas: bitmap }, ...rest] };
+  const { pages, sources } = document;
+  if (!pages) return document;
+  const drawn = [...pages];
+  for (const at of new Set([0, document.shownIndex ?? 0])) {
+    const page = drawn[at];
+    if (!page || page.canvas || !page.origin) continue;
+    const { source, index, quarterTurns } = page.origin;
+    const pdf = sources?.[source];
+    if (!pdf) continue;
+    const { bitmap } = await codecs.openPdf([pdf.data, index, { quarterTurns }]);
+    drawn[at] = { ...page, canvas: bitmap };
+  }
+  return { ...document, pages: drawn };
 }
 
 /**
