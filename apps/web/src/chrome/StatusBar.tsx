@@ -5,12 +5,11 @@ import { useEditor } from '../editor.ts';
 import { OfflineNote } from '../pwa/OfflineNote.tsx';
 import { useAppState } from '../state/storeContext.ts';
 import { IconButton } from './controls.tsx';
+import { PageViewChoice } from './PageColumn.tsx';
+import { PageJump } from './PageJump.tsx';
 
 const zoomText = (zoom: number): string =>
   `${zoom < 0.1 ? (zoom * 100).toFixed(1) : Math.round(zoom * 100)}%`;
-
-/** As wide as a digit: page 9 takes the room of page 10. */
-const FIGURE_SPACE = '\u2007';
 
 export function StatusBar() {
   const editor = useEditor();
@@ -26,26 +25,8 @@ export function StatusBar() {
       {/* First, so that nothing that comes and goes can move them during a click. */}
       {page && (
         <div className="pages" role="group" aria-label="Pages">
-          <IconButton
-            icon="chevronLeft"
-            label="Previous page"
-            isDisabled={page.index === 0}
-            onClick={() => {
-              void editor.files.goToPage(page.index - 1);
-            }}
-          />
-          <span>
-            Page {String(page.index + 1).padStart(String(page.count).length, FIGURE_SPACE)} of{' '}
-            {page.count}
-          </span>
-          <IconButton
-            icon="chevronRight"
-            label="Next page"
-            isDisabled={page.index === page.count - 1}
-            onClick={() => {
-              void editor.files.goToPage(page.index + 1);
-            }}
-          />
+          <PageJump page={page} />
+          <PageViewChoice />
         </div>
       )}
       <Readout title="Size of the picture" testId="canvas-size" text={sizeNow} />

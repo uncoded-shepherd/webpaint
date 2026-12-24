@@ -28,7 +28,7 @@ const GESTURES: readonly (readonly [string, string])[] = [
   ['Canvas size', 'Drag the squares beside the picture, or Tab to them and use the arrow keys'],
   [
     'Pages',
-    'Click a page in the list, or Page Up and Page Down; drag a page to move it, or Alt and an arrow',
+    'The large arrows at the sides, Page Up and Page Down, or Alt and Left or Right; click “Page 2 of 5” for a list. Drag a page in the list to move it, or Alt and Up or Down',
   ],
   ['Zoom', 'Ctrl or ⌘ and scroll'],
   ['Move by 1 px', 'Arrow keys'],
@@ -54,7 +54,12 @@ export function ShortcutsDialog({ onClose }: { onClose(): void }) {
                   <div key={id}>
                     <dt>{typeof label === 'string' ? label : label(state)}</dt>
                     <dd>
-                      <kbd>{keys(shortcuts![0]!)}</kbd>
+                      {shortcuts!.slice(0, 2).map((shortcut, index) => (
+                        <span key={index}>
+                          {index > 0 && ' or '}
+                          <kbd>{keys(shortcut)}</kbd>
+                        </span>
+                      ))}
                     </dd>
                   </div>
                 ))}
@@ -104,13 +109,15 @@ export function PagesHelpDialog({ onClose }: { onClose(): void }) {
   return (
     <Modal title="Working with pages" onClose={onClose}>
       <p>
-        A PDF opens with all its pages in the list beside the picture, or under it on a phone. Click
-        a page, or press Page Up and Page Down, to go to it. Each page keeps its own Undo.
+        A PDF opens with all its pages in the list beside the picture, or under it on a phone. The
+        large arrows at the left and right of the picture turn the page; on the last page the right
+        one adds a new page. Click “Page 2 of 5” at the bottom for a list of the pages, click a page
+        in the list, or press Page Up and Page Down. Each page keeps its own Undo.
       </p>
       <p className="hint">
         The Pages menu adds a blank page (as large as this one, Letter or A4), and duplicates,
         rotates, moves and deletes the page shown. Drag a page in the list to move it, or press Alt
-        and an arrow. Add pages from a file puts the pages of another PDF, or a picture, after the
+        and Up or Down. Add pages from a file puts the pages of another PDF, or a picture, after the
         page shown. Undo takes each of these back.
       </p>
       <p className="hint">

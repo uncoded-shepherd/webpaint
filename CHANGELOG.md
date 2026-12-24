@@ -1,5 +1,13 @@
 # Changes
 
+## 0.1.6
+
+- Moving between pages is easier. In a document of more than one page there are large Previous and Next buttons at the left and right edges, beside the page when there is room and a slim strip over it when the page fills the view. A tap turns the page; a drag that starts on one is a stroke, as anywhere else, and while a stroke goes on they are out of sight. Previous is not there on the first page; on the last page Next is New page.
+- "Page 2 of 5" in the status bar is a button: it opens a list of the pages, each drawn small, to go to one. The small arrows beside it are gone.
+- Alt and Left or Right turn the page too, as Page Up and Page Down do. Help lists them.
+- Undo is offered at once after a page is added, moved or deleted, not only after the next change.
+- A trial, off unless switched on in the browser's storage (webpaint:all-pages = on): "All pages" shows every page one under another, scrolled through as one document; a press on another page makes it the one drawn on.
+
 ## 0.1.5
 
 - A document can have many pages. A PDF opens with all its pages in a list beside the picture, each drawn small; click one, or press Page Up and Page Down, to go to it. Each page keeps its own Undo, so going to another page and back loses nothing. The new Pages menu adds a blank page (as large as this one, Letter or A4), duplicates, rotates, moves (or drag a page in the list) and deletes pages, and adds the pages of another PDF or a picture; Undo takes each of these back. Saving as PDF writes every page, and pages not drawn on stay exactly as they were. A picture saved as PNG, JPEG or another kind is the page shown only, which the Save dialog says. A new picture can have pages too, and saves as one PDF. Help lists the new keys.

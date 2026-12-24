@@ -5,6 +5,8 @@ import type { CanvasHandle } from './canvasResize.ts';
 import { CANVAS_HANDLE_CURSORS, draggedSize } from './canvasResize.ts';
 import { closedAreaNear } from './closedAreaMarks.ts';
 import type { CanvasView, CanvasViewOptions } from './canvasView.ts';
+import type { PageEdge } from './pageEdges.ts';
+import { pageEdgeUnder } from './pageEdges.ts';
 
 type Mode =
   | { readonly kind: 'idle' }
@@ -16,6 +18,8 @@ type Mode =
   | { readonly kind: 'areaPress'; readonly event: PointerEvent; readonly area: PixelPoint }
   /** A finger, where a press cannot be taken back: a tap does it, a second finger does not. */
   | { readonly kind: 'touchPress'; readonly event: PointerEvent; readonly clicks: number }
+  /** On a page button at the edge: a tap turns the page, a drag is a stroke. */
+  | { readonly kind: 'edgePress'; readonly event: PointerEvent; readonly edge: PageEdge }
   | { readonly kind: 'pan'; x: number; y: number }
   /** A handle beside the picture: `grab` is where it was taken, in canvas pixels. */
   | {
@@ -130,6 +134,10 @@ export class PointerInput {
   get isBusy(): boolean {
     return this.mode.kind !== 'idle';
   }
+  /** Busy with something other than a press on a page button, which may yet be a tap. */
+  get isAtWork(): boolean {
+    return this.mode.kind !== 'idle' && this.mode.kind !== 'edgePress';
+  }
 
   /** Escape: forget the press; the engine is told by the caller. */
   abandon(): void {
@@ -216,7 +224,19 @@ export class PointerInput {
     } catch {
       // The pointer is already gone, or was made by a script.
     }
-    if (event.button === 1) {
+    const edge = pageEdgeUnder(event.target);
+    if (edge && event.button === 0 && !event.ctrlKey && !event.altKey && !this.isSpaceHeld) {
+      this.mode = { kind: 'edgePress', event, edge };
+      this.view.refreshOverlay();
+    } else if (
+      event.button === 0 &&
+      !this.isSpaceHeld &&
+      !rectContains(this.view.store.engine.canvas.bounds, this.pixel(event)) &&
+      this.options.pressBeside?.(this.pixel(event)) === true
+    ) {
+      // On another page of the column: that page comes in, and the press is spent.
+      this.mode = IDLE;
+    } else if (event.button === 1) {
       this.beginPan(event);
     } else if (
       event.button === 2 ||
@@ -286,7 +306,7 @@ export class PointerInput {
       this.moveResize(mode);
       return;
     }
-    this.isOverHandle = handleUnder(event.target) !== null;
+    this.isOverHandle = handleUnder(event.target) !== null || pageEdgeUnder(event.target) !== null;
 
     if (mode.kind === 'rightPress') {
       const { clientX, clientY, ctrlKey, button } = mode.event;
@@ -298,7 +318,7 @@ export class PointerInput {
       if (this.isStroking()) this.extend(event, at);
       return;
     }
-    if (mode.kind === 'areaPress' || mode.kind === 'touchPress') {
+    if (mode.kind === 'areaPress' || mode.kind === 'touchPress' || mode.kind === 'edgePress') {
       const { clientX, clientY, pointerType } = mode.event;
       const distance = Math.hypot(event.clientX - clientX, event.clientY - clientY);
       if (distance <= TAP[pointerType === 'touch' ? 'touch' : 'mouse']) return;
@@ -362,6 +382,8 @@ export class PointerInput {
       this.options.onContextMenu(event.clientX, event.clientY);
     } else if (mode.kind === 'areaPress') {
       this.clearArea(mode.area);
+    } else if (mode.kind === 'edgePress') {
+      this.options.onPageEdge(mode.edge);
     } else if (mode.kind === 'text') {
       view.textLayer?.release(at, event);
       view.refreshOverlay();

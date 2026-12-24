@@ -133,6 +133,32 @@ export function PageStrip() {
   );
 }
 
+/** The small picture of a page, in the shape of the page; empty until it is made. */
+export function PagePicture({
+  size,
+  picture,
+}: {
+  readonly size: PixelSize;
+  readonly picture: Bitmap | null;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const target = canvas.current;
+    const context = target?.getContext('2d');
+    if (!target || !context || !picture) return;
+    target.width = picture.width;
+    target.height = picture.height;
+    const { data } = toImageData(picture);
+    context.putImageData(new ImageData(data, picture.width, picture.height), 0, 0);
+  }, [picture]);
+  const { width, height } = size;
+  return (
+    <span className="page-thumb" style={{ aspectRatio: `${width} / ${height}` }}>
+      <canvas ref={canvas} aria-hidden="true" hidden={!picture} />
+    </span>
+  );
+}
+
 function PageOption({
   size,
   index,
@@ -161,7 +187,6 @@ function PageOption({
   onDragEnd(): void;
 }) {
   const item = useRef<HTMLLIElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
   const seen = useRef(onInView);
   useEffect(() => {
     seen.current = onInView;
@@ -187,17 +212,6 @@ function PageOption({
     };
   }, []);
 
-  useEffect(() => {
-    const target = canvas.current;
-    const context = target?.getContext('2d');
-    if (!target || !context || !picture) return;
-    target.width = picture.width;
-    target.height = picture.height;
-    const { data } = toImageData(picture);
-    context.putImageData(new ImageData(data, picture.width, picture.height), 0, 0);
-  }, [picture]);
-
-  const { width, height } = size;
   return (
     <li
       ref={item}
@@ -214,9 +228,7 @@ function PageOption({
       onDrop={onDrop}
       onDragEnd={onDragEnd}
     >
-      <span className="page-thumb" style={{ aspectRatio: `${width} / ${height}` }}>
-        <canvas ref={canvas} aria-hidden="true" hidden={!picture} />
-      </span>
+      <PagePicture size={size} picture={picture} />
       <span className="page-number" aria-hidden="true">
         {index + 1}
       </span>

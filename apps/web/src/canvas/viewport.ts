@@ -15,6 +15,15 @@ export const nextZoomOut = (zoom: number): number =>
 const FIT_MARGIN = 24;
 const OVERSCROLL = 64;
 
+/** Pixels of the picture on each side. */
+export interface Room {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+const NO_ROOM: Room = { left: 0, top: 0, right: 0, bottom: 0 };
+
 /**
  * Where the picture sits in the window. All of it is in device pixels and the
  * origin is whole, so a canvas pixel at an integer scale covers whole device
@@ -33,6 +42,8 @@ export class Viewport {
   private restY = 0;
   private currentZoom = 1;
   private canvas: PixelSize;
+  /** More to scroll through round the picture, in its pixels: the other pages of a column. */
+  private room: Room = NO_ROOM;
 
   constructor(canvas: PixelSize) {
     this.canvas = canvas;
@@ -65,6 +76,15 @@ export class Viewport {
   setCanvasSize(size: PixelSize): void {
     this.canvas = size;
     this.place(this.originX, this.originY);
+  }
+
+  /** Room beside the picture that can be scrolled to, in its pixels. */
+  setAround(room: Room): void {
+    this.room = { ...room };
+    this.place(this.originX, this.originY);
+  }
+  get around(): Room {
+    return this.room;
   }
 
   centre(): void {
@@ -169,22 +189,40 @@ export class Viewport {
 
   /** What the scroll bars show: start and length of the visible part, 0 to 1. */
   scrollRange(axis: 'x' | 'y'): { start: number; length: number } | null {
-    const [view, origin, side] =
-      axis === 'x'
-        ? [this.width, this.originX, this.canvas.width]
-        : [this.height, this.originY, this.canvas.height];
-    const content = side * this.scale;
+    const { view, origin, side, before, after } = this.axis(axis);
+    const content = (side + before + after) * this.scale;
     if (content <= view) return null;
-    const total = content + OVERSCROLL * this.dpr * 2;
-    return { start: (OVERSCROLL * this.dpr - origin) / total, length: view / total };
+    const over = OVERSCROLL * this.dpr;
+    const total = content + over * 2;
+    return { start: (over + before * this.scale - origin) / total, length: view / total };
   }
 
   scrollTo(axis: 'x' | 'y', start: number): void {
-    const side = axis === 'x' ? this.canvas.width : this.canvas.height;
+    const { side, before, after } = this.axis(axis);
     const over = OVERSCROLL * this.dpr;
-    const origin = over - start * (side * this.scale + over * 2);
+    const origin =
+      over + before * this.scale - start * ((side + before + after) * this.scale + over * 2);
     if (axis === 'x') this.place(origin, this.originY);
     else this.place(this.originX, origin);
+  }
+
+  private axis(axis: 'x' | 'y') {
+    const { room } = this;
+    return axis === 'x'
+      ? {
+          view: this.width,
+          origin: this.originX,
+          side: this.canvas.width,
+          before: room.left,
+          after: room.right,
+        }
+      : {
+          view: this.height,
+          origin: this.originY,
+          side: this.canvas.height,
+          before: room.top,
+          after: room.bottom,
+        };
   }
 
   private setZoom(zoom: number): void {
@@ -195,12 +233,14 @@ export class Viewport {
 
   private place(x: number, y: number): void {
     const over = OVERSCROLL * this.dpr;
-    const hold = (origin: number, side: number, view: number): number => {
-      const content = side * this.scale;
-      if (content <= view) return Math.round((view - content) / 2);
-      return Math.round(Math.min(over, Math.max(view - content - over, origin)));
+    const { room, scale } = this;
+    const hold = (origin: number, side: number, before: number, after: number, view: number) => {
+      const content = (side + before + after) * scale;
+      if (content <= view) return Math.round((view - content) / 2 + before * scale);
+      const least = view - (side + after) * scale - over;
+      return Math.round(Math.min(over + before * scale, Math.max(least, origin)));
     };
-    this.originX = hold(x, this.canvas.width, this.width);
-    this.originY = hold(y, this.canvas.height, this.height);
+    this.originX = hold(x, this.canvas.width, room.left, room.right, this.width);
+    this.originY = hold(y, this.canvas.height, room.top, room.bottom, this.height);
   }
 }

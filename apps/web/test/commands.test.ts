@@ -54,6 +54,8 @@ describe('The command table', () => {
       'image.trim': { key: 'KeyK', mod, alt },
       'image.size': { key: 'KeyR', mod, alt },
       'tools.signature': { key: 'KeyS', mod, alt },
+      'pages.previous': { key: 'ArrowLeft', alt },
+      'pages.next': { key: 'ArrowRight', alt },
     };
     for (const [id, shortcut] of Object.entries(keys)) {
       expect(commandById(id).shortcuts, id).toContainEqual(shortcut);

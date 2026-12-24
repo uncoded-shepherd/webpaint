@@ -402,6 +402,7 @@ export class Pages {
       this.done.pop();
       if (await this.apply(step.before, step.shownBefore)) this.undone.push(step);
       else this.done.push(step);
+      this.notify();
     });
   }
 
@@ -419,6 +420,7 @@ export class Pages {
       const step = this.undone.pop()!;
       if (await this.apply(step.after, step.shownAfter)) this.done.push(step);
       else this.undone.push(step);
+      this.notify();
     });
   }
 
@@ -482,6 +484,8 @@ export class Pages {
       });
       if (this.done.length > MAXIMUM_LIST_STEPS) this.done.shift();
       this.undone = [];
+      // The list was told before the step was in it: Undo would wait for the next change.
+      this.notify();
     });
   }
 
