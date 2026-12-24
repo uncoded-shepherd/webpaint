@@ -2,6 +2,10 @@
 
 ## Next
 
+- A document can have many pages. A PDF opens with all its pages in a list beside the picture, each drawn small; click one, or press Page Up and Page Down, to go to it. Each page keeps its own Undo, so going to another page and back loses nothing. The new Pages menu adds a blank page (as large as this one, Letter or A4), duplicates, rotates, moves (or drag a page in the list) and deletes pages, and adds the pages of another PDF or a picture; Undo takes each of these back. Saving as PDF writes every page, and pages not drawn on stay exactly as they were. A picture saved as PNG, JPEG or another kind is the page shown only, which the Save dialog says. A new picture can have pages too, and saves as one PDF. Help lists the new keys.
+- Projects of more than one page are saved as format version 3, with every page and the PDFs they came from. A project of one picture is written as before, so older versions still open it.
+- A large PDF takes little memory: a page is drawn when it is first shown, and pages not drawn on are let go again once they are a few pages back.
+- Not done yet: saving every page as a picture file of its own.
 - Saving a PDF shows how large the file will be, and how to make it smaller: pictures as JPEG at four steps, a lower resolution, gray, or black and white. Each choice shows the real size of the file, and "Fit under a size" finds one that is under 1, 2, 5 or 10 MB, or a size typed in. A preview shows part of the page as it will look. Help has a new entry, Make a PDF smaller.
 - Saving as JPEG or WebP shows the real size of the file at the quality chosen.
 

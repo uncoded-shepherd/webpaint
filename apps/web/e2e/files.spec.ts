@@ -318,9 +318,10 @@ test('A PDF: sign page 2, and pages 1 and 3 come out as they were', async ({ app
   expect(await app.undoDepth()).toBe(1);
   await pages.getByRole('button', { name: 'Next page' }).click();
   await expect(pages).toContainText('Page 3 of 3');
-  expect(await app.undoDepth(), 'a page change clears undo').toBe(0);
+  expect(await app.undoDepth(), 'each page has a history of its own').toBe(0);
   await pages.getByRole('button', { name: 'Previous page' }).click();
   await expect(pages).toContainText('Page 2 of 3');
+  expect(await app.undoDepth(), 'and keeps it').toBe(1);
   expect((await app.pixel(250, 150))![0], 'the line is on the page').toBeLessThan(60);
 
   const saved = await app.save();

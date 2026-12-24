@@ -45,12 +45,15 @@ function convert(value: unknown, change: (value: unknown) => unknown, depth = 0)
   );
 }
 
-/** With a `transfer` list the bitmap is given away; without one it is copied. */
+/**
+ * With a `transfer` list the bitmap is given away; without one it is copied. A bitmap
+ * that is in the value twice, as the first page of a document is, is given once.
+ */
 export const pack = (value: unknown, transfer?: Transferable[]): unknown =>
   convert(value, (item) => {
     if (!(item instanceof Bitmap)) return item;
     const { width, height, words } = item;
-    transfer?.push(words.buffer);
+    if (transfer && !transfer.includes(words.buffer)) transfer.push(words.buffer);
     return { packedBitmap: true, width, height, buffer: words.buffer } satisfies PackedBitmap;
   });
 

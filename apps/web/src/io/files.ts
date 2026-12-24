@@ -426,6 +426,7 @@ export class Files implements FileActions, PageActions {
 
   // Pages.
 
+  /** From the page shown: two taps while a page is drawn turn one page, as before. */
   nextPage(): Promise<void> {
     return this.goToPage(this.pages.index + 1);
   }

@@ -1,7 +1,9 @@
 import type { PixelSize } from '@app/engine';
 import { Bitmap, PaintEngine, WHITE, point, rgba8 } from '@app/engine';
 import { describe, expect, it } from 'vitest';
+import type { CodecClient } from '@app/codecs';
 import { KEPT_DRAWN_PAGES, Pages } from '../src/pages/pages.ts';
+import { KEPT_THUMBNAILS, Thumbnails } from '../src/pages/thumbnails.ts';
 
 const A4 = { width: 20, height: 30 };
 const PDF = new Uint8Array([37, 80, 68, 70]);
@@ -189,5 +191,34 @@ describe('A document of pages', () => {
     await Promise.all([1, 2, 3].map((index) => pages.goTo(pages.pages[index]!)));
     expect(pages.index).toBe(3);
     expect(loads).toEqual([1, 3]);
+  });
+});
+
+describe('The pictures of the pages', () => {
+  it('are made of the pages in view, and few are kept of the others', async () => {
+    const { pages } = setUp(KEPT_THUMBNAILS + 30);
+    const asked: number[] = [];
+    const client = {
+      pdfThumbnail: ([, index]: readonly [unknown, number]) => {
+        asked.push(index);
+        return Promise.resolve({ bitmap: new Bitmap(8, 10, WHITE) });
+      },
+      dispose: () => undefined,
+    } as unknown as CodecClient;
+    const thumbnails = new Thumbnails(pages, () => client);
+    const all = pages.pages;
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+    for (const page of all.slice(0, 3)) thumbnails.setInView(page, true);
+    for (let i = 0; i < 10; i++) await settled();
+    expect(thumbnails.of(all[0]!)?.width, 'the page drawn, from its pixels').toBe(40);
+    expect(thumbnails.of(all[1]!)?.width).toBe(8);
+    expect(thumbnails.of(all[3]!), 'out of view').toBeNull();
+    expect(asked).toEqual([1, 2]);
+    for (const page of all) thumbnails.setInView(page, true);
+    for (let i = 0; i < 400; i++) await settled();
+    for (const page of all.slice(0, -5)) thumbnails.setInView(page, false);
+    for (const page of all.slice(-5)) thumbnails.setInView(page, true);
+    expect(all.filter((page) => thumbnails.of(page)).length).toBeLessThanOrEqual(KEPT_THUMBNAILS);
+    for (const page of all.slice(-5)) expect(thumbnails.of(page)).not.toBeNull();
   });
 });

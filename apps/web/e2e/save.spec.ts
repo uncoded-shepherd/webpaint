@@ -310,7 +310,7 @@ test('A new picture has the size that is typed, and is clear when asked', async 
   await expect(clear).not.toBeChecked();
 });
 
-test('With a PDF open, only its own page put back at full size counts as saved', async ({
+test('With a PDF open, only every page at full size, as a PDF or a project, counts as saved', async ({
   app,
 }) => {
   await app.openFile({ name: 'contract.pdf', mimeType: '', buffer: pdfOfThree().bytes });
@@ -323,9 +323,9 @@ test('With a PDF open, only its own page put back at full size counts as saved',
   await app.press('ControlOrMeta+s');
   await expect(
     chosen(app).getByRole('radio', { name: 'PDF', exact: true }),
-  ).toHaveAccessibleDescription('Puts this page back, and keeps the others as they were');
+  ).toHaveAccessibleDescription('Every page: the ones not drawn on stay as they were');
   await app.press('Escape');
-  for (const [kind, scale] of [['PNG'], ['project'], ['PDF', '50%']] as const) {
+  for (const [kind, scale] of [['PNG'], ['PDF', '50%']] as const) {
     await app.save(kind, scale);
     await expect(mark(app), kind).toHaveText('Copy saved');
   }
@@ -335,9 +335,18 @@ test('With a PDF open, only its own page put back at full size counts as saved',
   await dialogOf(app).getByRole('radio', { name: 'Actual size' }).click();
   await app.download(() => app.press('Enter'));
   await expect(mark(app), 'edges may be gone').toHaveText('Copy saved');
-  await expect(mark(app)).toHaveAttribute('title', 'Only saving as PDF puts the page back.');
+  await expect(mark(app)).toHaveAttribute(
+    'title',
+    'Only saving as PDF or as the project keeps every page.',
+  );
   await app.save('PDF');
   await expect(mark(app)).toHaveCount(0);
+  await app.drag([
+    { x: 200, y: 160 },
+    { x: 300, y: 160 },
+  ]);
+  await app.save('project');
+  await expect(mark(app), 'the project keeps every page').toHaveCount(0);
 });
 
 test('A PDF gets the page that is chosen, and the choice is kept', async ({ app }) => {

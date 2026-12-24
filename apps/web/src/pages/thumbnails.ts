@@ -6,6 +6,11 @@ import type { Page, Pages } from './pages.ts';
 
 /** The longest side of a page's picture in the list, in pixels. */
 export const THUMBNAIL_SIDE = 160;
+/**
+ * Pictures kept at most, those last made: about 0.1 MB each, 12 MB in all. Pages out
+ * of view go first, and are drawn again when they come back.
+ */
+export const KEPT_THUMBNAILS = 120;
 /** The page being drawn on gets a new picture once the drawing rests this long. */
 const AFTER_EDIT_MS = 700;
 
@@ -51,6 +56,7 @@ export class Thumbnails {
   setInView(page: Page, isInView: boolean): void {
     if (isInView) this.inView.add(page);
     else this.inView.delete(page);
+    this.trim();
     this.draw();
   }
 
@@ -72,6 +78,14 @@ export class Thumbnails {
     for (const page of this.made.keys()) {
       // Pages taken out may come back with Undo; their picture is small.
       if (!pages.includes(page) && this.made.size > pages.length * 2) this.made.delete(page);
+    }
+  }
+
+  /** The oldest pictures of pages out of view go, down to the number kept. */
+  private trim(): void {
+    for (const old of this.made.keys()) {
+      if (this.made.size <= KEPT_THUMBNAILS) break;
+      if (!this.inView.has(old)) this.made.delete(old);
     }
   }
 
@@ -115,7 +129,10 @@ export class Thumbnails {
       bitmap = opened.bitmap;
     }
     if (!bitmap) return;
+    // Last in the map: the newest.
+    this.made.delete(page);
     this.made.set(page, { version, bitmap });
+    this.trim();
     this.changes += 1;
     for (const listener of [...this.listeners]) listener();
   }

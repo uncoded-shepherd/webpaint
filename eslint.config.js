@@ -189,9 +189,21 @@ export default tseslint.config(
   },
   {
     files: ['apps/web/**'],
+    ignores: ['apps/web/e2e/**'],
     rules: {
       'no-restricted-imports': boundary(
         '^@app/(engine|codecs)/|packages/',
+        'Import a package by its public name only.',
+      ),
+    },
+  },
+  {
+    // The app's tests make and read their PDFs with the codecs' pdf-lib, through the
+    // one file of the codecs' tests that is there for it.
+    files: ['apps/web/e2e/**'],
+    rules: {
+      'no-restricted-imports': boundary(
+        '^@app/(engine|codecs)/|packages/(?!codecs/e2e/pdfPages\\.ts$)',
         'Import a package by its public name only.',
       ),
     },
