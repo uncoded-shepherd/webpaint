@@ -226,6 +226,12 @@ test('A new document of two pages is one PDF, and a picture is the page shown', 
   await app.press('PageDown');
   await expect(status(app)).toContainText('Page 2 of 2');
   expect(await darkest(app, middle), 'page 2 kept it').toBeLessThan(60);
+  await app.menu('Pages', 'Rotate page right');
+  expect(await app.size()).toEqual({ width: size.height, height: size.width });
+  const thumb = (await option(app, 2, 2).locator('.page-thumb').boundingBox())!;
+  expect(thumb.height, 'the list shows it turned').toBeGreaterThan(thumb.width);
+  await app.press('ControlOrMeta+z');
+  expect(await app.size()).toEqual(size);
 
   await app.press('ControlOrMeta+s');
   const dialog = app.page.getByRole('dialog', { name: 'Save' });

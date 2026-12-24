@@ -247,6 +247,11 @@ export class Pages {
     return !stack || (stack.undoSerial === 0 && !stack.hasDropped);
   }
 
+  /** Its size in pixels: the page shown is as large as the canvas is now. */
+  sizeIn(page: Page): PixelSize {
+    return page === this.shown ? sizeOf(this.options.engine.canvas) : page.size;
+  }
+
   /** Its size in points, as it is written. */
   pointsOf(page: Page): PixelSize {
     const size = page === this.shown ? sizeOf(this.options.engine.canvas) : page.size;
@@ -328,6 +333,11 @@ export class Pages {
     const stack = engine.undoStack;
     if (this.undone.length > 0 && stack.redoCount === 0 && stack.undoSerial === undoClock()) {
       this.undone = [];
+    }
+    // Turned or resized: the list shows it at once.
+    if (!sameSize(this.shown.size, engine.canvas)) {
+      this.shown.size = sizeOf(engine.canvas);
+      this.notify();
     }
     const others = this.list
       .filter((page) => page !== this.shown && page.state)

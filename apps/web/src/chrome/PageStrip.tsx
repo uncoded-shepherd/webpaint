@@ -1,4 +1,4 @@
-import type { Bitmap } from '@app/engine';
+import type { Bitmap, PixelSize } from '@app/engine';
 import { toImageData } from '@app/engine';
 import type { DragEvent, KeyboardEvent } from 'react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -94,7 +94,7 @@ export function PageStrip() {
         {all.map((page, index) => (
           <PageOption
             key={page.id}
-            page={page}
+            size={pages.sizeIn(page)}
             index={index}
             count={all.length}
             isChosen={page === chosen}
@@ -134,7 +134,7 @@ export function PageStrip() {
 }
 
 function PageOption({
-  page,
+  size,
   index,
   count,
   isChosen,
@@ -147,7 +147,7 @@ function PageOption({
   onDrop,
   onDragEnd,
 }: {
-  readonly page: Page;
+  readonly size: PixelSize;
   readonly index: number;
   readonly count: number;
   readonly isChosen: boolean;
@@ -197,7 +197,7 @@ function PageOption({
     context.putImageData(new ImageData(data, picture.width, picture.height), 0, 0);
   }, [picture]);
 
-  const { width, height } = page.size;
+  const { width, height } = size;
   return (
     <li
       ref={item}
