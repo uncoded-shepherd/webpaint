@@ -297,3 +297,218 @@ test.describe('On a phone', () => {
     expect(saved.bytes.length).toBe(shown);
   });
 });
+
+// Together with the canvas handles: a page made larger, then made smaller to save.
+
+const RESIZE = {
+  right: 'Resize canvas: right edge',
+  bottom: 'Resize canvas: bottom edge',
+  corner: 'Resize canvas: bottom right corner',
+} as const;
+const handleOf = (app: AppPage, which: keyof typeof RESIZE) =>
+  app.page.getByRole('button', { name: RESIZE[which], exact: true });
+const sizeShown = (app: AppPage) => app.page.getByTestId('canvas-size');
+const TOGETHER = 'test-results/together';
+
+/** The corner, by the keyboard: 72 px wider and taller, which is 36 points, half an inch. */
+async function growByKeys(app: AppPage): Promise<void> {
+  await handleOf(app, 'corner').focus();
+  for (let i = 0; i < 7; i++) {
+    await app.press('Shift+ArrowRight');
+    await app.press('Shift+ArrowDown');
+  }
+  for (let i = 0; i < 2; i++) {
+    await app.press('ArrowRight');
+    await app.press('ArrowDown');
+  }
+  await expect(sizeShown(app)).toHaveText('1296 × 1656 px');
+  await app.press('Enter');
+  expect(await app.size()).toEqual({ width: 1296, height: 1656 });
+}
+
+/** Where the keyboard is: which part of the page, and what it is called. */
+const whereFocus = (app: AppPage) =>
+  app.page.evaluate(() => {
+    const at = document.activeElement;
+    const legend = at?.closest('fieldset')?.querySelector('legend')?.textContent;
+    return {
+      key: (legend ?? at?.getAttribute('aria-label') ?? at?.textContent ?? '').trim(),
+      tag: at?.tagName ?? '',
+      isHandle: at?.hasAttribute('data-canvas-handle') ?? false,
+      isInDialog: at?.closest('dialog[open]') !== null && at?.closest('dialog[open]') !== undefined,
+      isCanvas: at?.classList.contains('canvas') ?? false,
+    };
+  });
+
+test('A signed page made larger by the handles saves at the size the panel says, on the page the dialog says', async ({
+  app,
+}) => {
+  test.setTimeout(400_000);
+  await fillIn(app);
+  expect(await app.size()).toEqual({ width: 1224, height: 1584 });
+  await growByKeys(app);
+  const dialog = await openPanel(app);
+  // The page grows with the picture, at 2 px a point, and the dialog says so.
+  await expect(dialog.locator('.page-options .hint')).toHaveText('9 × 11.5 in (229 × 292 mm)');
+  await dialog
+    .getByRole('group', { name: 'Pictures' })
+    .getByRole('radio', { name: /^Good\b/ })
+    .check();
+  await expect(dialog.locator('.fold-line')).toContainText('Good pictures');
+  const shown = await shownBytes(dialog);
+  const saved = await app.download(() =>
+    dialog.getByRole('button', { name: 'Save', exact: true }).click(),
+  );
+  expect(isPdf(saved.bytes)).toBe(true);
+  expect(saved.bytes.length, 'the size shown is the size saved').toBe(shown);
+  const sizes = pageSizes(saved.bytes).sort((a, b) => a[0]! - b[0]!);
+  expect(sizes, 'the edited page is larger, the other is as it was').toEqual([
+    [612, 792],
+    [648, 828],
+  ]);
+  await opensAgain(app, saved.bytes);
+});
+
+test('While the Save dialog is open the handles are out of reach, and after it they work', async ({
+  app,
+}) => {
+  test.setTimeout(400_000);
+  await fillIn(app);
+  const steps = await app.undoDepth();
+  const corner = handleOf(app, 'corner');
+  await expect(corner).toBeVisible();
+  const box = (await corner.boundingBox())!;
+  // A size begun by the keyboard and not applied is let go of when the dialog takes the keyboard.
+  await corner.focus();
+  await app.press('Shift+ArrowRight');
+  await expect(sizeShown(app)).toHaveText('1234 × 1584 px');
+  const dialog = await openPanel(app);
+  await expect(sizeShown(app)).toHaveText('1224 × 1584 px');
+  await shownBytes(dialog);
+  await expect(dialog.locator('.size-choice .size-number', { hasText: 'Working' })).toHaveCount(0, {
+    timeout: 120_000,
+  });
+  await expect(handleOf(app, 'corner')).toHaveCount(1);
+  for (let i = 0; i < 60; i++) {
+    await app.press('Tab');
+    const at = await whereFocus(app);
+    expect(at.isHandle, `Tab ${i + 1} is not on a handle`).toBe(false);
+    if (at.tag !== 'BODY')
+      expect(at.isInDialog, `Tab ${i + 1} (${at.key}) is in the dialog`).toBe(true);
+  }
+  // The arrows in the dialog change its choices, never the canvas.
+  await dialog
+    .getByRole('group', { name: 'Resolution' })
+    .getByRole('radio', { checked: true })
+    .focus();
+  await app.press('ArrowDown');
+  await expect(sizeShown(app)).toHaveText('1224 × 1584 px');
+  // A press where the corner shows behind the dialog does not take hold of it.
+  await app.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await app.page.mouse.down();
+  await app.page.mouse.move(box.x + 100, box.y + 100, { steps: 4 });
+  await app.page.mouse.up();
+  if (await dialog.isVisible()) await app.press('Escape');
+  await expect(dialog).toBeHidden();
+  expect(await app.size()).toEqual({ width: 1224, height: 1584 });
+  expect(await app.undoDepth()).toBe(steps);
+  // The keyboard is back on the canvas, and the handles come next.
+  expect((await whereFocus(app)).isCanvas, 'the canvas has the keyboard').toBe(true);
+  await app.press('Tab');
+  await expect(handleOf(app, 'right')).toBeFocused();
+  await app.press('ArrowRight');
+  await app.press('Enter');
+  expect(await app.size()).toEqual({ width: 1225, height: 1584 });
+  expect(await app.undoDepth()).toBe(steps + 1);
+});
+
+test('Tab takes the canvas, the three handles, then the rest; in Save, the export size in the order it is seen', async ({
+  app,
+}) => {
+  test.setTimeout(400_000);
+  await fillIn(app);
+  await app.canvas.focus();
+  const ahead: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    await app.press('Tab');
+    ahead.push((await whereFocus(app)).key);
+  }
+  expect(ahead.slice(0, 3)).toEqual([RESIZE.right, RESIZE.bottom, RESIZE.corner]);
+  expect(ahead[3], 'after the handles the keyboard goes on').not.toMatch(/^Resize canvas/);
+  for (const which of ['corner', 'bottom', 'right'] as const) {
+    await app.press('Shift+Tab');
+    await expect(handleOf(app, which)).toBeFocused();
+  }
+  await app.press('Shift+Tab');
+  expect((await whereFocus(app)).isCanvas, 'Shift+Tab goes back to the canvas').toBe(true);
+
+  const dialog = await openPanel(app);
+  await shownBytes(dialog);
+  await expect(dialog.locator('.size-choice .size-number', { hasText: 'Working' })).toHaveCount(0, {
+    timeout: 120_000,
+  });
+  const stops: string[] = [];
+  for (let i = 0; i < 60; i++) {
+    await app.press('Tab');
+    const at = await whereFocus(app);
+    if (at.isInDialog) stops.push(at.key);
+  }
+  // From the first stop of the dialog, its close button, round once.
+  const round = stops.slice(stops.indexOf('Close'));
+  const first = (start: string) => round.findIndex((key) => key.startsWith(start));
+  const order = [
+    'Close',
+    'File name',
+    'Kind',
+    'Export size',
+    'Pictures',
+    'Resolution',
+    'Color',
+    'Fit under a size',
+    'Preview at 100%',
+    'Options',
+    'Cancel',
+    'Save',
+  ].map((start) => [start, first(start)] as const);
+  for (const [start, at] of order) expect(at, `Tab reaches ${start}`).toBeGreaterThanOrEqual(0);
+  const indexes = order.map(([, at]) => at);
+  expect(indexes, `in the order seen: ${round.join(' | ')}`).toEqual(
+    [...indexes].sort((a, b) => a - b),
+  );
+});
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const width of [1280, 390] as const) {
+    test.describe(`Both at ${width} in ${colorScheme}`, () => {
+      const isPhone = width === 390;
+      test.use({
+        viewport: { width, height: isPhone ? 780 : 900 },
+        colorScheme,
+        ...(isPhone ? { hasTouch: true } : {}),
+      });
+      test('the handles on a PDF page, then its Export size', async ({ app, browserName }) => {
+        test.setTimeout(300_000);
+        const shot = (name: string) =>
+          `${TOGETHER}/${browserName}-${width}-${colorScheme}-${name}.png`;
+        await fillIn(app);
+        // The whole page in the window, and a step smaller, so that the corner shows.
+        await app.press('ControlOrMeta+9');
+        await app.press('ControlOrMeta+-');
+        await app.frame();
+        await expect(handleOf(app, 'corner')).toBeInViewport();
+        await app.page.screenshot({ path: shot('1-handles') });
+        await growByKeys(app);
+        await app.frame();
+        await app.page.screenshot({ path: shot('2-larger') });
+        const dialog = await openPanel(app);
+        await shownBytes(dialog);
+        await expect(
+          dialog.locator('.size-choice .size-number', { hasText: 'Working' }),
+        ).toHaveCount(0, { timeout: 120_000 });
+        await dialog.screenshot({ path: shot('3-export-size') });
+        await dialog.locator('.page-options').scrollIntoViewIfNeeded();
+        await app.page.screenshot({ path: shot('4-page') });
+      });
+    });
+  }
+}

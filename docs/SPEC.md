@@ -165,6 +165,17 @@ Speech bubble · Polygon.
 - **Escape** abandons the stroke, pending shape, text box, floating paste,
   selection or open panel, whichever is in flight. Only typed text leaves a step
   in the history, since it can be a lot of work.
+- **[WEB] Canvas handles:** three small squares just outside the picture, on the
+  right edge, the bottom edge and the bottom right corner, size the canvas by
+  dragging (24 px to hit, 44 px on a touch screen). The top left stays where it is,
+  as with Image > Canvas size, and new room is filled with Color 2. While dragging, a
+  dashed outline and the status line show the new size; letting go makes it one undo
+  step, `Escape` or a second finger lets go of it, and `Shift` on the corner keeps the
+  shape. The size counts in canvas pixels at any zoom. During a stroke they do
+  nothing. By the keyboard they come after the canvas: the arrows change the size by
+  1 px (10 with `Shift`), `Enter` applies, `Escape` or leaving the button lets go.
+  View > Canvas handles turns them off, and that is remembered. No handles on the left
+  and top: the canvas grows and shrinks from its top left.
 
 ## 8. Image commands
 
@@ -308,8 +319,10 @@ list of steps, resolution first, then JPEG quality, then color, and takes the fi
 that fits or says it cannot and what the smallest is. A preview shows a part of the
 page at 100%, as it is and as it will be, and can be moved. Pictures on the other
 pages are made smaller too where that makes them smaller, and those of a kind that
-is not read are left as they are, which the panel says. The page sizes in points
-never change. JPEG and WebP show the real size of the file at the quality chosen,
+is not read are left as they are, which the panel says. These choices never change
+the page sizes in points. A page whose canvas was made larger or smaller (by the
+canvas handles or Image > Canvas size) goes back at its new size, 2 px a point, and
+the Save dialog says that size under Page. JPEG and WebP show the real size of the file at the quality chosen,
 and can fit under a size as well; the other kinds show their real size.
 
 **[WEB] Crash recovery:** the current document autosaves to IndexedDB in the

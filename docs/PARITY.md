@@ -117,6 +117,7 @@ Selections and floating content:
 - [x] Pixel grid (`Mod+'`) from 4x (e2e/view)
 - [x] The footprint ring shows the pixels the next stroke covers; above 4x the pixel under the pointer is outlined (e2e/drawing, e2e/details)
 - [x] `Escape` abandons whatever is in flight (paintEngine, e2e/polish, e2e/shapes, e2e/select)
+- [x] [WEB] Canvas handles: right, bottom and corner, by mouse, touch and keyboard, one undo step, Color 2 fill, any zoom, View > Canvas handles (web/canvasResize, e2e/handles, e2e/exportsize)
 
 ## 8. Image commands
 
@@ -174,7 +175,7 @@ Selections and floating content:
 - [x] Saves PDF, which opens again at the size of the picture (codecs/pdf, e2e/files, e2e/firstuse)
 - [x] Only formats this browser can encode are offered (codecs/images, e2e/files)
 - [x] `.webpaint` is a zip of `canvas.png`, `base.png` and `document.json` (codecs/document, codecs/images)
-- [x] [WEB] PDF export size: the real size of each choice, fit under a size, a preview at 100%, the help entry Make a PDF smaller (codecs/pdfCompression, web/exportSize, codecs/pdfSize, e2e/exportsize)
+- [x] [WEB] PDF export size: the real size of each choice, fit under a size, a preview at 100%, the help entry Make a PDF smaller; a page made larger by the handles saves at the size shown, on the page the dialog says (codecs/pdfCompression, web/exportSize, codecs/pdfSize, e2e/exportsize)
 - [x] PDF: opens at 144 dpi, saves at the original size, untouched pages copied through, page control, a page change clears undo (codecs/pdf, e2e/files)
 - [x] Crash recovery in this browser, offered on the next visit for seven days, cleared by discarding, by closing a saved page or by another document; a restored copy stays until there is a new one, and with no room for a copy the app asks before it reads a file (e2e/files, e2e/kept)
 - [x] Leaving with unsaved changes asks first (e2e/chrome)
