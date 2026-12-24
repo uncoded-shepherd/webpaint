@@ -143,7 +143,8 @@ test('With reduced motion nothing on the page moves or fades', async ({ app }) =
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await typeSomething();
   expect((await moving()).length, 'otherwise some do').toBeGreaterThan(0);
-  expect(await running(), 'and the caret blinks').toBeGreaterThan(0);
+  // WebKit may start the blink a frame or more after the style says it.
+  await expect.poll(running, { message: 'and the caret blinks' }).toBeGreaterThan(0);
 });
 
 test('A picture is made, changed and saved without a mouse', async ({ app }) => {
