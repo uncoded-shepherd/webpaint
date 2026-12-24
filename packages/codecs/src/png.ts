@@ -129,7 +129,7 @@ const ADAM7: readonly Pass[] = [
   { x: 0, y: 1, dx: 1, dy: 2 },
 ];
 
-function unfilter(filter: number, row: Uint8Array, above: Uint8Array, step: number): void {
+export function unfilter(filter: number, row: Uint8Array, above: Uint8Array, step: number): void {
   const n = row.length;
   switch (filter) {
     case 0:
@@ -334,7 +334,7 @@ export function* filteredRows(bitmap: Bitmap, channels: 3 | 4): Generator<Bytes>
 }
 
 /** Filters a row and returns how far from zero it is, giving up once it is worse than `limit`. */
-function filterRow(
+export function filterRow(
   filter: number,
   row: Uint8Array,
   above: Uint8Array,

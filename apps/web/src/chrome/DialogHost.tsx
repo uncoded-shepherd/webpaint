@@ -4,7 +4,7 @@ import { useEditor } from '../editor.ts';
 import { ColourPicker } from './ColourPicker.tsx';
 import { IconButton } from './controls.tsx';
 import type { DialogState, Message, Question } from './dialogs.ts';
-import { AboutDialog, ShortcutsDialog } from './HelpDialogs.tsx';
+import { AboutDialog, ShortcutsDialog, SmallerPdfDialog } from './HelpDialogs.tsx';
 import { ImageSizeDialog } from './ImageSizeDialog.tsx';
 import { Modal } from './Modal.tsx';
 import { NewDialog } from './NewDialog.tsx';
@@ -43,6 +43,8 @@ export function DialogHost() {
         return <ShortcutsDialog onClose={close} />;
       case 'about':
         return <AboutDialog onClose={close} />;
+      case 'smallerPdf':
+        return <SmallerPdfDialog onClose={close} />;
       case 'colorPicker':
         return <ColourPicker picking={picking} />;
       case 'signature':

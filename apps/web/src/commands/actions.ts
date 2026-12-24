@@ -1,4 +1,4 @@
-import type { PdfPaper } from '@app/codecs';
+import type { PdfCompression, PdfPaper } from '@app/codecs';
 import type { NewPicture } from '../io/newPicture.ts';
 import type { SaveKind } from '../io/saveKinds.ts';
 
@@ -27,6 +27,8 @@ export interface SaveRequest {
   readonly quality: number;
   /** For a PDF whose page is not to be as large as the picture. */
   readonly paper?: PdfPaper | undefined;
+  /** For a PDF to be written smaller than it is. */
+  readonly compression?: PdfCompression | undefined;
 }
 
 /** io/clipboard.ts */
@@ -63,6 +65,7 @@ export type DialogName =
   | 'signature'
   | 'colorPicker'
   | 'shortcuts'
+  | 'smallerPdf'
   | 'about';
 
 /** chrome/ : dialogs and messages. */
