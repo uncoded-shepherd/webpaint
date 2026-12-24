@@ -153,7 +153,7 @@ for (const width of [1280, 390]) {
     const right = () => bar.evaluate((it) => [it.scrollWidth, it.clientWidth] as const);
     await page.mouse.move(width / 2, 5);
     const before = await places();
-    expect(before, 'pages and zoom').toHaveLength(6);
+    expect(before, 'the page shown, and zoom').toHaveLength(5);
     await app.press('m');
     await app.drag([
       { x: 20, y: 20 },

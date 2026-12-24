@@ -6,6 +6,7 @@
 - "Page 2 of 5" in the status bar is a button: it opens a list of the pages, each drawn small, to go to one. The small arrows beside it are gone.
 - Alt and Left or Right turn the page too, as Page Up and Page Down do. Help lists them.
 - Undo is offered at once after a page is added, moved or deleted, not only after the next change.
+- Help > About shows the version, and the start of the build's name, as in "Version 0.1.6, build 1a2b3c4d".
 - A trial, off unless switched on in the browser's storage (webpaint:all-pages = on): "All pages" shows every page one under another, scrolled through as one document; a press on another page makes it the one drawn on.
 
 ## 0.1.5

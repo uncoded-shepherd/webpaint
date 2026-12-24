@@ -5,6 +5,7 @@ import { REMOVE_KEPT } from '../commands/help.ts';
 import { shortcutLabel } from '../commands/shortcuts.ts';
 import { useEditor } from '../editor.ts';
 import { KEPT_FOR_DAYS } from '../io/recovery.ts';
+import { APP_VERSION, buildOfPage, versionText } from '../version.ts';
 import { Modal } from './Modal.tsx';
 
 const GROUPS: readonly (readonly [CommandGroup, string])[] = [
@@ -133,6 +134,7 @@ export function AboutDialog({ onClose }: { onClose(): void }) {
   return (
     <Modal title={`About ${APP_NAME}`} onClose={onClose}>
       <p>A small paint program that runs in this browser.</p>
+      <p className="hint about-version">{versionText(APP_VERSION, buildOfPage())}</p>
       <p className="hint">
         Your pictures never leave this computer. Nothing is uploaded, and saving downloads a file.
       </p>

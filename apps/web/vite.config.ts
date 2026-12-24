@@ -1,9 +1,15 @@
+import { readFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { APP_NAME } from './src/brand.ts';
 import { offline } from './src/pwa/build/plugin.ts';
 
+const { version } = JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8')) as {
+  version: string;
+};
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   // Relative URLs, so the same build works at any path on any static host.
   base: './',
   plugins: [

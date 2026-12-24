@@ -228,6 +228,9 @@ test('On a phone the side buttons stay above the tools and are big enough', asyn
   const list = (await app.page.getByRole('dialog', { name: 'Go to page' }).boundingBox())!;
   expect(list.x + list.width).toBeLessThanOrEqual(390);
   expect(list.y).toBeGreaterThanOrEqual(0);
+  expect(list.y + list.height, 'above its button').toBeLessThanOrEqual(jump.y + 0.5);
+  const whole = (await app.page.locator('.app').boundingBox())!;
+  expect(whole.y, 'nothing scrolled to show it').toBe(0);
 });
 
 test('Less motion: the buttons appear and go at once', async ({ app }) => {
