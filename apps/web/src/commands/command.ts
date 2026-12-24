@@ -3,7 +3,7 @@ import type { AppState } from '../state/store.ts';
 import type { AppActions } from './actions.ts';
 
 export type CommandGroup =
-  'file' | 'edit' | 'view' | 'image' | 'tools' | 'shape' | 'text' | 'color' | 'help';
+  'file' | 'edit' | 'view' | 'image' | 'pages' | 'tools' | 'shape' | 'text' | 'color' | 'help';
 
 /** `mod` is Command on macOS and Ctrl elsewhere. */
 export interface Shortcut {

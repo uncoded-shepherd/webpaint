@@ -934,6 +934,14 @@ export class PaintEngine {
     }
     return picture;
   }
+  /** `renderedCanvas` of a page that is not in. A new bitmap. */
+  renderedPage(page: EnginePage): Bitmap {
+    const picture = page.canvas.clone();
+    if (this.textRasterizer && page.textObjects.length > 0) {
+      drawTextObjects(picture, page.textObjects, this.textRasterizer);
+    }
+    return picture;
+  }
   /**
    * One part of `renderedCanvas`, for drawing the screen: a 4K picture takes a
    * whole frame to copy. Cut off at the edges of the canvas; null for nothing on it.

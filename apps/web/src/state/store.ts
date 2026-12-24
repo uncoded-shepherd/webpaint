@@ -22,6 +22,11 @@ export interface PageInfo {
   readonly count: number;
 }
 
+export interface HistoryNames {
+  readonly undoName: string | null;
+  readonly redoName: string | null;
+}
+
 /**
  * What the chrome renders from. Immutable: a new object only when a field
  * really changed, so a stroke in progress, which changes none of them,
@@ -118,6 +123,8 @@ export interface EditorStore {
   /** Out of the way of the picture, where they lie over it. */
   tuckOptions(): void;
   setPage(page: PageInfo | null): void;
+  /** What Undo and Redo would do, when that is more than the history of the page in. */
+  setHistory(names: (() => HistoryNames) | null): void;
   setShowsPixelGrid(isShown: boolean): void;
   setShowsCanvasHandles(isShown: boolean): void;
   setRailEdge(edge: RailEdge): void;

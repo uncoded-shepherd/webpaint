@@ -31,6 +31,26 @@ export interface SaveRequest {
   readonly compression?: PdfCompression | undefined;
 }
 
+/** io/files.ts and pages/ : the pages of the document, and the history of all of them. */
+export interface PageActions {
+  /** Takes back the newest step: of this page, or of the list of pages. */
+  undo(): Promise<void>;
+  redo(): Promise<void>;
+  nextPage(): Promise<void>;
+  previousPage(): Promise<void>;
+  /** A blank page after this one, as large as it, or of a named size. */
+  addPage(size?: 'same' | 'letter' | 'a4'): Promise<void>;
+  duplicatePage(): Promise<void>;
+  /** Not the last page. */
+  deletePage(): Promise<void>;
+  /** Up the list for less than 0. */
+  movePageBy(steps: number): Promise<void>;
+  /** A quarter turn right. */
+  rotatePage(): Promise<void>;
+  /** Pages from a PDF or a picture the user picks, after this one. */
+  addPagesFromFile(): void;
+}
+
 /** io/clipboard.ts */
 export interface ClipboardActions {
   copy(): Promise<void>;
@@ -84,6 +104,7 @@ export interface KeptActions {
 export interface AppActions {
   readonly kept: KeptActions;
   readonly files: FileActions;
+  readonly pages: PageActions;
   readonly clipboard: ClipboardActions;
   readonly view: ViewActions;
   readonly text: TextActions;

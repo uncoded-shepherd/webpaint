@@ -40,6 +40,7 @@ const CALLS = [
   'decodeImage',
   'encodeImage',
   'openPdf',
+  'pdfThumbnail',
   'writePdf',
   'measurePdf',
   'readDocument',

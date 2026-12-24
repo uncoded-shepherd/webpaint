@@ -21,6 +21,14 @@ const calls = {
       (within, message) => scope.postMessage({ id: current, within, message }, []),
       options,
     ),
+  /** `openPdf` for a picture of a page in the list of pages: small, and named apart. */
+  pdfThumbnail: (data: Uint8Array, pageIndex: number, options: PdfOpenOptions) =>
+    openPdf(
+      data,
+      pageIndex,
+      (within, message) => scope.postMessage({ id: current, within, message }, []),
+      options,
+    ),
   writePdf: (
     bitmap: Bitmap,
     source?: PdfSource | PdfPlan,

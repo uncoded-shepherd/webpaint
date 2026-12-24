@@ -14,6 +14,7 @@ const GROUPS: readonly (readonly [CommandGroup, string])[] = [
   ['edit', 'Edit'],
   ['view', 'View'],
   ['image', 'Image'],
+  ['pages', 'Pages'],
   ['text', 'Text'],
   ['color', 'Color'],
 ];

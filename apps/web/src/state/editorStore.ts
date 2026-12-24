@@ -7,7 +7,14 @@ import {
   sizeRange,
   startingSizes,
 } from '@app/engine';
-import type { AppState, DirtyListener, EditorStore, PageInfo, Preferences } from './store.ts';
+import type {
+  AppState,
+  DirtyListener,
+  EditorStore,
+  HistoryNames,
+  PageInfo,
+  Preferences,
+} from './store.ts';
 
 const RECENT_COLOURS = 14;
 export const DEFAULT_PREFERENCES: Preferences = Object.freeze({
@@ -32,6 +39,7 @@ export function createEditorStore(
   let isOptionsOpen = true;
   let areOptionsDocked = false;
   let page: PageInfo | null = null;
+  let history: (() => HistoryNames) | null = null;
   let { showsPixelGrid, showsCanvasHandles, railEdge, recentColours } = preferences;
   /** The size to go back to when the highlighter, which cannot be thin, is put down. */
   let sizeBeforeHighlighter: number | null = null;
@@ -45,14 +53,18 @@ export function createEditorStore(
 
   function snapshot(): AppState {
     const { canvas, undoStack } = engine;
+    const names = history?.() ?? {
+      undoName: undoStack.undoActionName,
+      redoName: undoStack.redoActionName,
+    };
     return {
       settings: engine.settings,
       colours: engine.colours,
       palette,
       recentColours,
       canvasSize: { width: canvas.width, height: canvas.height },
-      undoName: undoStack.undoActionName,
-      redoName: undoStack.redoActionName,
+      undoName: names.undoName,
+      redoName: names.redoName,
       hasSelection: engine.hasSelection,
       hasFloating: engine.floating !== null,
       hasPendingShape: engine.hasPendingShape,
@@ -227,6 +239,10 @@ export function createEditorStore(
     },
     setPage(next) {
       page = next;
+      sync();
+    },
+    setHistory(names) {
+      history = names;
       sync();
     },
     setShowsPixelGrid(isShown) {

@@ -9,9 +9,9 @@ export const editCommands: readonly Command[] = [
     shortcuts: [{ key: 'z', mod: true }],
     contextMenu: 10,
     isEnabled: (state) => state.isEditingText || state.undoName !== null,
-    run: ({ store, actions }) => {
+    run: ({ actions }) => {
       if (actions.text.stepTyping('undo')) return;
-      if (actions.text.finishEditing()) store.noteChange(store.engine.undo());
+      if (actions.text.finishEditing()) void actions.pages.undo();
     },
   },
   {
@@ -25,9 +25,9 @@ export const editCommands: readonly Command[] = [
     ],
     contextMenu: 11,
     isEnabled: (state) => state.isEditingText || state.redoName !== null,
-    run: ({ store, actions }) => {
+    run: ({ actions }) => {
       if (actions.text.stepTyping('redo')) return;
-      if (actions.text.finishEditing()) store.noteChange(store.engine.redo());
+      if (actions.text.finishEditing()) void actions.pages.redo();
     },
   },
 ];

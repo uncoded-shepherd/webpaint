@@ -377,7 +377,14 @@ describe('A document of pages', () => {
   const paged = {
     ...plain,
     pages: [
-      { isEdited: true, origin: origin(2), width: p.WIDTH, height: p.HEIGHT, textObjects: [] },
+      {
+        isEdited: true,
+        origin: origin(2),
+        rendered: p.rgba,
+        width: p.WIDTH,
+        height: p.HEIGHT,
+        textObjects: [],
+      },
       {
         isEdited: true,
         base: secondBase,
@@ -412,6 +419,16 @@ describe('A document of pages', () => {
     expect(two?.textObjects.map(({ id }) => id)).toEqual(['t']);
     expect(three).toMatchObject({ canvas: null, isEdited: false, width: 400, height: 200 });
     expect(three?.origin).toEqual(origin(0));
+  });
+
+  it('keeps a first page that is as its PDF has it without its pixels', async () => {
+    const dot = new Bitmap(1, 1);
+    const first = { isEdited: false, origin: origin(1), width: 400, height: 200, textObjects: [] };
+    const opened = await readDocument(
+      await writeDocument({ ...paged, base: dot, rendered: dot, pages: [first, ...paged.pages] }),
+    );
+    expect(opened.pages?.[0]).toMatchObject({ canvas: null, width: 400, height: 200 });
+    expect(opened.pages).toHaveLength(4);
   });
 
   it('is still written as version 2 when it is one picture', async () => {

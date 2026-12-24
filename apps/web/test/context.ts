@@ -23,6 +23,25 @@ export function newContext(store = newStore()): CommandContext {
       share: done(),
       captureScreen: done(),
     },
+    pages: {
+      // The history of the page in, as it is with one page.
+      undo: vi.fn(() => {
+        store.noteChange(store.engine.undo());
+        return Promise.resolve();
+      }),
+      redo: vi.fn(() => {
+        store.noteChange(store.engine.redo());
+        return Promise.resolve();
+      }),
+      nextPage: done(),
+      previousPage: done(),
+      addPage: done(),
+      duplicatePage: done(),
+      deletePage: done(),
+      movePageBy: done(),
+      rotatePage: done(),
+      addPagesFromFile: vi.fn(),
+    },
     clipboard: { copy: done(), cut: done(), copyWholeImage: done(), paste: done() },
     view: { zoomIn: vi.fn(), zoomOut: vi.fn(), zoomToActualSize: vi.fn(), zoomToFit: vi.fn() },
     text: { finishEditing: vi.fn(() => true), stepTyping: vi.fn(() => false) },

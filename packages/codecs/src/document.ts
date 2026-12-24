@@ -27,7 +27,8 @@ export const DOCUMENT_FORMAT_VERSION = 2;
 export const PAGED_FORMAT_VERSION = 3;
 /** More pages than a person would draw on, and few enough to check one by one. */
 export const MAXIMUM_DOCUMENT_PAGES = 1000;
-const MAXIMUM_SOURCES = 16;
+/** The PDFs pages may come from in one document. */
+export const MAXIMUM_DOCUMENT_SOURCES = 16;
 /** All the pages with pixels together, as they are unpacked: four of the largest canvas. */
 const MAXIMUM_DOCUMENT_PIXELS = 4 * Bitmap.maximumPixelCount;
 /** All entries together, as they are unpacked. */
@@ -63,7 +64,10 @@ export interface DocumentPageMetadata {
   readonly textObjects?: readonly TextObject[];
 }
 
-/** One page to write. The first page's pixels are the document's own. */
+/**
+ * One page to write. The first page's pixels are the document's own: `canvas.png` and
+ * `base.png`. A first page without pixels has a placeholder of a pixel there instead.
+ */
 export interface DocumentPage {
   readonly isEdited: boolean;
   readonly origin?: DocumentPageOrigin;
@@ -149,7 +153,7 @@ const MAXIMUM_METADATA_BYTES = 4 * 1024 * 1024;
  * We write three entries, and two for each further page, and the PDFs. Archivers may
  * add a few; a list of more is an attack.
  */
-const MAXIMUM_ENTRIES = 64 + 2 * MAXIMUM_DOCUMENT_PAGES + MAXIMUM_SOURCES;
+const MAXIMUM_ENTRIES = 64 + 2 * MAXIMUM_DOCUMENT_PAGES + MAXIMUM_DOCUMENT_SOURCES;
 /** Earlier versions had no text. */
 const TEXT_SINCE_VERSION = 2;
 
@@ -165,7 +169,7 @@ export async function writeDocument(contents: DocumentContents): Promise<Bytes> 
   ) {
     throw new CodecError('encodeFailed', 'There are too many text boxes to save.');
   }
-  if (pages.length > MAXIMUM_DOCUMENT_PAGES || sources.length > MAXIMUM_SOURCES) {
+  if (pages.length > MAXIMUM_DOCUMENT_PAGES || sources.length > MAXIMUM_DOCUMENT_SOURCES) {
     throw new CodecError('encodeFailed', 'There are too many pages to save as a project.');
   }
   const metadata: DocumentMetadata = {
@@ -178,9 +182,9 @@ export async function writeDocument(contents: DocumentContents): Promise<Bytes> 
     ...(textObjects.length > 0 && { textObjects }),
     ...(isPaged && {
       pages: pages.map((page, i) => ({
-        width: i === 0 ? rendered.width : page.width,
-        height: i === 0 ? rendered.height : page.height,
-        hasPixels: i === 0 || page.rendered !== undefined,
+        width: page.rendered?.width ?? page.width,
+        height: page.rendered?.height ?? page.height,
+        hasPixels: page.rendered !== undefined,
         isEdited: page.isEdited,
         ...(page.origin && { origin: page.origin }),
         ...(i > 0 && page.textObjects.length > 0 && { textObjects: page.textObjects }),
@@ -294,7 +298,9 @@ function readPages(
       throw unreadable('A page of this document points at a page that is not there.');
     }
     const common = { isEdited, width, height, ...(origin && { origin }) };
-    if (i === 0) return { ...common, canvas: first.canvas, textObjects: first.textObjects };
+    if (i === 0 && page.hasPixels) {
+      return { ...common, canvas: first.canvas, textObjects: first.textObjects };
+    }
     if (!page.hasPixels) {
       if (!origin) throw unreadable('A page of this document has no picture in it.');
       return { ...common, canvas: null, textObjects: [] };
@@ -491,7 +497,7 @@ const whole = (value: unknown, maximum: number): number => {
 };
 
 function pagesIn(root: Fields): Pick<DocumentMetadata, 'pages' | 'sources'> {
-  const sources = list(root['sources'], MAXIMUM_SOURCES).map((value) => ({
+  const sources = list(root['sources'], MAXIMUM_DOCUMENT_SOURCES).map((value) => ({
     pageCount: whole(fields(value)['pageCount'], MAXIMUM_PDF_PAGES),
   }));
   const pages = list(root['pages'], MAXIMUM_DOCUMENT_PAGES).map((value): DocumentPageMetadata => {
@@ -520,7 +526,7 @@ function originIn(value: unknown): DocumentPageOrigin {
   const scale = number(renderScale);
   if (!(size.width >= 1 && size.height >= 1 && scale > 0 && scale <= 16)) fail();
   return {
-    source: whole(source, MAXIMUM_SOURCES - 1),
+    source: whole(source, MAXIMUM_DOCUMENT_SOURCES - 1),
     index: whole(index, MAXIMUM_PDF_PAGES - 1),
     quarterTurns: whole(quarterTurns, 3),
     pageSize: size,
