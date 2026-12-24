@@ -1,6 +1,73 @@
-import { describe, expect, it } from 'vitest';
-import { columnOf, roomAround, slotAt } from '../src/pages/pageView.ts';
+import { Bitmap, PaintEngine, WHITE, point, rgba8 } from '@app/engine';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  ALL_PAGES_FLAG,
+  PageView,
+  columnOf,
+  isAllPagesOffered,
+  roomAround,
+  slotAt,
+} from '../src/pages/pageView.ts';
+import type { ColumnView } from '../src/pages/pageView.ts';
+import { Pages } from '../src/pages/pages.ts';
 import { Viewport } from '../src/canvas/viewport.ts';
+
+describe('All pages is a trial, off in a fresh browser', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('is offered only for the exact switch', () => {
+    localStorage.clear();
+    expect(isAllPagesOffered(), 'nothing stored: a fresh profile').toBe(false);
+    for (const value of ['', 'off', 'true', '1', 'ON', ' on']) {
+      localStorage.setItem(ALL_PAGES_FLAG, value);
+      expect(isAllPagesOffered(), value).toBe(false);
+    }
+    localStorage.setItem(ALL_PAGES_FLAG, 'on');
+    expect(isAllPagesOffered()).toBe(true);
+  });
+
+  it('never moves the view while it is One page', async () => {
+    localStorage.clear();
+    const engine = new PaintEngine(new Bitmap(4, 4, WHITE), { settings: { tool: 'pencil' } });
+    const pages = new Pages({
+      engine,
+      load: (_, { pageSize }) =>
+        Promise.resolve({
+          bitmap: new Bitmap(pageSize.width, pageSize.height, rgba8(1, 0, 0)),
+          renderScale: 1,
+        }),
+      settle: () => Promise.resolve(true),
+      onTurned: () => undefined,
+      onEdited: () => undefined,
+    });
+    pages.resetToPdf(new Uint8Array([37, 80, 68, 70]), three, 0, new Bitmap(200, 100, WHITE), 1);
+    const calls: string[] = [];
+    const view: ColumnView = {
+      origin: { x: 10, y: 20 },
+      scale: 1,
+      height: 600,
+      setAround: () => calls.push('setAround'),
+      placeAt: () => calls.push('placeAt'),
+      keepZoom: () => calls.push('keepZoom'),
+    };
+    const pageView = new PageView(pages, view);
+    expect(pageView.mode).toBe('one');
+
+    await pages.goTo(pages.pages[1]!);
+    engine.beginStroke(point(1, 1));
+    engine.endStroke();
+    pages.noteEdit();
+    await pages.addPage();
+    await pages.goTo(pages.pages[0]!);
+    pageView.noteView();
+    expect(pageView.pressBeside({ x: 50, y: 400 }), 'a press below the page').toBe(-1);
+    pageView.setMode('one');
+    expect(calls, 'no code of the column ran').toEqual([]);
+    expect(pageView.mode).toBe('one');
+  });
+});
 
 const three = [
   { width: 200, height: 100 },

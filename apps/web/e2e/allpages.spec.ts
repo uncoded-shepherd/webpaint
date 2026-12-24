@@ -27,10 +27,46 @@ async function box(app: AppPage, selector: string) {
   return (await app.page.locator(selector).boundingBox())!;
 }
 
-test('All pages is a trial: not offered without its flag', async ({ app }) => {
+test('All pages is a trial: a fresh browser never shows it or its column', async ({ app }) => {
+  const flag = () => app.page.evaluate(() => localStorage.getItem('webpaint:all-pages'));
+  expect(await flag(), 'a fresh profile has no switch').toBeNull();
+  const none = async (where: string) => {
+    await expect(all(app), where).toHaveCount(0);
+    await expect(app.page.getByRole('radiogroup', { name: 'Pages shown' }), where).toHaveCount(0);
+    await expect(app.page.getByText('All pages', { exact: true }), where).toHaveCount(0);
+    await expect(app.page.getByText('One page', { exact: true }), where).toHaveCount(0);
+    await expect(app.page.locator('.page-view, .page-column, .column-page'), where).toHaveCount(0);
+  };
+  await none('a new picture');
   await openThree(app, false);
-  await expect(all(app)).toHaveCount(0);
-  await expect(app.page.locator('.column-page')).toHaveCount(0);
+  await none('a PDF of three pages');
+
+  // Every way to another page: the side buttons, the keys, the list.
+  await app.page.locator('.page-edges').getByRole('button', { name: 'Next page' }).click();
+  await expect(status(app)).toContainText('Page 2 of 3');
+  await app.canvas.focus();
+  await app.press('Alt+ArrowRight');
+  await expect(status(app)).toContainText('Page 3 of 3');
+  await app.press('PageUp');
+  await expect(status(app)).toContainText('Page 2 of 3');
+  await status(app)
+    .getByRole('button', { name: /^Page \d+ of \d+$/ })
+    .click();
+  await app.page
+    .getByRole('dialog', { name: 'Go to page' })
+    .getByRole('button', { name: 'Page 1' })
+    .click();
+  await expect(status(app)).toContainText('Page 1 of 3');
+  await none('after turning the pages');
+
+  // Not in any menu either.
+  for (const title of ['File', 'Edit', 'View', 'Image', 'Pages', 'Tools', 'Text', 'Help']) {
+    await app.page.getByRole('menuitem', { name: title, exact: true }).click();
+    await expect(app.page.getByRole('menu', { name: title, exact: true })).toBeVisible();
+    await none(`the ${title} menu`);
+    await app.press('Escape');
+  }
+  expect(await flag(), 'the app does not switch it on').toBeNull();
 });
 
 test('All pages: one under another, scrolled through, and drawn on in place', async ({ app }) => {
