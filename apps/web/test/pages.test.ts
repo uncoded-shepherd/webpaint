@@ -95,6 +95,24 @@ describe('A document of pages', () => {
     expect(pages.pages).toEqual([a, added, b, c]);
   });
 
+  it('tells its listeners once a step is in the history, so that Undo can be pressed at once', async () => {
+    const { pages } = setUp();
+    const seen: (string | null)[] = [];
+    pages.subscribe(() => {
+      seen.push(pages.undoName());
+    });
+    await pages.addPage('same');
+    expect(seen.at(-1)).toBe('Add page');
+    const redone: (string | null)[] = [];
+    pages.subscribe(() => {
+      redone.push(pages.redoName());
+    });
+    await pages.undo();
+    expect(redone.at(-1)).toBe('Add page');
+    await pages.redo();
+    expect(seen.at(-1)).toBe('Add page');
+  });
+
   it('takes back what was drawn on an added page before the page itself', async () => {
     const { engine, pages, draw, goTo } = setUp();
     await pages.addPage('letter');

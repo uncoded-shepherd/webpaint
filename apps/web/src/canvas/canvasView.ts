@@ -6,7 +6,10 @@ import { CanvasHandles } from './canvasHandles.ts';
 import type { CanvasHandle } from './canvasResize.ts';
 import { PointerInput } from './input.ts';
 import { HANDLE_SIZE, Overlay } from './overlays.ts';
+import type { PageEdge } from './pageEdges.ts';
+import { PageEdges, edgeLayout } from './pageEdges.ts';
 import { Renderer } from './render.ts';
+import type { Room } from './viewport.ts';
 import { Viewport, nextZoomIn, nextZoomOut } from './viewport.ts';
 
 /** What the status line shows. It is written to the page directly, never through React. */
@@ -44,6 +47,10 @@ export interface CanvasViewOptions {
   onLift(): void;
   /** A handle beside the picture was let go of at a new size: Canvas size, as in the menu. */
   onResizeCanvas(size: PixelSize): void;
+  /** A tap on a page button at the edge, or Enter on it. */
+  onPageEdge(edge: PageEdge): void;
+  /** A press beside the picture, in its pixels. True when it was taken, and is no stroke. */
+  pressBeside?(at: PixelPoint): boolean;
 }
 
 const ANTS_FRAME = 1000 / 30;
@@ -93,7 +100,24 @@ export class CanvasView implements ViewActions {
     const overlay = new Overlay(over, this.viewport);
     const input = new PointerInput(host, this, this.options);
     const handles = new CanvasHandles(host, this);
-    this.mounted = { host, sheet, layers: [picture, over], renderer, overlay, input, handles };
+    const edges = new PageEdges(host, {
+      get isAtWork() {
+        return input.isAtWork;
+      },
+      turn: (edge) => {
+        this.options.onPageEdge(edge);
+      },
+    });
+    this.mounted = {
+      host,
+      sheet,
+      layers: [picture, over],
+      renderer,
+      overlay,
+      input,
+      handles,
+      edges,
+    };
 
     const observer = new ResizeObserver(() => {
       this.measure();
@@ -125,6 +149,7 @@ export class CanvasView implements ViewActions {
       density.removeEventListener('change', onDensity);
       input.dispose();
       handles.dispose();
+      edges.dispose();
       this.resizing = null;
       cancelAnimationFrame(this.frame);
       this.frame = 0;
@@ -241,6 +266,23 @@ export class CanvasView implements ViewActions {
     this.refreshView();
   }
 
+  // The column of all pages.
+
+  /** Room round the picture to scroll into: the other pages. In its pixels. */
+  setAround(room: Room): void {
+    this.viewport.setAround(room);
+    this.refreshView();
+  }
+  /** Where the picture's top left goes, device pixels. */
+  placeAt(x: number, y: number): void {
+    this.viewport.panTo(x, y);
+    this.refreshView();
+  }
+  /** The zoom stays as it is when another page comes in. */
+  keepZoom(): void {
+    this.hasChosenZoom = true;
+  }
+
   /** Bring content that just arrived into sight. Never called while it is being moved. */
   reveal(rect: PixelRect): void {
     // The canvas may have grown for it in the same step.
@@ -347,7 +389,7 @@ export class CanvasView implements ViewActions {
     const { mounted, viewport, store } = this;
     if (!mounted) return;
     const { engine } = store;
-    const { renderer, overlay, sheet, host, input, handles } = mounted;
+    const { renderer, overlay, sheet, host, input, handles, edges } = mounted;
     renderer.hiddenTextId = this.textLayer?.editingId;
     renderer.draw();
 
@@ -372,6 +414,16 @@ export class CanvasView implements ViewActions {
       });
       this.textLayer?.drawOver?.(viewport);
       handles.place(store.getState().showsCanvasHandles);
+      edges.place(
+        edgeLayout(
+          store.getState().page,
+          {
+            width: viewport.width / viewport.dpr,
+            rightInset: viewport.scrollRange('y') ? SCROLL_BAR : 0,
+          },
+          viewport.edgesOf(engine.canvas),
+        ),
+      );
       host.dataset.zoom = String(viewport.zoom);
     }
     if (this.readoutDirty) {
@@ -391,7 +443,11 @@ interface Mounted {
   readonly overlay: Overlay;
   readonly input: PointerInput;
   readonly handles: CanvasHandles;
+  readonly edges: PageEdges;
 }
+
+/** The width of the scroll bar at the right, as in the style sheet. CSS px. */
+const SCROLL_BAR = 14;
 
 const sameSize = (a: PixelSize, b: PixelSize): boolean =>
   a.width === b.width && a.height === b.height;

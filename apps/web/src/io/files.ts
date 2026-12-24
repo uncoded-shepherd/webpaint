@@ -89,12 +89,16 @@ export class Files implements FileActions, PageActions {
       },
     });
     const { pages } = this;
-    store.setHistory(() => ({ undoName: pages.undoName(), redoName: pages.redoName() }));
+    const names = () => ({ undoName: pages.undoName(), redoName: pages.redoName() });
+    store.setHistory(names);
     store.onDirty(() => {
       pages.noteEdit();
     });
     pages.subscribe(() => {
       this.notePage();
+      // A step of the list is in the history now: Undo is offered at once, not after
+      // the next change of something else.
+      store.setHistory(names);
     });
   }
 

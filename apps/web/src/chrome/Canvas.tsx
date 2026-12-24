@@ -2,6 +2,7 @@ import type { PointerEvent } from 'react';
 import { useEffect, useRef } from 'react';
 import { useEditor } from '../editor.ts';
 import { useAppState } from '../state/storeContext.ts';
+import { PageColumn } from './PageColumn.tsx';
 
 /** The place the canvas is put into. After that React leaves it alone. */
 export function Canvas() {
@@ -15,6 +16,7 @@ export function Canvas() {
   }, [view]);
   return (
     <div className="canvas-area">
+      <PageColumn />
       <div
         ref={ref}
         className="canvas"

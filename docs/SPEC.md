@@ -322,8 +322,19 @@ opens again at the size of the canvas **[WEB]**.
 **[WEB] Pages:** a document is a list of pages, each with its own canvas, size,
 history, text and selection. With two pages or more a list of them shows at the
 right (a row above the status bar below 720 px wide): small pictures, numbered,
-"Page 3 of 12" to a screen reader. A click, Page Up and Page Down, or the arrows,
-Home and End in the list go to a page; the canvas resize handles and Image commands
+"Page 3 of 12" to a screen reader. A click, Page Up and Page Down, Alt and Left or
+Right, or the arrows, Home and End in the list go to a page. Large Previous and Next
+buttons (at least 44 px wide, 70% of the view high) sit at the outer edges: in the
+space beside the page when it is 52 px or more, else a slim translucent strip over
+the page. A tap on one turns the page; a press that moves past the tap distance is a
+stroke from where it began; while a stroke goes on they are hidden and take no
+input. Previous is absent on the first page; Next is New page on the last (one undo
+step). "Page 3 of 12" in the status bar is a button that opens a list of the pages,
+small pictures, to go to one; a change of page is announced. A trial behind the
+browser-storage flag webpaint:all-pages shows every page one under another (32 px
+apart, the view scrolls through all of them, the zoom is that of the column); the
+page shown is the canvas, the others are their held pixels or their small picture,
+and a press on another one makes it the page shown without moving the column; the canvas resize handles and Image commands
 act on the page shown. Undo takes back the newest step of the page shown, or of the
 list (a page added, duplicated, deleted, moved or turned) when that is newer; a page
 added and then drawn on gives back the drawing first, on that page. The Pages menu

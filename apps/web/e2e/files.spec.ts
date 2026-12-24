@@ -280,7 +280,7 @@ test('A PDF: two taps turn one page, and what is drawn while it turns is kept', 
   const pages = app.page.getByRole('group', { name: 'Pages' });
   await expect(pages).toContainText('Page 1 of 3');
   await app.press('p');
-  await pages.getByRole('button', { name: 'Next page' }).dblclick();
+  await app.page.getByRole('button', { name: 'Next page' }).dblclick();
   await expect(app.page.locator('body')).toHaveAttribute('data-opening', '2');
   await app.move({ x: 200, y: 150 });
   await app.page.mouse.down();
@@ -293,7 +293,7 @@ test('A PDF: two taps turn one page, and what is drawn while it turns is kept', 
   expect((await app.pixel(250, 150))![1], 'nothing on the new page').toBeGreaterThan(200);
   await app.page.waitForTimeout(1200);
   await expect(pages, 'and it stays').toContainText('Page 2 of 3');
-  await pages.getByRole('button', { name: 'Previous page' }).click();
+  await app.page.getByRole('button', { name: 'Previous page' }).click();
   await expect(pages).toContainText('Page 1 of 3');
   expect((await app.pixel(290, 150))![0], 'the line is on the page').toBeLessThan(60);
 });
@@ -307,7 +307,7 @@ test('A PDF: sign page 2, and pages 1 and 3 come out as they were', async ({ app
   expect(await app.size()).toEqual({ width: 400, height: 200 });
   expect(await app.pixel(60, 100)).toEqual(RED);
 
-  await pages.getByRole('button', { name: 'Next page' }).click();
+  await app.page.getByRole('button', { name: 'Next page' }).click();
   await expect(pages).toContainText('Page 2 of 3');
   expect(await app.pixel(60, 100)).toEqual([0, 255, 0, 255]);
   await app.press('p');
@@ -316,10 +316,10 @@ test('A PDF: sign page 2, and pages 1 and 3 come out as they were', async ({ app
     { x: 300, y: 150 },
   ]);
   expect(await app.undoDepth()).toBe(1);
-  await pages.getByRole('button', { name: 'Next page' }).click();
+  await app.page.getByRole('button', { name: 'Next page' }).click();
   await expect(pages).toContainText('Page 3 of 3');
   expect(await app.undoDepth(), 'each page has a history of its own').toBe(0);
-  await pages.getByRole('button', { name: 'Previous page' }).click();
+  await app.page.getByRole('button', { name: 'Previous page' }).click();
   await expect(pages).toContainText('Page 2 of 3');
   expect(await app.undoDepth(), 'and keeps it').toBe(1);
   expect((await app.pixel(250, 150))![0], 'the line is on the page').toBeLessThan(60);

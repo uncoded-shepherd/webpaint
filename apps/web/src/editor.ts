@@ -12,6 +12,7 @@ import { nameOfArmed } from './commands/tools.ts';
 import type { Platform } from './commands/shortcuts.ts';
 import { Clipboard, imageIn } from './io/clipboard.ts';
 import { Files } from './io/files.ts';
+import { PageView } from './pages/pageView.ts';
 import { Thumbnails } from './pages/thumbnails.ts';
 import { Recovery } from './io/recovery.ts';
 import { deleteAllSignatures, setKeepsSignatures } from './io/signatures.ts';
@@ -33,6 +34,8 @@ export class Editor implements CommandContext {
   readonly text: Text;
   readonly files: Files;
   readonly thumbnails: Thumbnails;
+  /** One page, or (a trial) all of them one under another. */
+  readonly pageView: PageView;
   readonly clipboard: Clipboard;
   readonly recovery: Recovery;
   readonly actions: AppActions;
@@ -86,6 +89,17 @@ export class Editor implements CommandContext {
       onResizeCanvas: (size) => {
         resizeCanvas(this, size);
       },
+      onPageEdge: (edge) => {
+        const id = { previous: 'pages.previous', next: 'pages.next', add: 'pages.add' }[edge];
+        const command = COMMANDS.find((candidate) => candidate.id === id);
+        if (command) this.run(command);
+      },
+      pressBeside: (at) => {
+        const index = this.pageView.pressBeside(at);
+        if (index < 0) return false;
+        void this.files.goToPage(index);
+        return true;
+      },
     });
     this.text.attach(this.view);
     this.files = new Files({
@@ -93,16 +107,43 @@ export class Editor implements CommandContext {
       dialogs,
       land: landAll,
       onReplaced: () => {
-        this.view.zoomToFit();
+        // In the column, the page that comes in keeps the zoom and its place.
+        if (this.pageView.mode === 'one') this.view.zoomToFit();
         this.view.refreshPicture();
       },
       keepWork,
       isBusy: () => this.view.isBusy,
       onNewDocument: () => {
         this.recovery.letGo();
+        this.pageView.setMode('one');
       },
     });
     this.thumbnails = new Thumbnails(this.files.pages);
+    const { view } = this;
+    this.pageView = new PageView(this.files.pages, {
+      get origin() {
+        return { x: view.viewport.originX, y: view.viewport.originY };
+      },
+      get scale() {
+        return view.viewport.scale;
+      },
+      get height() {
+        return view.viewport.height;
+      },
+      setAround: (room) => {
+        view.setAround(room);
+      },
+      placeAt: (x, y) => {
+        view.placeAt(x, y);
+      },
+      keepZoom: () => {
+        view.keepZoom();
+      },
+    });
+    // First of the listeners: the column is placed after it knows where the page went.
+    view.onReadout(() => {
+      this.pageView.noteView();
+    });
     store.onDirty(() => {
       this.thumbnails.noteEdit();
     });
