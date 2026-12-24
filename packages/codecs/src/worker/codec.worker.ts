@@ -1,6 +1,10 @@
 import { probeCapabilities } from '../capabilities.ts';
 import { readDocument, writeDocument } from '../document.ts';
-import { openPdf, writePdf } from '../pdf.ts';
+import type { PdfPaper } from '../paper.ts';
+import type { PdfSource } from '../pdf.ts';
+import { measurePdf, openPdf, writePdf } from '../pdf.ts';
+import type { PdfCompression } from '../pdfCompression.ts';
+import type { Bitmap } from '@app/engine';
 import { decodeImage, encodeImage } from '../raster.ts';
 import type { Reply, Request } from './wire.ts';
 import { pack, packError, unpack } from './wire.ts';
@@ -13,7 +17,15 @@ const calls = {
     openPdf(data, pageIndex, (within, message) =>
       scope.postMessage({ id: current, within, message }, []),
     ),
-  writePdf,
+  writePdf: (bitmap: Bitmap, source?: PdfSource, paper?: PdfPaper, compression?: PdfCompression) =>
+    writePdf(bitmap, source, paper, compression, progress()),
+  measurePdf: (
+    bitmap: Bitmap,
+    source: PdfSource | undefined,
+    paper: PdfPaper | undefined,
+    compression: PdfCompression | undefined,
+    wantsPreview?: boolean,
+  ) => measurePdf(bitmap, source, paper, compression, wantsPreview, progress()),
   readDocument,
   writeDocument,
   probeCapabilities,
@@ -27,6 +39,14 @@ const scope = globalThis as unknown as {
 
 /** The page sends one call at a time. */
 let current = 0;
+
+/** Tells the page how far the call has come, which also keeps it from being given up. */
+const progress = () => {
+  const id = current;
+  return (done: number, total: number) => {
+    scope.postMessage({ id, progress: [done, total] }, []);
+  };
+};
 
 scope.onmessage = async ({ data: { id, call, args } }) => {
   current = id;

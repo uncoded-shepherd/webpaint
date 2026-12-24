@@ -7,6 +7,7 @@ export * from './raster.ts';
 export * from './capabilities.ts';
 export * from './pdf.ts';
 export * from './paper.ts';
+export * from './pdfCompression.ts';
 export * from './document.ts';
 export {
   type CallOptions,
