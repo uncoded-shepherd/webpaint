@@ -364,48 +364,133 @@ const sizeOf = (path: unknown): PathSize => sizes.get(path as Path2D) ?? NOTHING
 type Method = (...args: unknown[]) => unknown;
 
 /**
+ * Closed subpaths a path takes before the next ones go into a piece of their own.
+ * Chromium's closePath() takes as long as the whole path so far, so 50,000 small closed
+ * shapes took 9 s to build, before anything was drawn. In pieces of this many they take
+ * 0.02 s, and the browser joins the pieces quickly.
+ */
+const PIECE_CLOSES = 64;
+/** What a path does with the subpaths it holds back. */
+const SETTLE = Symbol('settle');
+type Settles = { [SETTLE]?: () => void };
+/** Puts what a path holds back into the path itself, before anything reads it. */
+const settle = (path: unknown): void => (path as Settles | null | undefined)?.[SETTLE]?.();
+
+/** The methods that add to a path. */
+type Drawing =
+  | 'moveTo'
+  | 'lineTo'
+  | 'bezierCurveTo'
+  | 'quadraticCurveTo'
+  | 'rect'
+  | 'closePath'
+  | 'addPath'
+  | 'arc'
+  | 'arcTo'
+  | 'ellipse'
+  | 'roundRect';
+
+/** What reads a path. Each of them must see all of it. */
+const READING = ['fill', 'clip', 'stroke', 'isPointInPath', 'isPointInStroke'] as const;
+
+/**
  * Outlines cannot be asked what is in them, so those of this worker keep count. pdf.js
  * makes all of its own with these methods.
  */
 export function countPaths(scope: Record<string, unknown>): void {
   const Native = scope['Path2D'] as typeof Path2D;
   if (sizes.has(new Native())) return;
+  const native = Native.prototype as unknown as Record<Drawing, Method>;
   class CountedPath extends Native {
     private readonly size: PathSize;
+    /** The latest subpaths, while this path has many closed ones. */
+    private piece: Path2D | null;
+    /** Closed subpaths since the path or the piece began. */
+    private closes: number;
 
     constructor(from?: Path2D | string) {
+      settle(from);
       // "undefined" is a text of its own to one of the browsers.
       super(...((from === undefined ? [] : [from]) as [Path2D]));
       this.size = new PathSize();
+      this.piece = null;
+      this.closes = 0;
       if (typeof from === 'object') this.size.add(sizeOf(from));
       sizes.set(this, this.size);
     }
+
+    [SETTLE](): void {
+      if (!this.piece) return;
+      native.addPath.call(this, this.piece);
+      this.piece = null;
+    }
+
+    /** Into the piece, if there is one. A new subpath can begin a piece: nothing joins it to the one before. */
+    private draw(name: Drawing, args: unknown[], isNewSubpath = false): void {
+      if (isNewSubpath && this.closes >= PIECE_CLOSES) {
+        this[SETTLE]();
+        this.piece = new Native();
+        this.closes = 0;
+      }
+      native[name].apply(this.piece ?? this, args);
+    }
+
     override moveTo(x: number, y: number): void {
       this.size.moveTo(x, y);
-      super.moveTo(x, y);
+      this.draw('moveTo', [x, y], true);
     }
     override lineTo(x: number, y: number): void {
       this.size.lineTo(x, y);
-      super.lineTo(x, y);
+      this.draw('lineTo', [x, y]);
     }
     override bezierCurveTo(...points: Parameters<Path2D['bezierCurveTo']>): void {
       this.size.curveTo(...points);
-      super.bezierCurveTo(...points);
+      this.draw('bezierCurveTo', points);
     }
     override quadraticCurveTo(...points: Parameters<Path2D['quadraticCurveTo']>): void {
       this.size.curveTo(...points);
-      super.quadraticCurveTo(...points);
+      this.draw('quadraticCurveTo', points);
     }
     override rect(x: number, y: number, width: number, height: number): void {
       this.size.rect(x, y, width, height);
-      super.rect(x, y, width, height);
+      this.closes++;
+      this.draw('rect', [x, y, width, height], true);
+    }
+    override closePath(): void {
+      this.closes++;
+      this.draw('closePath', []);
     }
     override addPath(path: Path2D, transform?: DOMMatrix2DInit): void {
+      settle(path);
       this.size.add(sizeOf(path), transform);
-      super.addPath(path, transform);
+      this.draw('addPath', transform === undefined ? [path] : [path, transform]);
+    }
+    override arc(...args: Parameters<Path2D['arc']>): void {
+      this.draw('arc', args);
+    }
+    override arcTo(...args: Parameters<Path2D['arcTo']>): void {
+      this.draw('arcTo', args);
+    }
+    override ellipse(...args: Parameters<Path2D['ellipse']>): void {
+      this.draw('ellipse', args);
+    }
+    override roundRect(...args: Parameters<Path2D['roundRect']>): void {
+      this.draw('roundRect', args);
     }
   }
   scope['Path2D'] = CountedPath;
+  // Every canvas of the worker, those pdf.js makes past the factory too.
+  for (const name of ['OffscreenCanvasRenderingContext2D', 'CanvasRenderingContext2D']) {
+    const target = (scope[name] as { prototype?: Record<string, Method> } | undefined)?.prototype;
+    for (const method of READING) {
+      const reads = target?.[method];
+      if (!target || !reads) continue;
+      target[method] = function (this: unknown, ...args: unknown[]) {
+        settle(args[0]);
+        return reads.apply(this, args);
+      };
+    }
+  }
 }
 
 /** Asks `budget` before everything that is drawn on this canvas. */

@@ -1,5 +1,6 @@
 import * as engine from '@app/engine';
 import * as codecs from '../../src/index.ts';
+import { countPaths } from '../../src/pdfDrawing.ts';
 
 // Everything the tests use, on the window. Files travel as base64.
 
@@ -31,6 +32,16 @@ const failure = async (work: Promise<unknown>): Promise<string> => {
   }
 };
 
+/** The outlines the PDF worker draws with, here on the page, beside the browser's own. */
+const countedPath = (): typeof Path2D => {
+  const scope: Record<string, unknown> = {
+    Path2D,
+    OffscreenCanvasRenderingContext2D,
+  };
+  countPaths(scope);
+  return scope['Path2D'] as typeof Path2D;
+};
+
 const harness = {
   engine,
   codecs,
@@ -39,6 +50,7 @@ const harness = {
   base64,
   picture,
   failure,
+  countedPath,
   realWorker: () =>
     new Worker(new URL('../../src/worker/codec.worker.ts', import.meta.url), { type: 'module' }),
   hangingWorker: () => new Worker(new URL('./hang.worker.ts', import.meta.url), { type: 'module' }),

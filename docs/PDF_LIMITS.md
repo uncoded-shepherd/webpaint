@@ -45,6 +45,12 @@ In the drawing half (`packages/codecs/src/pdfSteps.ts` and `pdf.ts`):
   browsers; the last column of the second table has them. They are an estimate: a step
   that is let through can still take up to the 45 s stop (see "Still open").
 
+- **Closed shapes**: in Chromium, `closePath()` takes as long as the whole path it
+  closes. A page of 50,000 small closed squares took 9 to 21 s there before anything was
+  drawn, and Firefox and WebKit needed less than half a second. So the outlines of the
+  worker go into pieces of 64 closed shapes (`pdfDrawing.ts`), joined before anything reads
+  them, and the same page takes 0.2 to 0.4 s. What is drawn does not change.
+
 In both halves:
 
 - **Time**: 30 s, for whatever is only slow. The worker half is ended from
@@ -287,10 +293,3 @@ It took 4 s in Chromium and 30 s in Firefox, and WebKit was stopped after 42 s. 
 estimate can be about eight times too low, and differs by browser and computer. To do:
 numbers for each browser, or a lower limit for lines that are wide and crowded, without
 refusing maps and plans.
-
-### Many small shapes in one fill are slow in Chromium
-
-50,000 small closed squares filled in one step took 12 to 19 s there, and 100,000 were
-stopped at 45 s. WebKit and Firefox need less than 3 s. The app itself stays quick
-meanwhile. To do: find what Chromium does with them, and count it, or draw such an area in
-parts. Parts must not change what overlapping shapes look like.

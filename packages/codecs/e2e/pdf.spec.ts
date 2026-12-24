@@ -1024,6 +1024,68 @@ test('a colored surface, a plan and a map open, and are on the page', async ({ c
   }
 });
 
+/** Small closed squares in a grid over the page, as one outline. */
+const squares = (count: number, paint: string) => {
+  const across = Math.ceil(Math.sqrt(count * (552 / 732)));
+  const step = Math.min(552 / across, 732 / Math.ceil(count / across));
+  const side = step / 2;
+  const shapes = Array.from({ length: count }, (_, i) => {
+    const [x, y] = [30 + (i % across) * step, 30 + Math.floor(i / across) * step];
+    const [l, r, b, t] = [x, x + side, y, y + side].map((v) => v.toFixed(2));
+    return `${l} ${b} m ${r} ${b} l ${r} ${t} l ${l} ${t} l h`;
+  });
+  return withMesh(`${shapes.join('\n')} ${paint}`, []);
+};
+
+test('many small closed shapes open quickly, and look as they would in one piece', async ({
+  codecs,
+}) => {
+  test.slow();
+  // Chromium took 9 to 12 s for 50,000, and as long for a line around each.
+  for (const paint of ['f', '1 w S', 'W n 0 0 612 792 re f']) {
+    const start = Date.now();
+    const { bitmap } = await open(codecs, await squares(50_000, paint));
+    expect(Date.now() - start, paint).toBeLessThan(5000);
+    expect(ink(bitmap, 0.1, 0.1, 0.9, 0.9), paint).toBeGreaterThan(100_000);
+  }
+  // Built in pieces, they are drawn as the browser's own outline draws them.
+  const same = await codecs.evaluate(() => {
+    const Counted = window.harness.countedPath();
+    const draw = (Path: typeof Path2D, paint: string) => {
+      const canvas = new OffscreenCanvas(1224, 1584);
+      const context = canvas.getContext('2d', { willReadFrequently: true })!;
+      const path = new Path();
+      // Fewer than above: the browser's own takes 9 s for 50,000 in Chromium.
+      for (let i = 0; i < 12_000; i++) {
+        const [x, y] = [3.3 + (i % 220) * 5.5, 2.7 + Math.floor(i / 220) * 6.9];
+        path.moveTo(x, y);
+        path.lineTo(x + 3.1, y + 0.4);
+        path.bezierCurveTo(x + 4, y + 1, x + 4, y + 3, x + 2.9, y + 3.6);
+        path.closePath();
+        // Without a move: a new subpath from where the last one began.
+        if (i % 7 === 0) path.lineTo(x - 1.2, y + 2.5);
+      }
+      if (paint === 'fill') context.fill(new Path(path), 'evenodd');
+      if (paint === 'stroke') {
+        context.lineWidth = 1.5;
+        context.stroke(path);
+      }
+      if (paint === 'clip') {
+        const outer = new Path();
+        outer.addPath(path, { a: 1, b: 0, c: 0, d: 1, e: 0.5, f: 0.25 });
+        context.clip(outer);
+        context.fillRect(0, 0, 1224, 1584);
+      }
+      return context.getImageData(0, 0, 1224, 1584).data;
+    };
+    return ['fill', 'stroke', 'clip'].map((paint) => {
+      const [native, counted] = [draw(Path2D, paint), draw(Counted, paint)];
+      return native.every((v, i) => v === counted[i]) && native.some((v) => v > 0);
+    });
+  });
+  expect(same).toEqual([true, true, true]);
+});
+
 test('the reason a page is too heavy says what to do', async ({ codecs }) => {
   expect(await words(codecs, await photos(8))).toBe(
     'This PDF page needs too much memory to open. Save it with smaller pictures, then open that.',

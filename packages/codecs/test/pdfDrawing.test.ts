@@ -198,8 +198,14 @@ class NativePath {
   rect(...args: number[]): void {
     this.calls.push(`r${args.join()}`);
   }
-  addPath(): void {
-    this.calls.push('add');
+  /** The longest path closed so far, in calls. */
+  static longestClosed = 0;
+  closePath(): void {
+    NativePath.longestClosed = Math.max(NativePath.longestClosed, this.calls.length);
+    this.calls.push('h');
+  }
+  addPath(path?: NativePath): void {
+    this.calls.push('add', ...(path?.calls ?? []));
   }
 }
 
@@ -272,5 +278,75 @@ describe('the canvas and the outlines of the worker', () => {
       expect(late).toThrow('tooLate');
     }
     expect(done).toHaveLength(4);
+  });
+});
+
+describe('a path of many closed shapes', () => {
+  /** What reads a path, as the browser's canvas has it. */
+  class NativeContext {
+    readonly read: string[][] = [];
+    fill(path: NativePath): void {
+      this.read.push([...path.calls]);
+    }
+  }
+  const scope: Record<string, unknown> = {
+    Path2D: class extends NativePath {},
+    OffscreenCanvasRenderingContext2D: NativeContext,
+  };
+  countPaths(scope);
+  const Path = scope['Path2D'] as new (from?: unknown) => Path2D & NativePath;
+  const squares = (path: Path2D, count: number) => {
+    for (let i = 0; i < count; i++) {
+      path.moveTo(i, 0);
+      path.lineTo(i + 1, 0);
+      path.lineTo(i + 1, 1);
+      path.closePath();
+    }
+    // A line from where the last one began, without a move: it belongs to that one.
+    path.lineTo(5, 5);
+  };
+  const whole = new NativePath();
+  squares(whole as unknown as Path2D, 300);
+
+  it('is built in pieces, and whatever reads it gets all of it, in order', () => {
+    NativePath.longestClosed = 0;
+    const path = new Path();
+    squares(path, 300);
+    // Chromium's closePath() takes as long as the path it closes, so each piece is short.
+    expect(NativePath.longestClosed).toBeLessThan(64 * 4);
+    const context = new NativeContext();
+    context.fill(path);
+    expect(context.read[0]!.filter((call) => call !== 'add')).toEqual(whole.calls);
+    // And again, once it has all been put together.
+    context.fill(path);
+    expect(context.read[1]).toEqual(context.read[0]);
+  });
+
+  it('is all there when it is copied, or added to another', () => {
+    for (const read of [
+      (path: Path2D) => new Path(path) as NativePath,
+      (path: Path2D) => {
+        const other = new Path();
+        other.addPath(path);
+        return other as NativePath;
+      },
+    ]) {
+      const path = new Path();
+      squares(path, 300);
+      const copy = read(path);
+      const context = new NativeContext();
+      context.fill(copy as unknown as NativePath);
+      const calls = [
+        ...copy.from.flatMap((from) => (from as NativePath).calls),
+        ...context.read[0]!,
+      ];
+      expect(calls.filter((call) => call !== 'add')).toEqual(whole.calls);
+    }
+  });
+
+  it('stays one piece while it has few', () => {
+    const path = new Path();
+    squares(path, 60);
+    expect(path.calls).toHaveLength(60 * 4 + 1);
   });
 });
