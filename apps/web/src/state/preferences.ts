@@ -15,9 +15,13 @@ export function loadPreferences(storage: Storage | null = browserStorage()): Pre
     return DEFAULT_PREFERENCES;
   }
   if (typeof found !== 'object' || found === null) return DEFAULT_PREFERENCES;
-  const { showsPixelGrid, railEdge, recentColours } = found as Record<string, unknown>;
+  const { showsPixelGrid, showsCanvasHandles, railEdge, recentColours } = found as Record<
+    string,
+    unknown
+  >;
   return {
     showsPixelGrid: showsPixelGrid !== false,
+    showsCanvasHandles: showsCanvasHandles !== false,
     railEdge: railEdge === 'bottom' ? 'bottom' : 'left',
     recentColours: Array.isArray(recentColours)
       ? recentColours
@@ -35,9 +39,10 @@ export function keepPreferences(
 ): () => void {
   let last = store.getState();
   return store.subscribe(() => {
-    const { showsPixelGrid, railEdge, recentColours } = store.getState();
+    const { showsPixelGrid, showsCanvasHandles, railEdge, recentColours } = store.getState();
     if (
       showsPixelGrid === last.showsPixelGrid &&
+      showsCanvasHandles === last.showsCanvasHandles &&
       railEdge === last.railEdge &&
       recentColours === last.recentColours
     ) {
@@ -49,6 +54,7 @@ export function keepPreferences(
         KEY,
         JSON.stringify({
           showsPixelGrid,
+          showsCanvasHandles,
           railEdge,
           recentColours: recentColours.map((c) => ({ hex: colourToHex(c), alpha: c.alpha })),
         }),

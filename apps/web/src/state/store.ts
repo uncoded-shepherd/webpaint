@@ -58,12 +58,15 @@ export interface AppState {
   readonly page: PageInfo | null;
   /** Lines between pixels, once they are big enough. Not the snap grid. */
   readonly showsPixelGrid: boolean;
+  /** The squares beside the picture that change the canvas size. */
+  readonly showsCanvasHandles: boolean;
   readonly railEdge: RailEdge;
 }
 
 /** What the next visit starts with. */
 export interface Preferences {
   readonly showsPixelGrid: boolean;
+  readonly showsCanvasHandles: boolean;
   readonly railEdge: RailEdge;
   readonly recentColours: readonly PaintColour[];
 }
@@ -116,6 +119,7 @@ export interface EditorStore {
   tuckOptions(): void;
   setPage(page: PageInfo | null): void;
   setShowsPixelGrid(isShown: boolean): void;
+  setShowsCanvasHandles(isShown: boolean): void;
   setRailEdge(edge: RailEdge): void;
   /** Call after a download went out. */
   markSaved(): void;

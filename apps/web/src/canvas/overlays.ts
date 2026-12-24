@@ -1,4 +1,4 @@
-import type { PaintEngine, PixelPoint, PixelRect, Selection } from '@app/engine';
+import type { PaintEngine, PixelPoint, PixelRect, PixelSize, Selection } from '@app/engine';
 import { Brush, RECT_HANDLES, TOOL_INFO, nibOf, slantedNib } from '@app/engine';
 import { ClosedAreaMarks } from './closedAreaMarks.ts';
 import type { Edge } from './outline.ts';
@@ -21,6 +21,8 @@ export interface OverlayState {
   readonly antsPhase: number;
   /** A box being dragged out that the engine does not know about. */
   readonly draftBox: PixelRect | null;
+  /** The canvas size a handle is being moved to: its outline. */
+  readonly resizeTo: PixelSize | null;
 }
 
 /** Draws what lies over the picture, in screen space: it never touches a document pixel. */
@@ -64,6 +66,7 @@ export class Overlay {
       this.marquee(engine, state.antsPhase);
     }
     if (state.draftBox) this.ants(this.boxPath(state.draftBox), 0);
+    if (state.resizeTo) this.ants(this.boxPath({ x: 0, y: 0, ...state.resizeTo }), 0);
     if (engine.settings.tool === 'clone') this.cloneSource(engine, state.pointer);
     if (state.pointer && state.showsRing) this.ring(engine, state.pointer);
   }

@@ -1,5 +1,8 @@
-import type { PixelPoint, PointerButton, RectHandle } from '@app/engine';
+import type { PixelPoint, PixelSize, PointerButton, RectHandle } from '@app/engine';
 import { handleAt, rectContains, selectionContains, unionDirty } from '@app/engine';
+import { handleUnder } from './canvasHandles.ts';
+import type { CanvasHandle } from './canvasResize.ts';
+import { CANVAS_HANDLE_CURSORS, draggedSize } from './canvasResize.ts';
 import { closedAreaNear } from './closedAreaMarks.ts';
 import type { CanvasView, CanvasViewOptions } from './canvasView.ts';
 
@@ -14,6 +17,14 @@ type Mode =
   /** A finger, where a press cannot be taken back: a tap does it, a second finger does not. */
   | { readonly kind: 'touchPress'; readonly event: PointerEvent; readonly clicks: number }
   | { readonly kind: 'pan'; x: number; y: number }
+  /** A handle beside the picture: `grab` is where it was taken, in canvas pixels. */
+  | {
+      readonly kind: 'resize';
+      readonly handle: CanvasHandle;
+      readonly from: PixelSize;
+      readonly grab: { readonly x: number; readonly y: number };
+      last: { readonly clientX: number; readonly clientY: number };
+    }
   | { readonly kind: 'pinch'; x: number; y: number; distance: number };
 
 const IDLE: Mode = { kind: 'idle' };
@@ -53,6 +64,7 @@ export class PointerInput {
   private readonly touches = new Map<number, { x: number; y: number }>();
   private isSpaceHeld = false;
   private isShiftHeld = false;
+  private isOverHandle = false;
   private sprayFrame = 0;
   private lastClick = { time: 0, x: 0, y: 0, count: 0 };
   private gestureScale = 1;
@@ -104,8 +116,9 @@ export class PointerInput {
 
   /** While panning, the ring would promise a mark that will not be made. */
   get showsRing(): boolean {
-    if (this.isOverArea) return false;
-    return !this.isSpaceHeld && this.mode.kind !== 'pan' && this.mode.kind !== 'pinch';
+    if (this.isOverArea || this.isOverHandle) return false;
+    const { kind } = this.mode;
+    return !this.isSpaceHeld && kind !== 'pan' && kind !== 'pinch' && kind !== 'resize';
   }
   /** Where a press clears a closed-in area and draws nothing. */
   private get isOverArea(): boolean {
@@ -133,6 +146,7 @@ export class PointerInput {
 
   private cursor(): string {
     if (this.mode.kind === 'pan') return 'grabbing';
+    if (this.mode.kind === 'resize') return CANVAS_HANDLE_CURSORS[this.mode.handle];
     if (this.isSpaceHeld) return 'grab';
     const { engine } = this.view.store;
     const { pointer } = this.view;
@@ -190,6 +204,12 @@ export class PointerInput {
     event.preventDefault();
     const clicks = this.countClick(event);
     if (event.button > 2) return;
+    // Beside the picture, where nothing could be drawn anyway. Space still pans.
+    const handle = handleUnder(event.target);
+    if (handle && !this.isSpaceHeld && event.button !== 1) {
+      if (event.button === 0 && !event.ctrlKey && !event.altKey) this.beginResize(event, handle);
+      return;
+    }
     this.activePointer = event.pointerId;
     try {
       this.host.setPointerCapture(event.pointerId);
@@ -261,6 +281,12 @@ export class PointerInput {
     const at = this.pixel(event);
     this.isShiftHeld = event.shiftKey;
     const { mode, view } = this;
+    if (mode.kind === 'resize') {
+      mode.last = { clientX: event.clientX, clientY: event.clientY };
+      this.moveResize(mode);
+      return;
+    }
+    this.isOverHandle = handleUnder(event.target) !== null;
 
     if (mode.kind === 'rightPress') {
       const { clientX, clientY, ctrlKey, button } = mode.event;
@@ -341,6 +367,8 @@ export class PointerInput {
       view.refreshOverlay();
     } else if (mode.kind === 'stroke') {
       this.endStroke(at, event.shiftKey);
+    } else if (mode.kind === 'resize') {
+      view.endResize(true);
     }
     if (event.pointerType === 'touch') view.setPointer(null);
     this.showCursor();
@@ -362,7 +390,41 @@ export class PointerInput {
     this.stopSpraying();
     if (mode.kind === 'stroke') this.endStroke();
     if (mode.kind === 'text') view.textLayer?.cancel();
+    // A size is only chosen by letting go of the handle.
+    if (mode.kind === 'resize') view.endResize(false);
     this.showCursor();
+  }
+
+  private beginResize(event: PointerEvent, handle: CanvasHandle): void {
+    const { view } = this;
+    this.activePointer = event.pointerId;
+    try {
+      this.host.setPointerCapture(event.pointerId);
+    } catch {
+      // The pointer is already gone, or was made by a script.
+    }
+    const { width, height } = view.canvasSize();
+    const { x, y } = this.place(event);
+    this.mode = {
+      kind: 'resize',
+      handle,
+      from: { width, height },
+      grab: view.viewport.toCanvasExact(x, y),
+      last: { clientX: event.clientX, clientY: event.clientY },
+    };
+    this.isShiftHeld = event.shiftKey;
+    view.store.tuckOptions();
+    view.previewResize(handle, { width, height }, 'pointer');
+    this.showCursor();
+  }
+
+  private moveResize(mode: Extract<Mode, { kind: 'resize' }>): void {
+    const { view } = this;
+    const { x, y } = this.place(mode.last);
+    const now = view.viewport.toCanvasExact(x, y);
+    const { handle, from, grab } = mode;
+    const size = draggedSize(handle, from, now.x - grab.x, now.y - grab.y, this.isShiftHeld);
+    view.previewResize(handle, size, 'pointer');
   }
 
   private endStroke(at?: PixelPoint, isConstrained = false): void {
@@ -501,6 +563,7 @@ export class PointerInput {
   private dropPress(): void {
     if (this.mode.kind === 'stroke') this.view.commit(this.view.store.engine.cancelStroke());
     if (this.mode.kind === 'text') this.view.textLayer?.cancel();
+    if (this.mode.kind === 'resize') this.view.endResize(false);
     this.stopSpraying();
     this.activePointer = -1;
     this.mode = IDLE;
@@ -568,6 +631,10 @@ export class PointerInput {
 
   private readonly onKey = (event: KeyboardEvent): void => {
     if (event.key === 'Shift' && this.mode.kind === 'stroke') this.constrain(event);
+    if (event.key === 'Shift' && this.mode.kind === 'resize') {
+      this.isShiftHeld = event.type === 'keydown';
+      this.moveResize(this.mode);
+    }
     if (event.key !== ' ') return;
     if (event.type === 'keyup') {
       this.setSpace(false);

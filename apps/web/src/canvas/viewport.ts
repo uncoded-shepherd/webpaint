@@ -119,6 +119,30 @@ export class Viewport {
     return point(at(x, this.originX), at(y, this.originY));
   }
 
+  /** Where a place in the view, in CSS pixels, lies on the canvas, in fractions of a pixel. */
+  toCanvasExact(x: number, y: number): { readonly x: number; readonly y: number } {
+    return {
+      x: (x * this.dpr - this.originX) / this.scale,
+      y: (y * this.dpr - this.originY) / this.scale,
+    };
+  }
+
+  /** Where the edges of a picture of `size` lie in the view, in CSS pixels, as the sheet shows them. */
+  edgesOf(size: PixelSize): {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  } {
+    const { originX, originY, scale, dpr } = this;
+    return {
+      left: originX / dpr,
+      top: originY / dpr,
+      right: (originX + Math.round(size.width * scale)) / dpr,
+      bottom: (originY + Math.round(size.height * scale)) / dpr,
+    };
+  }
+
   /** The whole device pixels a canvas rect touches. */
   toDevice(r: PixelRect): PixelRect {
     const left = Math.floor(r.x * this.scale + this.originX);

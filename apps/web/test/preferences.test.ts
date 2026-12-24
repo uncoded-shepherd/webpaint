@@ -17,11 +17,13 @@ describe('Preferences', () => {
     keepPreferences(store);
     store.setRailEdge('bottom');
     store.setShowsPixelGrid(false);
+    store.setShowsCanvasHandles(false);
     store.setColours({ ...store.engine.colours, foreground: RED });
     store.rememberColour('primary');
     expect(loadPreferences()).toEqual({
       railEdge: 'bottom',
       showsPixelGrid: false,
+      showsCanvasHandles: false,
       recentColours: [RED],
     });
   });

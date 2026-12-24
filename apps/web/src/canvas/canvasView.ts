@@ -2,6 +2,8 @@ import type { DirtyRect, PixelPoint, PixelRect, PixelSize } from '@app/engine';
 import { rectContains } from '@app/engine';
 import type { TextActions, ViewActions } from '../commands/actions.ts';
 import type { EditorStore } from '../state/store.ts';
+import { CanvasHandles } from './canvasHandles.ts';
+import type { CanvasHandle } from './canvasResize.ts';
 import { PointerInput } from './input.ts';
 import { HANDLE_SIZE, Overlay } from './overlays.ts';
 import { Renderer } from './render.ts';
@@ -13,6 +15,8 @@ export interface ViewReadout {
   readonly pointer: PixelPoint | null;
   /** Size of the marquee, the region being dragged or the floating content. */
   readonly region: PixelSize | null;
+  /** The canvas size a handle is being moved to. */
+  readonly resizeTo: PixelSize | null;
 }
 
 /** What the text editor adds to the canvas. */
@@ -38,6 +42,8 @@ export interface CanvasViewOptions {
   onContextMenu(x: number, y: number): void;
   /** A drag took the selected part off the picture. */
   onLift(): void;
+  /** A handle beside the picture was let go of at a new size: Canvas size, as in the menu. */
+  onResizeCanvas(size: PixelSize): void;
 }
 
 const ANTS_FRAME = 1000 / 30;
@@ -60,6 +66,12 @@ export class CanvasView implements ViewActions {
   private antsAt = 0;
   /** Until a zoom is chosen by hand, the picture is refitted as the window changes. */
   private hasChosenZoom = false;
+  /** A canvas size being chosen with a handle, not yet applied. */
+  private resizing: {
+    readonly handle: CanvasHandle;
+    readonly size: PixelSize;
+    readonly by: 'pointer' | 'keys';
+  } | null = null;
 
   constructor(private readonly options: CanvasViewOptions) {
     this.store = options.store;
@@ -80,7 +92,8 @@ export class CanvasView implements ViewActions {
     const renderer = new Renderer(picture, this.store, this.viewport);
     const overlay = new Overlay(over, this.viewport);
     const input = new PointerInput(host, this, this.options);
-    this.mounted = { host, sheet, layers: [picture, over], renderer, overlay, input };
+    const handles = new CanvasHandles(host, this);
+    this.mounted = { host, sheet, layers: [picture, over], renderer, overlay, input, handles };
 
     const observer = new ResizeObserver(() => {
       this.measure();
@@ -111,6 +124,8 @@ export class CanvasView implements ViewActions {
       observer.disconnect();
       density.removeEventListener('change', onDensity);
       input.dispose();
+      handles.dispose();
+      this.resizing = null;
       cancelAnimationFrame(this.frame);
       this.frame = 0;
       for (const element of [sheet, picture, over]) element.remove();
@@ -153,7 +168,39 @@ export class CanvasView implements ViewActions {
       zoom: this.viewport.zoom,
       pointer: this.pointerAt,
       region: engine.floating?.frame ?? engine.activeRegionSize ?? engine.selection?.bounds ?? null,
+      resizeTo: this.resizeTo,
     };
+  }
+
+  // The canvas handles.
+
+  get resizeTo(): PixelSize | null {
+    return this.resizing?.size ?? null;
+  }
+  get resizeHandle(): CanvasHandle | null {
+    return this.resizing?.handle ?? null;
+  }
+  get isResizingByKeys(): boolean {
+    return this.resizing?.by === 'keys';
+  }
+  canvasSize(): PixelSize {
+    return this.store.engine.canvas;
+  }
+  previewResize(handle: CanvasHandle, size: PixelSize, by: 'pointer' | 'keys'): void {
+    const { resizing } = this;
+    if (resizing?.handle === handle && resizing.by === by && sameSize(resizing.size, size)) return;
+    this.resizing = { handle, size, by };
+    this.refreshOverlay();
+  }
+  /** Apply the size being chosen, or forget it. Either way the handles are free again. */
+  endResize(applies: boolean): void {
+    const { resizing } = this;
+    if (!resizing) return;
+    this.resizing = null;
+    this.refreshOverlay();
+    if (applies && !sameSize(resizing.size, this.canvasSize())) {
+      this.options.onResizeCanvas(resizing.size);
+    }
   }
 
   // Zoom.
@@ -215,6 +262,7 @@ export class CanvasView implements ViewActions {
   /** Escape: whatever the pointer was doing is over. */
   abandon(): void {
     this.mounted?.input.abandon();
+    this.endResize(false);
   }
 
   /** The canvas pixel under a place on the page; nothing when it is not over the picture. */
@@ -299,7 +347,7 @@ export class CanvasView implements ViewActions {
     const { mounted, viewport, store } = this;
     if (!mounted) return;
     const { engine } = store;
-    const { renderer, overlay, sheet, host, input } = mounted;
+    const { renderer, overlay, sheet, host, input, handles } = mounted;
     renderer.hiddenTextId = this.textLayer?.editingId;
     renderer.draw();
 
@@ -320,8 +368,10 @@ export class CanvasView implements ViewActions {
         showsPixelGrid: store.getState().showsPixelGrid,
         antsPhase: this.antsPhase,
         draftBox: this.textLayer?.draftBox ?? null,
+        resizeTo: this.resizeTo,
       });
       this.textLayer?.drawOver?.(viewport);
+      handles.place(store.getState().showsCanvasHandles);
       host.dataset.zoom = String(viewport.zoom);
     }
     if (this.readoutDirty) {
@@ -340,7 +390,11 @@ interface Mounted {
   readonly renderer: Renderer;
   readonly overlay: Overlay;
   readonly input: PointerInput;
+  readonly handles: CanvasHandles;
 }
+
+const sameSize = (a: PixelSize, b: PixelSize): boolean =>
+  a.width === b.width && a.height === b.height;
 
 /** The checkerboard and the shadow under the picture. */
 function placeSheet(sheet: HTMLElement, viewport: Viewport): void {

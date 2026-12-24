@@ -12,6 +12,7 @@ import type { AppState, DirtyListener, EditorStore, PageInfo, Preferences } from
 const RECENT_COLOURS = 14;
 export const DEFAULT_PREFERENCES: Preferences = Object.freeze({
   showsPixelGrid: true,
+  showsCanvasHandles: true,
   railEdge: 'left',
   recentColours: [],
 });
@@ -31,7 +32,7 @@ export function createEditorStore(
   let isOptionsOpen = true;
   let areOptionsDocked = false;
   let page: PageInfo | null = null;
-  let { showsPixelGrid, railEdge, recentColours } = preferences;
+  let { showsPixelGrid, showsCanvasHandles, railEdge, recentColours } = preferences;
   /** The size to go back to when the highlighter, which cannot be thin, is put down. */
   let sizeBeforeHighlighter: number | null = null;
   /** Until a size is chosen it follows the picture, as it was when it was opened. */
@@ -66,6 +67,7 @@ export function createEditorStore(
       isExported,
       page,
       showsPixelGrid,
+      showsCanvasHandles,
       railEdge,
     };
   }
@@ -229,6 +231,10 @@ export function createEditorStore(
     },
     setShowsPixelGrid(isShown) {
       showsPixelGrid = isShown;
+      sync();
+    },
+    setShowsCanvasHandles(isShown) {
+      showsCanvasHandles = isShown;
       sync();
     },
     setRailEdge(edge) {
