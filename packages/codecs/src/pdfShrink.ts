@@ -208,7 +208,7 @@ export interface ShrinkCount {
 /** Too small to be worth reading again. */
 const SMALL_PICTURE_BYTES = 4096;
 
-function inherited(context: PDFContext, dict: PDFDict, key: string): PDFObject | undefined {
+export function inherited(context: PDFContext, dict: PDFDict, key: string): PDFObject | undefined {
   let node: PDFDict | undefined = dict;
   for (let depth = 0; node && depth < 64; depth++) {
     const value = node.get(name(key));

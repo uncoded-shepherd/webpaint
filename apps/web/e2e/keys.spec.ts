@@ -8,6 +8,8 @@ const typed = ({ key, mod, ctrl, alt, shift }: Shortcut): string => {
     delete: 'Delete',
     backspace: 'Backspace',
     enter: 'Enter',
+    pageup: 'PageUp',
+    pagedown: 'PageDown',
     '"': 'Quote',
     '+': 'Equal',
   };

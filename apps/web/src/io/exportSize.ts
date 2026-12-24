@@ -1,4 +1,11 @@
-import type { CodecClient, ExportFormat, PdfCompression, PdfPaper, PdfSource } from '@app/codecs';
+import type {
+  CodecClient,
+  ExportFormat,
+  PdfCompression,
+  PdfPaper,
+  PdfPlan,
+  PdfSource,
+} from '@app/codecs';
 import { choiceKey, createCodecClient, isStraight, normalised } from '@app/codecs';
 import type { Bitmap, PaintColour } from '@app/engine';
 
@@ -191,7 +198,7 @@ export class Sizer<C> {
 /** What a PDF is written from, as the save writes it. */
 export interface PdfInput {
   readonly image: Bitmap;
-  readonly source: PdfSource | undefined;
+  readonly source: PdfSource | PdfPlan | undefined;
   readonly sheet: PdfPaper | undefined;
 }
 

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Reply, Request } from '../src/worker/wire.ts';
 import { createCodecClient } from '../src/worker/client.ts';
+import { pack, unpack } from '../src/worker/wire.ts';
+import { Bitmap } from '@app/engine';
 
 // The real worker runs in the browser tests. Here a stand-in shows what happens
 // around it: the queue, the deadline and a worker that dies.
@@ -128,5 +130,17 @@ describe('codec client', () => {
     client.dispose();
     for (const call of calls) await expect(call).rejects.toMatchObject({ code: 'unreadable' });
     expect(workers.map((worker) => worker.terminated)).toEqual([true]);
+  });
+});
+
+describe('the wire', () => {
+  it('gives a bitmap that is in an answer twice away once, and both come back', () => {
+    const bitmap = new Bitmap(2, 3);
+    const transfer: Transferable[] = [];
+    const packed = pack({ canvas: bitmap, pages: [{ canvas: bitmap }] }, transfer);
+    expect(transfer).toEqual([bitmap.words.buffer]);
+    const back = unpack(packed) as { canvas: Bitmap; pages: { canvas: Bitmap }[] };
+    expect(back.canvas.width).toBe(2);
+    expect(back.pages[0]!.canvas.height).toBe(3);
   });
 });

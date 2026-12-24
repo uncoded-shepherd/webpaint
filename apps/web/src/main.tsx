@@ -22,7 +22,7 @@ keepPreferences(store);
 const editor = new Editor(store);
 startOffline(editor);
 // A constant after the build, so the hook is dropped from every other mode.
-if (import.meta.env.MODE === 'test') installTestHook(store, unpremultiply);
+if (import.meta.env.MODE === 'test') installTestHook(store, unpremultiply, editor.files.pages);
 
 createRoot(root).render(
   <StrictMode>

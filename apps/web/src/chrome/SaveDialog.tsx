@@ -13,7 +13,7 @@ import { commandById } from '../commands/commands.ts';
 import { commandForKey } from '../commands/shortcuts.ts';
 import { useEditor } from '../editor.ts';
 import { codecs } from '../io/codecs.ts';
-import { pdfPage, pictureCanvas, scaledPicture, scaledSize } from '../io/files.ts';
+import { pictureCanvas, scaledPicture, scaledSize } from '../io/files.ts';
 import { SAME_PAGE, lastPage, paperOf, rememberPage } from '../io/paper.ts';
 import type { SaveKind } from '../io/saveKinds.ts';
 import { KIND_INFO, MAIN_KINDS, MORE_KINDS, splitName } from '../io/saveKinds.ts';
@@ -139,9 +139,9 @@ export function SaveDialog({
   const pdfInput = useMemo(
     () =>
       kind === 'pdf' && sized && !isPageWrong
-        ? { image: sized, ...pdfPage(source, paper ?? undefined, fileScale) }
+        ? editor.files.pdfInput(sized, paper ?? undefined, fileScale)
         : null,
-    [kind, sized, isPageWrong, source, paper, fileScale],
+    [kind, sized, isPageWrong, paper, fileScale, editor],
   );
   const pdfSizer = usePdfSizer(pdfInput);
   const sizedKind = kind === 'png' || kind === 'jpeg' || kind === 'webp' ? kind : null;
@@ -174,10 +174,15 @@ export function SaveDialog({
   );
   const lineOf = (one: SaveKind): string => {
     const { line, clearLine } = KIND_INFO[one];
-    if (one !== 'pdf' || !source) return hasClear ? clearLine : line;
-    return page
-      ? 'Puts this page back, and keeps the others as they were'
-      : 'Puts the page back into the file';
+    const shown = hasClear ? clearLine : line;
+    if (one === 'project') return page ? 'Every page, text editable, opens only here' : shown;
+    if (one !== 'pdf') return page ? `Page ${page.index + 1} of ${page.count} only` : shown;
+    if (source) {
+      return page
+        ? 'Every page: the ones not drawn on stay as they were'
+        : 'Puts the page back into the file';
+    }
+    return page ? 'Every page, one after the other' : shown;
   };
   const kinds = [
     ...MAIN_KINDS.filter(isOffered),

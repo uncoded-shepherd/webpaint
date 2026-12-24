@@ -297,17 +297,47 @@ Access writes, and nothing ever goes to the server.
 reference's `.itspaint` package: `canvas.png` (fully rendered), `base.png` (paint
 without retained text, present only when text exists) and `document.json`
 `{ formatVersion, width, height, foreground, background, palette, textObjects }`.
+A document of more than one page, or of a page of a PDF, is format version 3: its
+first page is where the picture always was (1 by 1 pixel when that page is as its
+PDF has it), and `document.json` adds `pages` (each page's size, origin
+in a PDF, turn, whether it was drawn on, and its text) and `sources` (page counts);
+`pages/<n>/canvas.png` and `base.png` hold page n from the second on, and
+`sources/<k>.pdf` the PDFs the pages come from. A page as its PDF has it carries no
+pixels. A document of one picture is still written as version 2, so older versions
+open it.
 Keep the field meanings identical to the reference so the format stays recoverable
 with any unzip tool.
 
 **PDF:** opening rasterises a page at 144 dpi with pdf.js (which
 generates no code; scripting and XFA off, worker self-hosted) and keeps the original
 bytes in memory. Saving writes
-the edited page back at its original size in points, and copies untouched pages
-through unchanged with pdf-lib. Multi-page documents get a page control.
-Changing pages folds the current page back in and clears undo. A canvas that
+the edited pages back at their original size in points, and copies untouched pages
+through unchanged with pdf-lib. A canvas that
 didn't come from a PDF is saved as one page at half a point per pixel, which
 opens again at the size of the canvas **[WEB]**.
+
+**[WEB] Pages:** a document is a list of pages, each with its own canvas, size,
+history, text and selection. With two pages or more a list of them shows at the
+right (a row above the status bar below 720 px wide): small pictures, numbered,
+"Page 3 of 12" to a screen reader. A click, Page Up and Page Down, or the arrows,
+Home and End in the list go to a page; the canvas resize handles and Image commands
+act on the page shown. Undo takes back the newest step of the page shown, or of the
+list (a page added, duplicated, deleted, moved or turned) when that is newer; a page
+added and then drawn on gives back the drawing first, on that page. The Pages menu
+adds a blank page (as large as this one, Letter or A4), duplicates, rotates a
+quarter turn right, moves (Alt and an arrow, or drag in the list), deletes, and adds
+every page of another PDF or a picture after the page shown, each one step to undo.
+A page of a PDF is drawn when it is first shown. Memory: the page shown, every page
+drawn on and the four last shown of the others keep their pixels; the others are let
+go and drawn again from the PDF. History over all pages is at most 256 MB, the oldest
+steps of the pages not shown going first. The list's pictures are at most 160 px on
+a side, drawn only for pages in view by a worker of their own, 120 of them kept.
+Saving as PDF writes every page: untouched ones copied byte for byte (a turned one
+with its /Rotate changed), the others as pictures at their size in points; a size or
+page chosen in the Save dialog applies to the page shown, as before. PNG, JPEG and
+the other picture kinds save the page shown only, and the dialog says so ("Page 2 of
+5 only"). Saving every page as files of their own is not offered. A document of at
+most 1000 pages, from at most 16 PDFs.
 
 **[WEB] Export size:** for a PDF the Save dialog shows what the file comes to as it
 is, and lets it be made smaller before it is saved: pictures as JPEG (Best, Good,

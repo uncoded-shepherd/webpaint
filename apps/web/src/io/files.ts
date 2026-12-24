@@ -1,4 +1,4 @@
-import type { PdfPaper, PdfSource } from '@app/codecs';
+import type { DocumentContents, PdfPaper, PdfPlan, PdfSource } from '@app/codecs';
 import { CodecError, resampledPdf } from '@app/codecs';
 import type { PaintColour } from '@app/engine';
 import {
@@ -12,7 +12,9 @@ import {
 } from '@app/engine';
 import { APP_NAME, DOCUMENT_EXTENSION } from '../brand.ts';
 import type { Dialogs } from '../chrome/dialogs.ts';
-import type { FileActions, SaveRequest } from '../commands/actions.ts';
+import type { FileActions, PageActions, SaveRequest } from '../commands/actions.ts';
+import type { Page, PageSizeName } from '../pages/pages.ts';
+import { Pages } from '../pages/pages.ts';
 import type { EditorStore } from '../state/store.ts';
 import { codecs } from './codecs.ts';
 import { download, safeFileName } from './download.ts';
@@ -24,6 +26,8 @@ import type { SaveKind } from './saveKinds.ts';
 import { KIND_INFO, keepsEveryPixel, savedName } from './saveKinds.ts';
 
 const UNTITLED = 'Untitled';
+/** What can be added as pages: pictures and PDFs, not projects. */
+const PAGES_ACCEPT = 'image/*,.heic,.heif,.avif,.tif,.tiff,.ico,.pdf,application/pdf';
 /** How long a captured screen gets to show its first frame. */
 const FIRST_FRAME_WITHIN = 5000;
 /** For a document whose text boxes were not let in. */
@@ -49,21 +53,50 @@ export interface FilesOptions {
 }
 
 /** Opening, saving and everything else that carries the document in or out. */
-export class Files implements FileActions {
-  /** The PDF this document is a page of. */
-  private pdf: PdfSource | null = null;
-  private pageRevision = 0;
+export class Files implements FileActions, PageActions {
+  /** The pages of the document. */
+  readonly pages: Pages;
   /** How many have been shown. */
   private documents = 0;
   private lastKind: SaveKind = 'png';
   /** Said once for each document. */
   private hasToldOfText = false;
-  /** The page being turned to. */
-  private nextPage: number | null = null;
   /** Color 2 as it was before a picture with a clear background made it clear. */
   private solidColour: PaintColour | null = null;
 
-  constructor(private readonly options: FilesOptions) {}
+  constructor(private readonly options: FilesOptions) {
+    const { store, dialogs } = options;
+    this.pages = new Pages({
+      engine: store.engine,
+      load: async (source, { index, quarterTurns }) => {
+        const opened = await codecs.openPdf([source.data, index, { quarterTurns }]);
+        if (opened.missingPictures > 0)
+          dialogs.report(...missingPicturesNote(opened.missingPictures));
+        return { bitmap: opened.bitmap, renderScale: opened.source.renderScale };
+      },
+      settle: async () => {
+        // A stroke that was begun is not cut short.
+        await this.untilIdle();
+        return this.options.land();
+      },
+      onTurned: (dirty) => {
+        store.noteVisualChange(dirty);
+        store.followPicture();
+        this.options.onReplaced();
+      },
+      onEdited: (dirty) => {
+        store.noteChange(dirty);
+      },
+    });
+    const { pages } = this;
+    store.setHistory(() => ({ undoName: pages.undoName(), redoName: pages.redoName() }));
+    store.onDirty(() => {
+      pages.noteEdit();
+    });
+    pages.subscribe(() => {
+      this.notePage();
+    });
+  }
 
   newDocument({ width, height, isClear }: NewPicture): void {
     void this.replace(() => {
@@ -90,35 +123,71 @@ export class Files implements FileActions {
     );
   }
 
+  /** The page shown, as a page of its PDF. `null` for a page that is not from one. */
   get source(): PdfSource | null {
-    return this.pdf;
+    const { pages } = this;
+    const { origin, pixelsPerPoint } = pages.current;
+    const pdf = origin && pages.sources[origin.source];
+    if (!origin || !pdf) return null;
+    return {
+      data: pdf.data,
+      pageIndex: origin.index,
+      pageCount: pdf.pageCount,
+      pageSize: pages.pointsOf(pages.current),
+      renderScale: pixelsPerPoint,
+    };
   }
 
-  /** Put what was read in place of the document. */
+  /** A document of pages, or a page of a PDF: the file is written from every page. */
+  private get hasPages(): boolean {
+    return this.pages.isPaged;
+  }
+
+  /**
+   * Put what was read in place of the document. `pdf` is the file a copy kept in this
+   * browser by an older version was a page of.
+   */
   show(opened: Opened, name: string, pdf: PdfSource | null = null): void {
     const { store } = this.options;
-    const { engine } = store;
-    this.pdf = pdf;
+    const { pages } = this;
     this.bringColourBack();
     if (opened.kind === 'document') {
-      const { canvas, textObjects, metadata } = opened.document;
-      store.noteChange(engine.reset(canvas, textObjects));
+      const { document } = opened;
+      const { canvas, textObjects, metadata } = document;
+      if (document.pages && document.pages[0]?.canvas) {
+        store.noteChange(pages.resetToDocument(document));
+      } else if (pdf) {
+        const { data, pageCount, pageSize, pageIndex, renderScale } = pdf;
+        const sizes = Array.from({ length: pageCount }, () => pageSize);
+        store.noteChange(
+          pages.resetToPdf(data, sizes, pageIndex, canvas, renderScale, textObjects, true),
+        );
+      } else {
+        store.noteChange(pages.resetTo(canvas, textObjects));
+      }
       if (metadata) {
         const { foreground, background, palette } = metadata;
         store.setColours({ foreground, background });
         if (palette.swatches.length > 0) store.setPalette(palette);
       }
+    } else if (opened.kind === 'pdf') {
+      const { source, canvas, pageSizes } = opened;
+      const { data, pageCount, pageSize, pageIndex, renderScale } = source;
+      const sizes =
+        pageSizes?.length === pageCount
+          ? pageSizes
+          : Array.from({ length: pageCount }, () => pageSize);
+      store.noteChange(pages.resetToPdf(data, sizes, pageIndex, canvas, renderScale));
     } else {
-      store.noteChange(engine.reset(opened.canvas));
-      if (opened.kind === 'pdf') this.pdf = opened.source;
+      store.noteChange(pages.resetTo(opened.canvas));
     }
-    this.lastKind = this.pdf ? 'pdf' : store.getState().hasText ? 'project' : 'png';
+    const isPdf = pages.pages.some(({ origin }) => origin !== null);
+    this.lastKind = isPdf ? 'pdf' : store.getState().hasText ? 'project' : 'png';
     this.hasToldOfText = false;
     this.documents += 1;
     // What was said about the old document.
     this.options.dialogs.dismissMessage();
     store.followPicture();
-    this.pageRevision = store.revision;
     this.notePage();
     store.setDocumentName(name);
     store.markSaved();
@@ -156,7 +225,7 @@ export class Files implements FileActions {
     const { store, dialogs } = this.options;
     if (!this.options.land()) return;
     const { engine } = store;
-    const { pdf, documents } = this;
+    const { documents, hasPages, pages } = this;
     const before = store.revision;
     const fileName = savedName(name, kind);
     const { label, mimeType } = KIND_INFO[kind];
@@ -167,13 +236,7 @@ export class Files implements FileActions {
       const isOpaque = picture.isOpaque(picture.bounds);
       let blob: Blob;
       if (kind === 'project') {
-        const { foreground, background } = engine.colours;
-        const { palette } = store.getState();
-        const base = engine.canvas.clone();
-        const bytes = await codecs.writeDocument([
-          { base, rendered: picture, foreground, background, palette, textObjects },
-        ]);
-        blob = blobOf(bytes, mimeType);
+        blob = blobOf(await codecs.writeDocument([this.contents()]), mimeType);
       } else {
         const image = scaledPicture(picture, scale);
         if (!image) {
@@ -181,7 +244,7 @@ export class Files implements FileActions {
           return;
         }
         if (kind === 'pdf') {
-          const page = pdfPage(pdf, paper, scale);
+          const page = this.pdfInput(image, paper, scale);
           blob = blobOf(
             await codecs.writePdf([image, page.source, page.sheet, compression]),
             mimeType,
@@ -193,9 +256,16 @@ export class Files implements FileActions {
       }
       download(blob, fileName);
       const hasLostText = kind !== 'project' && textObjects.length > 0;
+      const count = pages.pages.length;
+      const onePage =
+        kind !== 'project' && kind !== 'pdf' && count > 1
+          ? ` Only page ${pages.index + 1} of ${count}.`
+          : '';
       dialogs.report(
         `Saved ${fileName}`,
-        hasLostText && !this.hasToldOfText ? `${label}. ${ONLY_PROJECT}` : `${label}.`,
+        hasLostText && !this.hasToldOfText
+          ? `${label}.${onePage} ${ONLY_PROJECT}`
+          : `${label}.${onePage}`,
       );
       // Another document may have come in meanwhile.
       if (this.documents !== documents) return;
@@ -206,17 +276,57 @@ export class Files implements FileActions {
       // Any other file may have lost the text boxes, the clear parts, exact colors, the
       // full size or the other pages.
       const isWhole = scale === 1 && (paper?.fits ?? true);
-      const keepsAll = pdf
-        ? kind === 'pdf'
+      const keepsAll = hasPages
+        ? kind === 'pdf' || kind === 'project'
         : kind === 'project' || (textObjects.length === 0 && keepsEveryPixel(kind, isOpaque));
       if (isWhole && keepsAll) store.markSaved();
       else if (store.getState().isUnsaved) store.markExported();
     });
   }
 
+  /** What the project file keeps: every page, and the PDFs they came from. */
+  contents(): DocumentContents {
+    const { engine } = this.options.store;
+    const { foreground, background } = engine.colours;
+    const { palette } = this.options.store.getState();
+    const colours = { foreground, background, palette };
+    if (!this.hasPages) {
+      const { textObjects } = engine;
+      const rendered = engine.renderedCanvas();
+      return { ...colours, base: engine.canvas.clone(), rendered, textObjects };
+    }
+    const pages = this.pages.documentPages();
+    const first = pages[0]!;
+    // A first page that is as its PDF has it is drawn from there again.
+    const dot = new Bitmap(1, 1, CLEAR);
+    return {
+      ...colours,
+      base: first.base ?? dot,
+      rendered: first.rendered ?? dot,
+      textObjects: first.rendered ? first.textObjects : [],
+      pages,
+      sources: this.pages.sources,
+    };
+  }
+
+  /**
+   * What a PDF is written from at this scale. The Save dialog's sizes are measured with
+   * the same arguments the save writes with, so that the number it shows is the file's.
+   */
+  pdfInput(
+    image: Bitmap,
+    paper: PdfPaper | undefined,
+    scale: number,
+  ): { image: Bitmap; source: PdfSource | PdfPlan | undefined; sheet: PdfPaper | undefined } {
+    const { sheet } = pdfPage(null, paper, scale);
+    if (!this.hasPages) return { image, source: undefined, sheet };
+    const plan = this.pages.plan(scale, paper, (picture) => scaledPicture(picture, scale));
+    return { image, source: plan, sheet };
+  }
+
   /** What the copy that was just saved does not keep. */
   whySave(): string {
-    if (this.pdf) return 'Only saving as PDF puts the page back.';
+    if (this.hasPages) return 'Only saving as PDF or as the project keeps every page.';
     return this.options.store.getState().hasText
       ? ONLY_PROJECT
       : `Only a PNG at full size or the project (${DOCUMENT_EXTENSION}) keeps everything.`;
@@ -297,52 +407,109 @@ export class Files implements FileActions {
    * press counts, and two of them do not turn the same page twice.
    */
   async goToPage(index: number): Promise<void> {
-    const isTurning = this.nextPage !== null;
-    this.nextPage = index;
-    if (isTurning) return;
-    try {
-      while (await this.turnTo(this.nextPage ?? index));
-    } finally {
-      this.nextPage = null;
+    const { pages } = this;
+    const page = pages.pages[index];
+    if (!page) return;
+    if (pages.pending === null) {
+      if (page === pages.current || !this.options.land()) return;
+      // The next page may be the one that is too much for the browser.
+      if (!page.state && !(await this.keepOrGoOn())) return;
     }
+    await this.attempt('Turning the page', 'That page could not be opened.', () =>
+      pages.goTo(page),
+    );
   }
 
-  /** The page that is open is folded back in first. True when there is more to do. */
-  private async turnTo(index: number): Promise<boolean> {
-    const { store } = this.options;
-    const { pdf } = this;
-    if (!pdf || index < 0 || index >= pdf.pageCount || index === pdf.pageIndex) return false;
-    if (!this.options.land()) return false;
-    // The next page may be the one that is too much for the browser.
-    if (!(await this.options.keepWork()) && !(await goOnWithoutCopy(this.options.dialogs))) {
-      return false;
-    }
-    let isMore = false;
-    await this.attempt('Turning the page', 'That page could not be opened.', async () => {
-      const { revision } = store;
-      const wasUnsaved = store.getState().isUnsaved;
-      const data =
-        revision !== this.pageRevision
-          ? await codecs.writePdf([store.engine.renderedCanvas(), pdf])
-          : pdf.data;
-      const { bitmap, source, missingPictures } = await codecs.openPdf([data, index]);
-      // A stroke that was begun meanwhile is not cut short.
+  private async keepOrGoOn(): Promise<boolean> {
+    return (await this.options.keepWork()) || goOnWithoutCopy(this.options.dialogs);
+  }
+
+  // Pages.
+
+  /** From the page shown: two taps while a page is drawn turn one page, as before. */
+  nextPage(): Promise<void> {
+    return this.goToPage(this.pages.index + 1);
+  }
+  previousPage(): Promise<void> {
+    return this.goToPage(this.pages.index - 1);
+  }
+  undo(): Promise<void> {
+    return this.listStep(() => this.pages.undo());
+  }
+  redo(): Promise<void> {
+    return this.listStep(() => this.pages.redo());
+  }
+  addPage(size: PageSizeName | 'same' = 'same'): Promise<void> {
+    return this.listStep(() => this.pages.addPage(size));
+  }
+  duplicatePage(): Promise<void> {
+    return this.listStep(() => this.pages.duplicate());
+  }
+  deletePage(): Promise<void> {
+    return this.listStep(() => this.pages.delete());
+  }
+  movePage(page: Page, to: number): Promise<void> {
+    return this.listStep(() => this.pages.move(page, to));
+  }
+  movePageBy(steps: number): Promise<void> {
+    const { pages } = this;
+    return this.movePage(pages.current, pages.index + steps);
+  }
+  rotatePage(): Promise<void> {
+    return this.listStep(() => this.pages.rotate());
+  }
+
+  /** Pages from a PDF or a picture, after this page. */
+  addPagesFromFile(): void {
+    pickFile((file) => {
+      void this.addPagesFrom(file);
+    }, PAGES_ACCEPT);
+  }
+
+  async addPagesFrom(file: Blob): Promise<void> {
+    const { dialogs } = this.options;
+    if (!this.options.land()) return;
+    await this.attempt('Opening', 'The pages could not be added.', async () => {
+      let opened: Opened;
+      try {
+        opened = await readFile(file);
+      } catch (error) {
+        if (!isRefusal(error)) dialogs.report(...openingProblem(error));
+        return;
+      }
+      if (opened.kind === 'document') {
+        dialogs.report('A project cannot be added as pages.', 'Open it with Open instead.');
+        return;
+      }
+      const count = opened.kind === 'pdf' ? opened.source.pageCount : 1;
+      const room = this.pages.room(count, opened.kind === 'pdf');
+      if (room) {
+        dialogs.report('The pages could not be added.', room);
+        return;
+      }
       await this.untilIdle();
-      // Another document has come in meanwhile, and stays.
-      if (this.pdf !== pdf) return;
-      isMore = true;
-      // Something was drawn meanwhile. It is on the old page, which is folded in again.
-      if (!this.options.land() || store.revision !== revision) return;
-      this.pdf = source;
-      store.noteChange(store.engine.reset(bitmap));
-      store.followPicture();
-      if (!wasUnsaved) store.markSaved();
-      this.pageRevision = store.revision;
-      this.notePage();
-      this.options.onReplaced();
-      if (missingPictures > 0) this.options.dialogs.report(...missingPicturesNote(missingPictures));
+      if (!this.options.land()) return;
+      if (opened.kind === 'image') {
+        await this.pages.addPicture(opened.canvas);
+        return;
+      }
+      const { source, canvas, pageSizes, missingPictures } = opened;
+      const sizes =
+        pageSizes?.length === source.pageCount
+          ? pageSizes
+          : Array.from({ length: source.pageCount }, () => source.pageSize);
+      await this.pages.addPdf(source.data, sizes, {
+        bitmap: canvas,
+        renderScale: source.renderScale,
+      });
+      if (missingPictures > 0) dialogs.report(...missingPicturesNote(missingPictures));
     });
-    return isMore;
+  }
+
+  /** A step of the list of pages, or of the page: what is half done is finished first. */
+  private async listStep(job: () => Promise<void>): Promise<void> {
+    if (!this.options.land()) return;
+    await this.attempt('Turning the page', 'That page could not be opened.', job);
   }
 
   /** Asks, if there is unsaved work. `isKept` is whether this browser has a copy of it. */
@@ -415,10 +582,12 @@ export class Files implements FileActions {
   }
 
   private notePage(): void {
-    const { pdf } = this;
-    this.options.store.setPage(
-      pdf && pdf.pageCount > 1 ? { index: pdf.pageIndex, count: pdf.pageCount } : null,
-    );
+    const { pages } = this;
+    const count = pages.pages.length;
+    const page = count > 1 ? { index: pages.index, count } : null;
+    const now = this.options.store.getState().page;
+    if (page?.index === now?.index && page?.count === now?.count) return;
+    this.options.store.setPage(page);
   }
 }
 

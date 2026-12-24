@@ -1,6 +1,6 @@
 import type { OpenedDocument, PdfSource } from '@app/codecs';
 import { CodecError } from '@app/codecs';
-import type { Bitmap } from '@app/engine';
+import type { Bitmap, PixelSize } from '@app/engine';
 import { DOCUMENT_EXTENSION } from '../brand.ts';
 import { codecs } from './codecs.ts';
 
@@ -14,6 +14,8 @@ export type Opened =
       readonly kind: 'pdf';
       readonly canvas: Bitmap;
       readonly source: PdfSource;
+      /** Of every page, in points as shown. Left out: each is as large as the first. */
+      readonly pageSizes?: readonly PixelSize[] | undefined;
       /** Left out of the page, because this app cannot draw them. */
       readonly missingPictures: number;
     };
@@ -21,15 +23,32 @@ export type Opened =
 /** Read a file the user handed over. Throws CodecError. */
 export async function readFile(file: Blob): Promise<Opened> {
   switch (await kindOf(file)) {
-    case 'document':
-      return { kind: 'document', document: await codecs.readDocument([await bytesOf(file)]) };
+    case 'document': {
+      const document = await codecs.readDocument([await bytesOf(file)]);
+      return { kind: 'document', document: await withFirstPage(document) };
+    }
     case 'pdf': {
-      const { bitmap, source, missingPictures } = await codecs.openPdf([await bytesOf(file)]);
-      return { kind: 'pdf', canvas: bitmap, source, missingPictures };
+      const { bitmap, source, missingPictures, pageSizes } = await codecs.openPdf([
+        await bytesOf(file),
+        0,
+        { withSizes: true },
+      ]);
+      return { kind: 'pdf', canvas: bitmap, source, pageSizes, missingPictures };
     }
     default:
       return { kind: 'image', canvas: await codecs.decodeImage([file]) };
   }
+}
+
+/** A document of pages whose first page is only in its PDF: that page drawn. */
+export async function withFirstPage(document: OpenedDocument): Promise<OpenedDocument> {
+  const [first, ...rest] = document.pages ?? [];
+  if (!first || first.canvas || !first.origin) return document;
+  const { source, index, quarterTurns } = first.origin;
+  const pdf = document.sources?.[source];
+  if (!pdf) return document;
+  const { bitmap } = await codecs.openPdf([pdf.data, index, { quarterTurns }]);
+  return { ...document, pages: [{ ...first, canvas: bitmap }, ...rest] };
 }
 
 /**

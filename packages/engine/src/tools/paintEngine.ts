@@ -113,6 +113,19 @@ export interface PaintEngineOptions {
   readonly textRasterizer?: TextRasterizer;
 }
 
+/**
+ * The part of the engine that belongs to one page of a document: its pixels, its
+ * history, its text and its selection. Settings, colors and the tool are shared.
+ */
+export interface EnginePage {
+  readonly canvas: Bitmap;
+  readonly undoStack: UndoStack;
+  readonly textObjects: readonly TextObject[];
+  readonly marquee: Selection | null;
+  readonly badgeNumber: number;
+  readonly cloneSource: PixelPoint | null;
+}
+
 /** What the pointer is in the middle of. `dirty` is everything painted so far. */
 type Gesture =
   | { readonly kind: 'idle' }
@@ -268,7 +281,8 @@ export class PaintEngine {
   private badgeNumber = 1;
   private cloneFrom: PixelPoint | null = null;
   private cloneShift: PixelPoint | null = null;
-  readonly undoStack: UndoStack;
+  private stack: UndoStack;
+  private readonly undoByteBudget: number | null;
   textRasterizer: TextRasterizer | null;
   colours: ColourPair;
   /**
@@ -287,7 +301,8 @@ export class PaintEngine {
     this.objects = options.textObjects ?? [];
     this.currentSettings = updateToolSettings(DEFAULT_TOOL_SETTINGS, options.settings ?? {});
     this.colours = options.colours ?? DEFAULT_COLOURS;
-    this.undoStack = new UndoStack(options.undoByteBudget ?? null);
+    this.undoByteBudget = options.undoByteBudget ?? null;
+    this.stack = new UndoStack(this.undoByteBudget);
     this.textRasterizer = options.textRasterizer ?? null;
   }
 
@@ -297,6 +312,65 @@ export class PaintEngine {
   }
   get settings(): ToolSettings {
     return this.currentSettings;
+  }
+  /** The history of the page that is in. */
+  get undoStack(): UndoStack {
+    return this.stack;
+  }
+
+  /** What one page of a document keeps of its own while another page is in. */
+  newPage(canvas: Bitmap, textObjects: readonly TextObject[] = []): EnginePage {
+    return {
+      canvas,
+      undoStack: new UndoStack(this.undoByteBudget),
+      textObjects: textObjects.filter(isValidTextObject),
+      marquee: null,
+      badgeNumber: 1,
+      cloneSource: null,
+    };
+  }
+
+  /**
+   * Take the page out, for another to come in. What is half done is finished first,
+   * as a step of this page. Until `attachPage` the engine holds the same page still.
+   */
+  detachPage(): { readonly page: EnginePage; readonly dirty: DirtyRect } {
+    const dirty = this.landAll();
+    this.gesture = IDLE;
+    this.lifted = null;
+    this.leftStanding = null;
+    const page: EnginePage = {
+      canvas: this.live,
+      undoStack: this.stack,
+      textObjects: this.objects,
+      marquee: this.marquee,
+      badgeNumber: this.badgeNumber,
+      cloneSource: this.cloneFrom,
+    };
+    return { page, dirty };
+  }
+
+  /** Put a page in, with its own history, text and selection. */
+  attachPage(page: EnginePage): DirtyRect {
+    const covers = unionRects(this.live.bounds, page.canvas.bounds);
+    this.gesture = IDLE;
+    this.pendingCurve = null;
+    this.pendingPolygon = null;
+    this.lifted = null;
+    this.float = null;
+    this.landedFrame = null;
+    this.trail = null;
+    this.leftStanding = null;
+    this.byColour = null;
+    this.stack = page.undoStack;
+    this.objects = page.textObjects;
+    this.live = page.canvas;
+    this.settled = null;
+    this.marquee = page.marquee;
+    this.badgeNumber = page.badgeNumber;
+    this.cloneFrom = page.cloneSource;
+    this.cloneShift = null;
+    return covers;
   }
   /** The only way to change a setting; every clamp is applied. */
   updateSettings(patch: SettingsPatch): void {
@@ -857,6 +931,14 @@ export class PaintEngine {
     if (this.textRasterizer && this.objects.length > 0) {
       const shown = this.objects.filter(({ id }) => id !== excludingTextId);
       drawTextObjects(picture, shown, this.textRasterizer);
+    }
+    return picture;
+  }
+  /** `renderedCanvas` of a page that is not in. A new bitmap. */
+  renderedPage(page: EnginePage): Bitmap {
+    const picture = page.canvas.clone();
+    if (this.textRasterizer && page.textObjects.length > 0) {
+      drawTextObjects(picture, page.textObjects, this.textRasterizer);
     }
     return picture;
   }

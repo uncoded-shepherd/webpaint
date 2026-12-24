@@ -178,7 +178,8 @@ describe('Turning a page', () => {
     expect(asked).toEqual(['opened 1']);
     expect(store.getState().page).toEqual({ index: 1, count: 3 });
     await Promise.all([files.goToPage(0), files.goToPage(2)]);
-    expect(asked).toEqual(['opened 1', 'opened 0', 'opened 2']);
+    // Page 1 is still drawn, and kept.
+    expect(asked).toEqual(['opened 1', 'opened 2']);
     await Promise.all([files.goToPage(1), files.goToPage(-1), files.goToPage(0)]);
     expect(store.getState().page).toEqual({ index: 0, count: 3 });
   });
@@ -189,7 +190,8 @@ describe('Turning a page', () => {
       if (time === 1) store.noteChange(store.engine.canvas.bounds);
     });
     await files.goToPage(1);
-    expect(asked).toEqual(['opened 1', 'written', 'opened 1']);
+    // It stays on its page, which is not written or drawn again.
+    expect(asked).toEqual(['opened 1']);
     expect(store.getState().page?.index).toBe(1);
     expect(store.getState().isUnsaved).toBe(true);
   });

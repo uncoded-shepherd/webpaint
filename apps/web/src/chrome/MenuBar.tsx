@@ -25,6 +25,7 @@ const MENUS: readonly { readonly label: string; readonly items: readonly MenuIte
   { label: 'Edit', items: menuItems(inGroup('edit')) },
   { label: 'View', items: menuItems(inGroup('view')) },
   { label: 'Image', items: menuItems(inGroup('image')) },
+  { label: 'Pages', items: menuItems(inGroup('pages')) },
   {
     label: 'Tools',
     items: [

@@ -5,6 +5,7 @@ import type { EditorStore } from '../state/store.ts';
 import { codecs } from './codecs.ts';
 import { Table } from './database.ts';
 import type { Files } from './files.ts';
+import { withFirstPage } from './open.ts';
 
 /** Unfinished work, as the document file would hold it. */
 interface Draft {
@@ -136,7 +137,7 @@ export class Recovery {
         if (answer === null) return;
         if (answer) {
           try {
-            const opened = await codecs.readDocument([draft.document]);
+            const opened = await withFirstPage(await codecs.readDocument([draft.document]));
             files.show({ kind: 'document', document: opened }, draft.name, draft.pdf);
             store.noteChange(store.engine.canvas.bounds);
             this.restored = draft.id;
@@ -181,7 +182,7 @@ export class Recovery {
 
   private async write(): Promise<void> {
     const { store, files } = this.options;
-    const { revision, engine } = store;
+    const { revision } = store;
     if (store.getState().isUnsaved) this.hasWork = true;
     if (!this.hasWork || revision === this.kept) return;
     if (this.options.isBusy()) return;
@@ -191,16 +192,9 @@ export class Recovery {
         id: this.id,
         name: store.getState().documentName,
         savedAt: Date.now(),
-        document: await codecs.writeDocument([
-          {
-            base: engine.canvas.clone(),
-            rendered: engine.renderedCanvas(),
-            ...engine.colours,
-            palette: store.getState().palette,
-            textObjects: engine.textObjects,
-          },
-        ]),
-        pdf: files.source,
+        // Every page, and the PDFs they came from: the file is in the copy.
+        document: await codecs.writeDocument([files.contents()]),
+        pdf: null,
       };
       if (generation !== this.generation) return;
       await this.table.put(draft);

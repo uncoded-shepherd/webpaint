@@ -29,20 +29,31 @@ interface PackedBitmap {
 const isPacked = (value: unknown): value is PackedBitmap =>
   typeof value === 'object' && value !== null && 'packedBitmap' in value;
 
-/** Bitmaps sit at the top or one level down in everything this package passes. */
-function convert(value: unknown, change: (value: unknown) => unknown): unknown {
+/**
+ * Bitmaps sit at most three levels down in everything this package passes: the pages of
+ * a document's plan are a list in an object.
+ */
+function convert(value: unknown, change: (value: unknown) => unknown, depth = 0): unknown {
   const changed = change(value);
-  if (changed !== value || typeof value !== 'object' || value === null) return changed;
+  if (changed !== value || typeof value !== 'object' || value === null || depth >= 3) {
+    return changed;
+  }
+  if (Array.isArray(value)) return value.map((item) => convert(item, change, depth + 1));
   if (Object.getPrototypeOf(value) !== Object.prototype) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, change(field)]));
+  return Object.fromEntries(
+    Object.entries(value).map(([key, field]) => [key, convert(field, change, depth + 1)]),
+  );
 }
 
-/** With a `transfer` list the bitmap is given away; without one it is copied. */
+/**
+ * With a `transfer` list the bitmap is given away; without one it is copied. A bitmap
+ * that is in the value twice, as the first page of a document is, is given once.
+ */
 export const pack = (value: unknown, transfer?: Transferable[]): unknown =>
   convert(value, (item) => {
     if (!(item instanceof Bitmap)) return item;
     const { width, height, words } = item;
-    transfer?.push(words.buffer);
+    if (transfer && !transfer.includes(words.buffer)) transfer.push(words.buffer);
     return { packedBitmap: true, width, height, buffer: words.buffer } satisfies PackedBitmap;
   });
 

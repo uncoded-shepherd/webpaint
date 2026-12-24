@@ -27,6 +27,9 @@ import {
 } from './pdfShrink.ts';
 import { layOnPaper } from './paper.ts';
 import type { PdfSource } from './pdf.ts';
+import { buildPlannedPdf } from './pdfPlan.ts';
+import type { PdfPlan } from './pdfPlanTypes.ts';
+import { isPdfPlan } from './pdfPlanTypes.ts';
 import { PDF_RENDER_SCALE } from './pdf.ts';
 import { MAXIMUM_PDF_PAGES } from './pdfGuard.ts';
 import { filteredRows } from './png.ts';
@@ -37,14 +40,14 @@ import { filteredRows } from './png.ts';
 const name = (text: string): PDFName => PDFName.of(text);
 
 /** The picture and the page it goes on. */
-interface Sheet {
+export interface Sheet {
   readonly bitmap: Bitmap;
   readonly size: { readonly width: number; readonly height: number };
   /** Where on the page, if it does not fill it. */
   readonly box?: PaperLayout['box'];
 }
 
-function onPaper(bitmap: Bitmap, paper: PdfPaper): Sheet {
+export function onPaper(bitmap: Bitmap, paper: PdfPaper): Sheet {
   const { part, box } = layOnPaper(bitmap, paper);
   // What does not fit is left out of the file and not only out of sight.
   return { bitmap: cropped(bitmap, part)!, size: paper, box };
@@ -70,7 +73,7 @@ export interface BuildOptions {
 }
 
 /** What the edited page's picture came out as. */
-interface Made {
+export interface Made {
   dpi: number;
   preview?: Bitmap;
   image?: PDFRef;
@@ -78,11 +81,17 @@ interface Made {
 
 export async function buildPdf(
   bitmap: Bitmap,
-  source?: PdfSource,
+  source?: PdfSource | PdfPlan,
   paper?: PdfPaper,
   compression?: PdfCompression,
   { report, wantsPreview = false }: BuildOptions = {},
 ): Promise<PdfWritten> {
+  if (source && isPdfPlan(source)) {
+    return buildPlannedPdf(bitmap, source, paper, compression, {
+      ...(report ? { report } : {}),
+      wantsPreview,
+    });
+  }
   let document: PDFDocument;
   const made: Made = { dpi: 0 };
   const picture: Picturing = { compression, wantsPreview, made };
@@ -122,13 +131,13 @@ export async function buildPdf(
 }
 
 /** How the edited page's picture is to be coded, and where to say what it came out as. */
-interface Picturing {
+export interface Picturing {
   readonly compression: PdfCompression | undefined;
   readonly wantsPreview: boolean;
   readonly made: Made;
 }
 
-async function load(data: Uint8Array): Promise<PDFDocument> {
+export async function load(data: Uint8Array): Promise<PDFDocument> {
   const document = await PDFDocument.load(data, {
     updateMetadata: false,
     parseSpeed: ParseSpeeds.Fastest,
@@ -186,7 +195,7 @@ function pageSize(bitmap: Bitmap, { pageSize: size, renderScale }: PdfSource) {
   return whole ? size : { width: bitmap.width / renderScale, height: bitmap.height / renderScale };
 }
 
-async function picturePage(
+export async function picturePage(
   context: PDFContext,
   { bitmap, size, box = { x: 0, y: 0, ...size } }: Sheet,
   parent: PDFObject | undefined,
@@ -276,7 +285,7 @@ function* alphaRows({ words }: Bitmap): Generator<Bytes> {
   }
 }
 
-interface Leaf {
+export interface Leaf {
   readonly ref: PDFRef | null;
   readonly dict: PDFDict;
   readonly kids: PDFArray;
@@ -285,7 +294,7 @@ interface Leaf {
 }
 
 /** The pages in order. The tree may be looped or endless, so nodes are seen once and counted. */
-function pageLeaves(context: PDFContext, root: PDFObject | undefined): Leaf[] {
+export function pageLeaves(context: PDFContext, root: PDFObject | undefined): Leaf[] {
   const damaged = (): never => {
     throw new CodecError('encodeFailed', 'The pages of this PDF are damaged.');
   };
@@ -315,7 +324,7 @@ function pageLeaves(context: PDFContext, root: PDFObject | undefined): Leaf[] {
 }
 
 /** Take the replaced page's form fields out of the form: they hold what was typed into them. */
-function dropFields(
+export function dropFields(
   context: PDFContext,
   catalog: PDFDict,
   pageRef: PDFRef | null,
@@ -356,7 +365,7 @@ function dropFields(
  * Delete every object nothing points to any more. The library would write them all,
  * and with them the text and pictures the reader thinks they covered up.
  */
-function dropUnreachable(context: PDFContext): void {
+export function dropUnreachable(context: PDFContext): void {
   const { Root, Info, ID } = context.trailerInfo;
   const reached = new Set<PDFObject>();
   const queue: (PDFObject | undefined)[] = [Root, Info, ID];

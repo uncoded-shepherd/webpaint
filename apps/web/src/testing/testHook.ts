@@ -1,4 +1,5 @@
 import type { PixelSize, Rgba8, TextObject, TextRun } from '@app/engine';
+import type { Pages } from '../pages/pages.ts';
 import type { EditorStore } from '../state/store.ts';
 
 /** The pixels a text box put down, and where. Edges are -1 when there are none. */
@@ -29,6 +30,8 @@ export interface TestHook {
   /** What one box draws, for the tests of the font drawing. */
   drawRuns(runs: readonly TextRun[], width: number, height: number): DrawnText;
   measureRuns(runs: readonly TextRun[], maxWidth: number): PixelSize;
+  /** How many pages, which is shown, and how many of them have their pixels held. */
+  pages(): { readonly count: number; readonly index: number; readonly drawn: number };
 }
 
 declare global {
@@ -37,7 +40,11 @@ declare global {
   }
 }
 
-export function installTestHook(store: EditorStore, straight: (pixel: Rgba8) => Rgba8): void {
+export function installTestHook(
+  store: EditorStore,
+  straight: (pixel: Rgba8) => Rgba8,
+  pages: Pages,
+): void {
   window.__webpaintTest = Object.freeze({
     pixelAt(x: number, y: number) {
       const pixel = store.engine.renderedCanvas().pixelAt(x, y);
@@ -73,5 +80,6 @@ export function installTestHook(store: EditorStore, straight: (pixel: Rgba8) => 
     },
     measureRuns: (runs: readonly TextRun[], maxWidth: number) =>
       store.engine.textRasterizer!.measure(runs, maxWidth),
+    pages: () => ({ count: pages.pages.length, index: pages.index, drawn: pages.drawnCount }),
   });
 }

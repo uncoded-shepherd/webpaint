@@ -6,6 +6,7 @@ import { ClosedAreasBar } from './chrome/ClosedAreasBar.tsx';
 import { ContextMenu } from './chrome/ContextMenu.tsx';
 import { DialogHost } from './chrome/DialogHost.tsx';
 import { MenuBar } from './chrome/MenuBar.tsx';
+import { PageStrip } from './chrome/PageStrip.tsx';
 import { SelectionBar } from './chrome/SelectionBar.tsx';
 import { StatusBar } from './chrome/StatusBar.tsx';
 import { ToolNote } from './chrome/ToolNote.tsx';
@@ -39,6 +40,7 @@ export function App() {
         <ClosedAreasBar />
         <ToolNote />
       </div>
+      <PageStrip />
       <StatusBar />
       <ContextMenu />
       <DialogHost />

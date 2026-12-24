@@ -12,6 +12,7 @@ import { nameOfArmed } from './commands/tools.ts';
 import type { Platform } from './commands/shortcuts.ts';
 import { Clipboard, imageIn } from './io/clipboard.ts';
 import { Files } from './io/files.ts';
+import { Thumbnails } from './pages/thumbnails.ts';
 import { Recovery } from './io/recovery.ts';
 import { deleteAllSignatures, setKeepsSignatures } from './io/signatures.ts';
 import type { EditorStore } from './state/store.ts';
@@ -31,6 +32,7 @@ export class Editor implements CommandContext {
   readonly view: CanvasView;
   readonly text: Text;
   readonly files: Files;
+  readonly thumbnails: Thumbnails;
   readonly clipboard: Clipboard;
   readonly recovery: Recovery;
   readonly actions: AppActions;
@@ -100,6 +102,10 @@ export class Editor implements CommandContext {
         this.recovery.letGo();
       },
     });
+    this.thumbnails = new Thumbnails(this.files.pages);
+    store.onDirty(() => {
+      this.thumbnails.noteEdit();
+    });
     this.clipboard = new Clipboard({ store, dialogs, view: this.view, land: landAll, keepWork });
     this.recovery = new Recovery({
       store,
@@ -113,6 +119,7 @@ export class Editor implements CommandContext {
     this.actions = {
       kept: { remove: () => this.removeKept() },
       files: this.files,
+      pages: this.files,
       clipboard: this.clipboard,
       view: this.view,
       text,

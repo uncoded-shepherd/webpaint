@@ -67,7 +67,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const titles = await page
           .locator('.menu-title:visible')
           .evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.title!));
-        expect(titles.length).toBe(size === 'a phone' ? 1 : 7);
+        expect(titles.length).toBe(size === 'a phone' ? 1 : 8);
         for (const title of titles) {
           await page.locator(`.menu-title[data-title="${title}"]:visible`).click();
           await scan(page, title, problems);
