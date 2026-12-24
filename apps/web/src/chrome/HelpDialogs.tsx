@@ -76,8 +76,8 @@ export function SmallerPdfDialog({ onClose }: { onClose(): void }) {
   return (
     <Modal title="Make a PDF smaller" onClose={onClose}>
       <p>
-        Save, choose PDF, then open Export size. It shows how large the file is as it is, and
-        how large each choice makes it, worked out on this computer before anything is saved.
+        Save, choose PDF, then open Export size. It shows how large the file is as it is, and how
+        large each choice makes it, worked out on this computer before anything is saved.
       </p>
       <p className="hint">
         Pictures: JPEG steps make photos and scans much smaller. Lossless keeps every pixel.
@@ -85,10 +85,10 @@ export function SmallerPdfDialog({ onClose }: { onClose(): void }) {
         white is the smallest for forms and signatures, but photos and pale colors are lost.
       </p>
       <p className="hint">
-        Fit under a size: pick 1, 2, 5 or 10 MB, or type a number, and the best-looking choice
-        under it is chosen. If none is small enough, it says so, and how small it can get. 1 MB
-        here is 1,000,000 bytes. The preview shows a part of the page as it is and as it will be
-        saved, at 100%.
+        Fit under a size: pick 1, 2, 5 or 10 MB, or type a number, and the best-looking choice under
+        it is chosen. If none is small enough, it says so, and how small it can get. 1 MB here is
+        1,000,000 bytes. The preview shows a part of the page as it is and as it will be saved, at
+        100%.
       </p>
     </Modal>
   );

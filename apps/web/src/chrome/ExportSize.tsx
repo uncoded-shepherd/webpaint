@@ -263,7 +263,14 @@ export function PdfExportSize({
               ),
             )}
           </fieldset>
-          <p className="size-result" role="status">
+          <p
+            className="size-result"
+            role="status"
+            data-bytes={chosen?.state === 'done' ? chosen.size : undefined}
+            title={
+              chosen?.state === 'done' ? `${chosen.size.toLocaleString('en-US')} bytes` : undefined
+            }
+          >
             {chosen?.state === 'failed'
               ? `This cannot be worked out on this device. ${chosen.message}`
               : `Saves as ${sizeText(chosen)}`}

@@ -1,5 +1,10 @@
 # Changes
 
+## Next
+
+- Saving a PDF shows how large the file will be, and how to make it smaller: pictures as JPEG at four steps, a lower resolution, gray, or black and white. Each choice shows the real size of the file, and "Fit under a size" finds one that is under 1, 2, 5 or 10 MB, or a size typed in. A preview shows part of the page as it will look. Help has a new entry, Make a PDF smaller.
+- Saving as JPEG or WebP shows the real size of the file at the quality chosen.
+
 ## 0.1.3
 
 - A PDF page made of many small shapes opens quickly in Chrome and other Chromium browsers, in well under a second instead of up to 20 seconds.
