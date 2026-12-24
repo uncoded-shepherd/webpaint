@@ -29,12 +29,20 @@ interface PackedBitmap {
 const isPacked = (value: unknown): value is PackedBitmap =>
   typeof value === 'object' && value !== null && 'packedBitmap' in value;
 
-/** Bitmaps sit at the top or one level down in everything this package passes. */
-function convert(value: unknown, change: (value: unknown) => unknown): unknown {
+/**
+ * Bitmaps sit at most three levels down in everything this package passes: the pages of
+ * a document's plan are a list in an object.
+ */
+function convert(value: unknown, change: (value: unknown) => unknown, depth = 0): unknown {
   const changed = change(value);
-  if (changed !== value || typeof value !== 'object' || value === null) return changed;
+  if (changed !== value || typeof value !== 'object' || value === null || depth >= 3) {
+    return changed;
+  }
+  if (Array.isArray(value)) return value.map((item) => convert(item, change, depth + 1));
   if (Object.getPrototypeOf(value) !== Object.prototype) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, change(field)]));
+  return Object.fromEntries(
+    Object.entries(value).map(([key, field]) => [key, convert(field, change, depth + 1)]),
+  );
 }
 
 /** With a `transfer` list the bitmap is given away; without one it is copied. */

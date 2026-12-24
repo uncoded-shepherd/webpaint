@@ -12,6 +12,8 @@ import { MAXIMUM_STEPS, isWebKit } from './pdfBudget.ts';
 import { DrawnSteps, heldBytes } from './pdfSteps.ts';
 import { MAXIMUM_STEP_MS, StepBudget, countPaths, watchCanvas } from './pdfDrawing.ts';
 import type { PdfPageNote, PdfWorkerNote } from './pdfWorker.ts';
+import type { PdfPlan } from './pdfPlanTypes.ts';
+import { isPdfPlan } from './pdfPlanTypes.ts';
 import {
   MAXIMUM_PDF_PAGES,
   MAXIMUM_PICTURE_PIXELS,
@@ -66,6 +68,18 @@ export interface OpenedPdf {
   readonly source: PdfSource;
   /** Pictures that could not be drawn and left a gap. The user has to be told. */
   readonly missingPictures: number;
+  /** Of every page, in points as shown, when asked for. */
+  readonly pageSizes?: readonly PixelSize[];
+}
+
+/** How a page is to be drawn. */
+export interface PdfOpenOptions {
+  /** At most this many pixels a point: a small picture of the page. */
+  readonly maximumScale?: number;
+  /** Turned right this many times more than the file says. */
+  readonly quarterTurns?: number;
+  /** Also the size of every page, for a document that shows them all. */
+  readonly withSizes?: boolean;
 }
 
 /**
@@ -103,6 +117,7 @@ export async function openPdf(
   data: Uint8Array,
   pageIndex = 0,
   endAfter?: EndAfter,
+  options: PdfOpenOptions = {},
 ): Promise<OpenedPdf> {
   requireFileSize(data.length);
   checkPdfStreams(data);
@@ -158,7 +173,7 @@ export async function openPdf(
 
   try {
     await Promise.race([stopped, started]);
-    return await Promise.race([stopped, draw(pdfjs, port, data, pageIndex, end)]);
+    return await Promise.race([stopped, draw(pdfjs, port, data, pageIndex, end, options)]);
   } catch (error) {
     if (error instanceof pdfjs.PasswordException) throw lockedPdf(error);
     throw asCodecError(error, 'This PDF is damaged, or it is not a PDF.');
@@ -223,6 +238,7 @@ async function draw(
   data: Uint8Array,
   pageIndex: number,
   end: number,
+  { maximumScale, quarterTurns = 0, withSizes = false }: PdfOpenOptions,
 ): Promise<OpenedPdf> {
   const budget = new StepBudget(end, (why) =>
     why === 'tooLarge' ? tooManyParts() : new CodecError('unreadable', TOO_LONG),
@@ -266,10 +282,24 @@ async function draw(
   }
   // A page that is no longer there lands on the last one, not on an error.
   const index = Math.min(Math.max(Math.trunc(pageIndex) || 0, 0), pageCount - 1);
+  const turns = ((Math.trunc(quarterTurns) % 4) + 4) % 4;
+  const turned = (page: PdfJs.PDFPageProxy, scale: number) =>
+    page.getViewport({ scale, rotation: (page.rotate + 90 * turns) % 360 });
+  const pageSizes: PixelSize[] = [];
+  // Only the page tree is read for these, nothing is drawn.
+  for (let i = 1; withSizes && i <= pageCount; i++) {
+    const { width, height } = (await document.getPage(i)).getViewport({ scale: 1 });
+    pageSizes.push({ width, height });
+    if (Date.now() > end) throw new CodecError('unreadable', TOO_LONG);
+  }
   const page = await document.getPage(index + 1);
-  const { width, height } = page.getViewport({ scale: 1 });
+  const { width, height } = turned(page, 1);
   if (!(width >= 1 && height >= 1)) throw new CodecError('empty', 'This PDF page has no size.');
-  const renderScale = pdfRenderScale({ width, height });
+  const fullScale = pdfRenderScale({ width, height });
+  const renderScale =
+    fullScale !== null && maximumScale !== undefined && maximumScale > 0
+      ? Math.min(fullScale, maximumScale)
+      : fullScale;
   if (renderScale === null) {
     throw new CodecError(
       'tooLarge',
@@ -293,7 +323,7 @@ async function draw(
   const task = page.render({
     canvas: null,
     canvasContext: context as unknown as CanvasRenderingContext2D,
-    viewport: page.getViewport({ scale: renderScale }),
+    viewport: turned(page, renderScale),
     background: '#ffffff',
   });
   // Between two steps pdf.js asks every few milliseconds, and leaves the timer no turn.
@@ -307,6 +337,7 @@ async function draw(
     bitmap: fromImageData(image),
     source: { data, pageIndex: index, pageCount, pageSize: { width, height }, renderScale },
     missingPictures: countMissing(page.objs) + countMissing(page.commonObjs),
+    ...(withSizes ? { pageSizes } : {}),
   };
 }
 
@@ -401,7 +432,7 @@ class FilterFactory {
  */
 export async function writePdf(
   bitmap: Bitmap,
-  source?: PdfSource,
+  source?: PdfSource | PdfPlan,
   paper?: PdfPaper,
   compression?: PdfCompression,
   report?: (done: number, total: number) => void,
@@ -423,7 +454,7 @@ export interface PdfMeasure {
 /** Write the PDF the way asked and say how large it is. The file itself stays in here. */
 export async function measurePdf(
   bitmap: Bitmap,
-  source: PdfSource | undefined,
+  source: PdfSource | PdfPlan | undefined,
   paper: PdfPaper | undefined,
   compression: PdfCompression | undefined,
   wantsPreview = false,
@@ -438,14 +469,14 @@ export async function measurePdf(
 
 async function written(
   bitmap: Bitmap,
-  source: PdfSource | undefined,
+  source: PdfSource | PdfPlan | undefined,
   paper: PdfPaper | undefined,
   compression: PdfCompression | undefined,
   options: BuildOptions,
 ): Promise<PdfWritten> {
-  if (source) {
-    requireFileSize(source.data.length);
-    checkPdfStreams(source.data);
+  for (const { data } of !source ? [] : isPdfPlan(source) ? source.sources : [source]) {
+    requireFileSize(data.length);
+    checkPdfStreams(data);
   }
   const { buildPdf } = await import('./pdfWrite.ts');
   try {

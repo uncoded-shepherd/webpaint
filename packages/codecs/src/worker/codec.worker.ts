@@ -1,7 +1,8 @@
 import { probeCapabilities } from '../capabilities.ts';
 import { readDocument, writeDocument } from '../document.ts';
 import type { PdfPaper } from '../paper.ts';
-import type { PdfSource } from '../pdf.ts';
+import type { PdfOpenOptions, PdfSource } from '../pdf.ts';
+import type { PdfPlan } from '../pdfPlanTypes.ts';
 import { measurePdf, openPdf, writePdf } from '../pdf.ts';
 import type { PdfCompression } from '../pdfCompression.ts';
 import type { Bitmap } from '@app/engine';
@@ -13,15 +14,18 @@ import { pack, packError, unpack } from './wire.ts';
 const calls = {
   decodeImage,
   encodeImage,
-  openPdf: (data: Uint8Array, pageIndex?: number) =>
-    openPdf(data, pageIndex, (within, message) =>
-      scope.postMessage({ id: current, within, message }, []),
+  openPdf: (data: Uint8Array, pageIndex?: number, options?: PdfOpenOptions) =>
+    openPdf(
+      data,
+      pageIndex,
+      (within, message) => scope.postMessage({ id: current, within, message }, []),
+      options,
     ),
-  writePdf: (bitmap: Bitmap, source?: PdfSource, paper?: PdfPaper, compression?: PdfCompression) =>
+  writePdf: (bitmap: Bitmap, source?: PdfSource | PdfPlan, paper?: PdfPaper, compression?: PdfCompression) =>
     writePdf(bitmap, source, paper, compression, progress()),
   measurePdf: (
     bitmap: Bitmap,
-    source: PdfSource | undefined,
+    source: PdfSource | PdfPlan | undefined,
     paper: PdfPaper | undefined,
     compression: PdfCompression | undefined,
     wantsPreview?: boolean,
